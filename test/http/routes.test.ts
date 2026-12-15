@@ -1,20 +1,20 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createApp } from '../../src/app.js';
 import { UNBUILT_OPERATIONS } from '../../src/contract/unbuilt-operations.js';
+import { startApp } from '../support/app.js';
 import { contract } from '../support/contract.js';
 
 interface ExpressLayer {
   route?: { path: string; methods: Record<string, boolean> };
 }
 
+// These tests make no database query, so they need no Postgres.
 describe('the routes', () => {
   let app: NestExpressApplication;
 
   beforeAll(async () => {
-    // The pool connects on the first query, and this test makes none.
-    app = await createApp({ databaseUrl: 'postgres://nobody@127.0.0.1:1/none' });
-    await app.init();
+    app = await startApp({ databaseUrl: 'postgres://nobody@127.0.0.1:1/none' });
   });
 
   afterAll(async () => {
@@ -38,5 +38,14 @@ describe('the routes', () => {
       .map(({ method, path }) => `${method.toUpperCase()} ${path}`);
 
     expect(routes.sort()).toEqual(built.sort());
+  });
+
+  // The contract has no response for a route that doesn't exist, so this request goes around
+  // callOperation.
+  it('answer an operation on the unbuilt list with 404, still carrying Kitty-API-Version', async () => {
+    const response = await request(app.getHttpServer()).post('/v1/users').send({});
+
+    expect(response.status).toBe(404);
+    expect(response.headers['kitty-api-version']).toBe(contract.version);
   });
 });

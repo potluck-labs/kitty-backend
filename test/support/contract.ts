@@ -26,24 +26,25 @@ export interface ContractResponse {
   text: string;
 }
 
-type Json = Record<string, unknown>;
+/** A JSON object from the contract, such as a Response Object or a Schema. */
+type JsonObject = Record<string, unknown>;
 
 /** `contracts/channel-api.yaml`, read the way the HTTP tests need it. */
 export class Contract {
   readonly version: string;
   readonly operations: readonly Operation[];
-  private readonly document: Json;
+  private readonly document: JsonObject;
   private readonly ajv: Ajv2020;
   private readonly pointers = new Map<string, string>();
 
   constructor(path: string) {
     this.version = readApiVersion(path);
-    this.document = parse(readFileSync(path, 'utf8')) as Json;
+    this.document = parse(readFileSync(path, 'utf8')) as JsonObject;
 
     const operations: Operation[] = [];
-    for (const [route, pathItem] of Object.entries(this.document.paths as Json)) {
+    for (const [route, pathItem] of Object.entries(this.document.paths as JsonObject)) {
       for (const method of METHODS) {
-        const operation = (pathItem as Json)[method] as Json | undefined;
+        const operation = (pathItem as JsonObject)[method] as JsonObject | undefined;
         if (operation === undefined) continue;
         const operationId = operation.operationId as string;
         operations.push({ operationId, method, path: route });
@@ -72,7 +73,7 @@ export class Contract {
   checkResponse(operationId: string, response: ContractResponse): string[] {
     this.operation(operationId);
     const responsesPointer = `${this.pointers.get(operationId) ?? ''}/responses`;
-    const responses = this.at(responsesPointer);
+    const responses = this.objectAt(responsesPointer);
     const status = String(response.status);
     const key = [status, `${status.charAt(0)}XX`, 'default'].find((name) => name in responses);
     if (key === undefined) {
@@ -80,10 +81,10 @@ export class Contract {
     }
 
     const label = `${operationId} ${status}`;
-    const [responsePointer, spec] = this.resolve(`${responsesPointer}/${key}`);
+    const [responsePointer, responseObject] = this.resolve(`${responsesPointer}/${key}`);
     const problems: string[] = [];
 
-    for (const name of Object.keys((spec.headers as Json | undefined) ?? {})) {
+    for (const name of Object.keys((responseObject.headers as JsonObject | undefined) ?? {})) {
       const [headerPointer, header] = this.resolve(
         `${responsePointer}/headers/${escapeJsonPointer(name)}`,
       );
@@ -100,7 +101,7 @@ export class Contract {
       }
     }
 
-    const content = spec.content as Json | undefined;
+    const content = responseObject.content as JsonObject | undefined;
     if (content === undefined) {
       if (response.text !== '') problems.push(`${label} must have an empty body.`);
       return problems;
@@ -132,10 +133,10 @@ export class Contract {
   }
 
   /** Follows local `$ref`s from a JSON pointer to the object they end at. */
-  private resolve(pointer: string): [string, Json] {
+  private resolve(pointer: string): [string, JsonObject] {
     let current = pointer;
     for (;;) {
-      const value = this.at(current);
+      const value = this.objectAt(current);
       const ref = value.$ref;
       if (typeof ref !== 'string') return [current, value];
       if (!ref.startsWith('#/')) throw new Error(`Only local $refs are supported, not ${ref}.`);
@@ -143,13 +144,13 @@ export class Contract {
     }
   }
 
-  private at(pointer: string): Json {
+  private objectAt(pointer: string): JsonObject {
     let value: unknown = this.document;
     for (const part of pointer.split('/').slice(1)) {
-      value = (value as Json)[unescapeJsonPointer(part)];
+      value = (value as JsonObject)[unescapeJsonPointer(part)];
       if (value === undefined) throw new Error(`The contract has nothing at ${pointer}.`);
     }
-    return value as Json;
+    return value as JsonObject;
   }
 
   private validate(pointer: string, value: unknown): ErrorObject[] {

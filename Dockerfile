@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 
 FROM node:26-alpine AS base
-# Node 25 and later ship without Corepack, so pnpm comes from npm, at the version in package.json.
-RUN npm install --global pnpm@11.1.2
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# Node 25 and later ship without Corepack, so pnpm comes from npm, at the version in package.json.
+RUN npm install --global "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
 
 FROM base AS build
 RUN pnpm install --frozen-lockfile --ignore-scripts

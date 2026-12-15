@@ -9,14 +9,23 @@ export function createLogger(): ConsoleLogger {
   return new ConsoleLogger({
     json: true,
     flattenParams: true,
+    // Key names from the channel API contract and its headers.
     redact: [
       'authorization',
       'kitty-actor',
       'kitty-actor-username',
-      'telegram_id',
       'username',
       'name',
+      'first_name',
+      'old_name',
+      'new_name',
+      'chat_title',
       'amount',
+      'balance',
+      'opening_balance',
+      'share',
+      'my_share',
+      'total',
     ],
   });
 }

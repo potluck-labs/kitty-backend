@@ -22,8 +22,8 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          name: 'http',
-          include: ['test/http/**/*.test.ts'],
+          name: 'postgres',
+          include: ['test/adapters/**/*.test.ts', 'test/http/**/*.test.ts'],
           // Each file starts its own Postgres in Docker.
           testTimeout: 60_000,
           hookTimeout: 120_000,

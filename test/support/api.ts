@@ -8,6 +8,11 @@ import { contract } from './contract.js';
 /** The folder of HTTP tests, one file per operation, named after its `operationId`. */
 export const OPERATION_TESTS_DIR = resolve(import.meta.dirname, '../http/operations');
 
+/** The operation an HTTP test file is for: `getHealth.test.ts` tests `getHealth`. */
+export function operationOfTestFile(path: string): string {
+  return basename(path, '.test.ts');
+}
+
 export interface OperationRequest {
   params?: Record<string, string>;
   headers?: Record<string, string>;
@@ -59,7 +64,7 @@ export async function callOperation(
 function assertCalledFromItsOwnTestFile(operationId: string): void {
   const testPath = expect.getState().testPath;
   if (testPath === undefined || resolve(dirname(testPath)) !== OPERATION_TESTS_DIR) return;
-  const fileOperation = basename(testPath, '.test.ts');
+  const fileOperation = operationOfTestFile(testPath);
   if (fileOperation !== operationId) {
     throw new Error(`${fileOperation}.test.ts may only call ${fileOperation}, not ${operationId}.`);
   }
