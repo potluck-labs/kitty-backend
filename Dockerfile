@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+
+FROM node:26-alpine AS base
+# Node 25 and later ship without Corepack, so pnpm comes from npm, at the version in package.json.
+RUN npm install --global pnpm@11.1.2
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+
+FROM base AS build
+RUN pnpm install --frozen-lockfile --ignore-scripts
+COPY tsconfig.json tsconfig.build.json ./
+COPY src ./src
+RUN pnpm build
+
+FROM base AS production-dependencies
+RUN pnpm install --frozen-lockfile --prod --ignore-scripts
+
+FROM node:26-alpine
+LABEL org.opencontainers.image.source="https://github.com/potluck-labs/kitty-backend"
+ENV NODE_ENV=production
+WORKDIR /app
+COPY package.json ./
+COPY --from=production-dependencies /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+# The backend reads Kitty-API-Version from its copy of the contract at startup.
+COPY contracts/channel-api.yaml ./contracts/channel-api.yaml
+USER node
+EXPOSE 3000
+# `docker compose up --wait` waits for this during a deploy (ADR 0006).
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
+  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-3000}/health" || exit 1
+CMD ["node", "dist/main.js"]

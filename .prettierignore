@@ -1,0 +1,13 @@
+pnpm-lock.yaml
+coverage/
+dist/
+# Word-for-word copies from kitty: never reformat them.
+contracts/
+docs/adr/*.md
+GLOSSARY.md
+# Prose and files that the agent skills write.
+.agents/
+.claude/
+docs/
+CLAUDE.md
+skills-lock.json
