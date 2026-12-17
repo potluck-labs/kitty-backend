@@ -32,6 +32,13 @@ describe('GET /health', () => {
     expect(response.status).toBe(200);
   });
 
+  // The contract lists no 400 for GET /health, so the request check leaves it alone.
+  it('ignores a query parameter, because it can only answer 200 or 503', async () => {
+    const response = await callOperation(app, 'getHealth', { query: { probe: '1' } });
+
+    expect(response.status).toBe(200);
+  });
+
   // Stops the database, so it runs last.
   it('returns 503 with an empty body when the backend cannot reach Postgres', async () => {
     await postgres.stop();

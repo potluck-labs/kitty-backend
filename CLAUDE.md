@@ -10,6 +10,6 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ## Shared docs
 
-`GLOSSARY.md`, the ADRs directly in `docs/adr/`, and the files in `contracts/` are word-for-word copies from the `kitty` repo. Never edit them, except in a PR that closes a ticket carrying the new text from `kitty`. If one of them looks wrong or needs a change, stop and tell the human to change it in `kitty` first.
+`GLOSSARY.md`, the ADRs directly in `docs/adr/`, the files in `contracts/`, and the privacy notice versions in `privacy-notices/` are word-for-word copies from the `kitty` repo. Never edit them, except in a PR that closes a ticket carrying the new text from `kitty`. If one of them looks wrong or needs a change, stop and tell the human to change it in `kitty` first.
 
 Decisions and terms that matter only to this repo go in `docs/adr/local/` and `GLOSSARY-LOCAL.md`. Cite a local ADR as "local ADR 0001".

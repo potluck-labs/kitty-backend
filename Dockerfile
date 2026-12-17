@@ -24,6 +24,8 @@ COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 # The backend reads Kitty-API-Version from its copy of the contract at startup.
 COPY contracts/channel-api.yaml ./contracts/channel-api.yaml
+# The privacy notice versions, which GET /v1/privacy-notice serves.
+COPY privacy-notices ./privacy-notices
 USER node
 EXPOSE 3000
 # `docker compose up --wait` waits for this during a deploy (ADR 0006).
