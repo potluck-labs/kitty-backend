@@ -4,7 +4,8 @@ import { PrivacyNoticeController } from './adapters/http/privacy-notice.controll
 import { KyselyUserRepository } from './adapters/kysely-user-repository.js';
 import { readPrivacyNotices } from './adapters/privacy-notice-files.js';
 import { UsersFrontDesk } from './application/front-desk.js';
-import { GetPrivacyNotice, PRIVACY_NOTICES } from './application/get-privacy-notice.js';
+import { GetPrivacyNotice } from './application/get-privacy-notice.js';
+import { PRIVACY_NOTICES } from './application/privacy-notices.js';
 import { SignUp } from './application/sign-up.js';
 import { USER_REPOSITORY } from './application/user-repository.js';
 

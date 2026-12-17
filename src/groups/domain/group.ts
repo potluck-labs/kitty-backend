@@ -49,9 +49,10 @@ const MAX_FIRST_NAME_LENGTH = 56;
 const FALLBACK_MEMBER_NAME = 'Member';
 
 /**
- * Steps 1 and 2 of naming a Member from a first name, as `POST /v1/memberships` writes them: remove
- * any `@` at the start and cut the name to 56 characters, then use "Member" if the result has no
- * letter or digit or matches `me`, which the bot reads as the sender.
+ * A Member name from a first name, by steps 1 and 2 of the naming rule that the contract writes
+ * under `POST /v1/memberships`: remove any `@` at the start and cut the name to 56 characters,
+ * then use "Member" if the result has no letter or digit or matches `me`, which the bot reads as
+ * the sender. Sign-up uses these steps too.
  */
 export function memberName(firstName: string): string {
   // Characters are code points, as Postgres's `char_length` counts them.

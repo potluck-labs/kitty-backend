@@ -40,6 +40,8 @@ export class KyselyUserRepository implements UserRepository {
         .execute();
     } catch (error) {
       // Another sign-up for the same person committed first, while this one waited on the key.
+      // Postgres checks unique indexes in the order they were created, and this key comes before
+      // the username index, so a double tap with the same username lands here and not on that.
       if (isUniqueViolation(error, 'channel_identities_channel_user_id_key')) {
         throw new AlreadyRegistered();
       }

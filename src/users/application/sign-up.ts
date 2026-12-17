@@ -7,9 +7,9 @@ import { type Id, newId } from '../../shared/ids.js';
 import { RANDOM, type Random } from '../../shared/random.js';
 import { ValidationFailed } from '../../shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
-import { currentNotice, type PrivacyNotice } from '../domain/privacy-notice.js';
+import { isCurrentNotice, type PrivacyNotice } from '../domain/privacy-notice.js';
 import { AlreadyRegistered, newUser } from '../domain/user.js';
-import { PRIVACY_NOTICES } from './get-privacy-notice.js';
+import { PRIVACY_NOTICES } from './privacy-notices.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
 
 export interface SignUpRequest {
@@ -51,7 +51,7 @@ export class SignUp {
     ) {
       throw new AlreadyRegistered();
     }
-    if (request.noticeVersion !== currentNotice(this.notices).version) {
+    if (!isCurrentNotice(this.notices, request.noticeVersion)) {
       throw new ValidationFailed([{ field: 'notice_version', code: 'notice_version_outdated' }]);
     }
 

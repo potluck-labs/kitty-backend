@@ -13,3 +13,8 @@ export function currentNotice(notices: readonly PrivacyNotice[]): PrivacyNotice 
     first,
   );
 }
+
+/** A person may accept only the notice in force, so an older or unknown version is outdated. */
+export function isCurrentNotice(notices: readonly PrivacyNotice[], version: number): boolean {
+  return currentNotice(notices).version === version;
+}

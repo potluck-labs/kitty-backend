@@ -17,7 +17,7 @@ import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { systemClock } from '../../src/shared/clock.js';
 import { systemRandom } from '../../src/shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
-import { PRIVACY_NOTICES } from '../../src/users/application/get-privacy-notice.js';
+import { PRIVACY_NOTICES } from '../../src/users/application/privacy-notices.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import {
   USER_REPOSITORY,
