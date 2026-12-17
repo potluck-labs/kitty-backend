@@ -24,6 +24,8 @@ export interface Operation {
    * has no way to refuse a request that breaks the contract, so its requests aren't checked.
    */
   checksRequests: boolean;
+  /** Whether the operation lists the `Idempotency-Key` header, so its retries are replayed. */
+  takesIdempotencyKey: boolean;
 }
 
 /** A JSON object from the contract, such as a Response Object or a Schema. */
@@ -76,14 +78,19 @@ export class Contract {
         if (operation === undefined) continue;
         const operationId = operation.operationId as string;
         const security = operation.security ?? this.document.security;
+        const pointer = `/paths/${escapeJsonPointer(route)}/${method}`;
+        this.pointers.set(operationId, pointer);
         operations.push({
           operationId,
           method,
           path: route,
           needsApiKey: needsKey(security),
           checksRequests: '400' in (operation.responses as JsonObject),
+          takesIdempotencyKey: this.parametersAt(pointer).some(
+            (parameter) =>
+              parameter.in === 'header' && parameter.name.toLowerCase() === 'idempotency-key',
+          ),
         });
-        this.pointers.set(operationId, `/paths/${escapeJsonPointer(route)}/${method}`);
       }
     }
     this.operations = operations;
