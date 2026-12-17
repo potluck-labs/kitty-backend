@@ -5,6 +5,7 @@ dist/
 src/database/tables.ts
 # Word-for-word copies from kitty: never reformat them.
 contracts/
+privacy-notices/
 docs/adr/*.md
 GLOSSARY.md
 # Prose and files that the agent skills write.

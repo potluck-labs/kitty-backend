@@ -4,7 +4,10 @@ import { createLogger } from './logging.js';
 
 try {
   const config = readConfig(process.env);
-  const app = await createApp({ databaseUrl: config.databaseUrl });
+  const app = await createApp({
+    databaseUrl: config.databaseUrl,
+    channelApiKeys: config.channelApiKeys,
+  });
   app.enableShutdownHooks();
   await app.listen(config.port, '0.0.0.0');
 } catch (error) {

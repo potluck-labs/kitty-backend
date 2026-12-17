@@ -3,6 +3,7 @@ import { basename, dirname, resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import request, { type Response } from 'supertest';
 import { expect } from 'vitest';
+import { TEST_CHANNEL_API_KEY } from './channel-api-key.js';
 import { contract } from './contract.js';
 
 /** The folder of HTTP tests, one file per operation, named after its `operationId`. */
@@ -15,9 +16,13 @@ export function operationOfTestFile(path: string): string {
 
 export interface OperationRequest {
   params?: Record<string, string>;
+  query?: Record<string, string>;
+  /** Replaces the default headers, which hold only the test Channel API key. */
   headers?: Record<string, string>;
   body?: string | object;
 }
+
+const DEFAULT_HEADERS = { Authorization: `Bearer ${TEST_CHANNEL_API_KEY}` };
 
 /**
  * Sends one request for a contract operation and fails unless the response matches
@@ -27,7 +32,7 @@ export interface OperationRequest {
 export async function callOperation(
   app: INestApplication<Server>,
   operationId: string,
-  { params = {}, headers = {}, body }: OperationRequest = {},
+  { params = {}, query = {}, headers = DEFAULT_HEADERS, body }: OperationRequest = {},
 ): Promise<Response> {
   assertCalledFromItsOwnTestFile(operationId);
   const operation = contract.operation(operationId);
@@ -37,7 +42,7 @@ export async function callOperation(
     return encodeURIComponent(value);
   });
 
-  let pending = request(app.getHttpServer())[operation.method](path).set(headers);
+  let pending = request(app.getHttpServer())[operation.method](path).query(query).set(headers);
   if (body !== undefined) pending = pending.send(body);
   const response = await pending;
 

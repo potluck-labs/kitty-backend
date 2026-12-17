@@ -2,7 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { UNBUILT_OPERATIONS } from '../../src/contract/unbuilt-operations.js';
-import { startApp } from '../support/app.js';
+import { startApp, TEST_CHANNEL_API_KEY } from '../support/app.js';
 import { contract } from '../support/contract.js';
 
 interface ExpressLayer {
@@ -40,12 +40,31 @@ describe('the routes', () => {
     expect(routes.sort()).toEqual(built.sort());
   });
 
-  // The contract has no response for a route that doesn't exist, so this request goes around
+  // The contract has no response for a route that doesn't exist, so these requests go around
   // callOperation.
   it('answer an operation on the unbuilt list with 404, still carrying Kitty-API-Version', async () => {
-    const response = await request(app.getHttpServer()).post('/v1/users').send({});
+    const response = await request(app.getHttpServer())
+      .post('/v1/users')
+      .set('Authorization', `Bearer ${TEST_CHANNEL_API_KEY}`)
+      .send({});
 
     expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({ status: 404, code: 'not_found' });
     expect(response.headers['kitty-api-version']).toBe(contract.version);
   });
+
+  it.each([
+    ['an operation on the unbuilt list', 'post', '/v1/users'],
+    ['a path that is no operation', 'get', '/v1/nothing-here'],
+    ['a method the path does not have', 'delete', '/v1/privacy-notice'],
+  ] as const)(
+    'refuse %s without the API key with 401, so no caller learns which routes exist',
+    async (_case, method, path) => {
+      const response = await request(app.getHttpServer())[method](path);
+
+      expect(response.status).toBe(401);
+      expect(response.body).toMatchObject({ status: 401, code: 'invalid_api_key' });
+      expect(response.headers['kitty-api-version']).toBe(contract.version);
+    },
+  );
 });
