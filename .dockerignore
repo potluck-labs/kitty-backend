@@ -1,0 +1,12 @@
+.git
+.github
+.husky
+.agents
+.claude
+node_modules
+dist
+coverage
+test
+docs
+*.md
+.env
