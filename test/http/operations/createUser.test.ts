@@ -1,6 +1,8 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createDatabase, type Database } from '../../../src/database/database.js';
 import { callOperation } from '../../support/api.js';
 import { startApp, TEST_CHANNEL_API_KEY } from '../../support/app.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
@@ -27,17 +29,32 @@ const anaAgrees = { notice_version: 1, first_name: 'Ana' };
 describe('POST /v1/users', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: NestExpressApplication;
+  let database: Kysely<Database>;
 
   beforeAll(async () => {
     postgres = await startPostgres();
     await migrate(postgres);
-    app = await startApp({ databaseUrl: await appDatabaseUrl(postgres) });
+    const databaseUrl = await appDatabaseUrl(postgres);
+    app = await startApp({ databaseUrl });
+    database = createDatabase(databaseUrl);
   });
 
   afterAll(async () => {
+    await database.destroy();
     await app.close();
     await postgres.stop();
   });
+
+  /** How many Users have this Telegram actor as a Channel identity. */
+  async function usersWithActor(actor: string): Promise<number> {
+    const rows = await database
+      .selectFrom('channel_identities')
+      .select('user_id')
+      .where('channel', '=', 'telegram')
+      .where('channel_user_id', '=', actor)
+      .execute();
+    return rows.length;
+  }
 
   it('signs up the actor with 201, then refuses the same actor with 409 already_registered', async () => {
     const actor = String(nextActor++);
@@ -103,5 +120,63 @@ describe('POST /v1/users', () => {
     expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
     const refused = responses.find((response) => response.status === 409);
     expect(refused?.body).toMatchObject({ code: 'already_registered' });
+  });
+
+  describe('with an Idempotency-Key used before', () => {
+    it('replays the first response to a retry with the same key and body, and signs up once', async () => {
+      const actor = String(nextActor++);
+
+      const first = await callOperation(app, 'createUser', {
+        headers: headersFor(actor),
+        body: anaAgrees,
+      });
+      const retry = await callOperation(app, 'createUser', {
+        headers: headersFor(actor),
+        body: anaAgrees,
+      });
+
+      expect(first.status).toBe(201);
+      expect(retry.status).toBe(201);
+      expect(retry.text).toBe(first.text);
+      expect(await usersWithActor(actor)).toBe(1);
+    });
+
+    it('refuses the same key with a different body with 422 idempotency_key_reused', async () => {
+      const actor = String(nextActor++);
+
+      await callOperation(app, 'createUser', { headers: headersFor(actor), body: anaAgrees });
+      const reused = await callOperation(app, 'createUser', {
+        headers: headersFor(actor),
+        body: { ...anaAgrees, first_name: 'Anna' },
+      });
+
+      expect(reused.status).toBe(422);
+      expect(reused.body).toMatchObject({ status: 422, code: 'idempotency_key_reused' });
+    });
+
+    it('refuses a key whose first request still runs with 409 request_in_progress', async () => {
+      const actor = String(nextActor++);
+      // A request that has claimed the key and not finished. Over HTTP, a request can't be
+      // held open at that point.
+      await database
+        .insertInto('idempotent_responses')
+        .values({
+          channel: 'telegram',
+          idempotency_key: `tg:${actor}:1`,
+          fingerprint: Buffer.alloc(32),
+          state: 'in_progress',
+          created_at: new Date(),
+        })
+        .execute();
+
+      const response = await callOperation(app, 'createUser', {
+        headers: headersFor(actor),
+        body: anaAgrees,
+      });
+
+      expect(response.status).toBe(409);
+      expect(response.body).toMatchObject({ status: 409, code: 'request_in_progress' });
+      expect(await usersWithActor(actor)).toBe(0);
+    });
   });
 });
