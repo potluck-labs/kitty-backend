@@ -6,9 +6,9 @@ export { TEST_CHANNEL_API_KEY };
 
 /** The whole backend, as `main.ts` builds it, ready for HTTP requests. */
 export async function startApp(
-  options: Omit<AppOptions, 'channelApiKeys'> & Partial<Pick<AppOptions, 'channelApiKeys'>>,
+  options: Omit<AppOptions, 'channelApiKeys'>,
 ): Promise<NestExpressApplication> {
-  const app = await createApp({ channelApiKeys: { telegram: TEST_CHANNEL_API_KEY }, ...options });
+  const app = await createApp({ ...options, channelApiKeys: { telegram: TEST_CHANNEL_API_KEY } });
   await app.init();
   return app;
 }

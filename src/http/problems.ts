@@ -8,8 +8,9 @@ export class InvalidApiKey extends Error {
 
 /**
  * The body, parameters, or headers don't match `contracts/channel-api.yaml`, which is a bug in
- * the Channel. Becomes `400 invalid_request`. The message names what is wrong, never a value
- * from the request, because a value can be a Telegram id or a name.
+ * the Channel. Becomes `400 invalid_request`. The message names what is wrong only with the
+ * contract's own names, never with a value or a name from the request, because either can be a
+ * Telegram id or a name.
  */
 export class InvalidRequest extends Error {
   constructor(message: string) {

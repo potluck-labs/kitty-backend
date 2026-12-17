@@ -85,13 +85,18 @@ describe('GET /v1/privacy-notice', () => {
     });
   });
 
-  it('checks the API key first, so a caller without it learns nothing else', async () => {
-    const response = await callOperation(app, 'getPrivacyNotice', {
-      query: { version: '1' },
-      headers: {},
-    });
+  describe('checks the API key first, so a caller without it learns nothing else', () => {
+    it.each([
+      ['a query parameter the operation does not have', { query: { version: '1' }, headers: {} }],
+      [
+        'a body that is not JSON',
+        { headers: { 'Content-Type': 'application/json' }, body: '{"first_name": "Ana' },
+      ],
+    ])('%s', async (_case, request) => {
+      const response = await callOperation(app, 'getPrivacyNotice', request);
 
-    expect(response.status).toBe(401);
-    expect(response.body).toMatchObject({ code: 'invalid_api_key' });
+      expect(response.status).toBe(401);
+      expect(response.body).toMatchObject({ code: 'invalid_api_key' });
+    });
   });
 });

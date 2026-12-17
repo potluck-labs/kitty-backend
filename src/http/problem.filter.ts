@@ -46,7 +46,7 @@ export class ProblemFilter implements ExceptionFilter {
 
 function problemFor(error: unknown): Problem {
   if (error instanceof InvalidApiKey) {
-    return problem(401, 'invalid_api_key', 'The API key is missing or wrong.');
+    return problem(401, 'invalid_api_key', error.message);
   }
   if (error instanceof InvalidRequest) {
     return { ...invalidRequest(), detail: error.message };

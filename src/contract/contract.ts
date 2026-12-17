@@ -106,8 +106,7 @@ export class Contract {
    * `/v1/chats/:chat_id`. A `HEAD` request is served by the `GET` route.
    */
   operationAt(method: string, routePath: string): Operation | undefined {
-    const lowerMethod = method.toLowerCase();
-    const wanted = lowerMethod === 'head' ? 'get' : lowerMethod;
+    const wanted = contractMethod(method);
     const path = routePath.replace(/:(\w+)/g, '{$1}');
     return this.operations.find(
       (operation) => operation.method === wanted && operation.path === path,
@@ -115,8 +114,19 @@ export class Contract {
   }
 
   /**
+   * The operation a request URL path would reach, such as `/v1/chats/-100123` for
+   * `/v1/chats/{chat_id}`, before any routing. A `HEAD` request counts as a `GET`.
+   */
+  operationForUrl(method: string, urlPath: string): Operation | undefined {
+    const wanted = contractMethod(method);
+    return this.operations.find(
+      (operation) => operation.method === wanted && pathPattern(operation.path).test(urlPath),
+    );
+  }
+
+  /**
    * Returns one message per way the request breaks the contract, or an empty list. A message
-   * names the part of the request, never its value. Headers the contract doesn't name are
+   * names the part of the request with the contract's own names, never with a value. Headers the contract doesn't name are
    * allowed, because proxies and clients add their own, but a query parameter it doesn't name
    * is refused.
    */
@@ -130,9 +140,9 @@ export class Contract {
     const problems: string[] = [];
 
     const queryNames = new Set(parameters.filter((p) => p.in === 'query').map((p) => p.name));
-    for (const name of Object.keys(request.query)) {
-      if (!queryNames.has(name))
-        problems.push(`The query parameter ${name} is not in the contract.`);
+    // The name is the caller's, so the message leaves it out.
+    if (Object.keys(request.query).some((name) => !queryNames.has(name))) {
+      problems.push('The request has a query parameter the contract does not list.');
     }
 
     for (const parameter of parameters) {
@@ -240,6 +250,17 @@ function createAjv(document: JsonObject, { coerceTypes }: { coerceTypes: boolean
   addFormats(ajv);
   ajv.addSchema({ ...document, $id: SCHEMA_ID });
   return ajv;
+}
+
+function contractMethod(method: string): string {
+  const lower = method.toLowerCase();
+  return lower === 'head' ? 'get' : lower;
+}
+
+/** A path such as `/v1/chats/{chat_id}` as a pattern, where each parameter is one segment. */
+function pathPattern(path: string): RegExp {
+  const segments = path.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`^${segments.join('[^/]+')}$`);
 }
 
 function parameterValue(request: ContractRequest, parameter: Parameter): unknown {

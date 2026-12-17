@@ -1,5 +1,6 @@
 import type { LoggerService } from '@nestjs/common';
-import type { Request, RequestHandler } from 'express';
+import type { RequestHandler } from 'express';
+import { matchedRoute } from './matched-route.js';
 
 /**
  * Logs one line per request when its response is sent. It logs the route, such as
@@ -12,17 +13,11 @@ export function requestLog(logger: LoggerService): RequestHandler {
     response.on('finish', () => {
       logger.log('request', {
         method: request.method,
-        route: routeOf(request),
+        route: matchedRoute(request) ?? null,
         status: response.statusCode,
         duration_ms: Math.round(performance.now() - started),
       });
     });
     next();
   };
-}
-
-/** The matched route's pattern, or null when no route matched. */
-function routeOf(request: Request): string | null {
-  const route = request.route as { path?: unknown } | undefined;
-  return typeof route?.path === 'string' ? `${request.baseUrl}${route.path}` : null;
 }

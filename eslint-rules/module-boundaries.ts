@@ -11,9 +11,6 @@ const LAYERS = ['domain', 'application', 'adapters'];
 /** NestJS and the database library, Kysely and `pg`. */
 const FRAMEWORK_PACKAGE = /^(@nestjs\/|kysely(\/|$)|pg(\/|$))/;
 
-/** The folders outside the modules that are adapters: Postgres going out and HTTP coming in. */
-const SHARED_ADAPTERS = ['database', 'http'];
-
 /** A node ESLint can report on, the way `context.report` types it. */
 type ReportNode = Rule.ReportDescriptor extends infer D
   ? D extends { node: infer N }
@@ -25,10 +22,14 @@ const SRC = fileURLToPath(new URL('../src', import.meta.url));
 
 /** Where a file sits in `src`, or undefined when it is outside `src`. */
 interface Place {
+  /** Undefined outside the modules: the app's wiring, the HTTP edge, and the shared folder. */
   module: string | undefined;
   layer: string | undefined;
+  /** `<module>/application/front-desk.ts`, through which other modules call a module. */
   isFrontDesk: boolean;
-  isSharedAdapter: boolean;
+  /** `<module>/<module>.module.ts`, which the app's wiring imports. */
+  isNestModule: boolean;
+  isShared: boolean;
 }
 
 function placeOf(file: string): Place | undefined {
@@ -38,21 +39,28 @@ function placeOf(file: string): Place | undefined {
   const module = MODULES.includes(first) ? first : undefined;
   const layer =
     module !== undefined && second !== undefined && LAYERS.includes(second) ? second : undefined;
+  // An import names `front-desk.js` for the file `front-desk.ts`.
+  const name = (part: string | undefined): string | undefined => part?.replace(/.[jt]s$/, '');
   return {
     module,
     layer,
-    // `front-desk.js` in an import names `front-desk.ts`.
-    isFrontDesk: layer === 'application' && third?.replace(/\.[jt]s$/, '') === 'front-desk',
-    isSharedAdapter: module === undefined && SHARED_ADAPTERS.includes(first),
+    isFrontDesk: layer === 'application' && name(third) === 'front-desk',
+    isNestModule:
+      module !== undefined && third === undefined && name(second) === `${module}.module`,
+    isShared: first === 'shared',
   };
 }
 
 /**
  * The layers and module boundaries of ADR 0007:
  *
- * - A domain file imports neither NestJS, the database library, nor an adapter.
+ * - A domain file imports neither NestJS nor the database library, and of the backend's own
+ *   files only its own module's domain and the shared folder. So no adapter, no application
+ *   layer, and nothing from the HTTP edge.
  * - A file in one module imports another module only through its front desk,
  *   `<module>/application/front-desk.ts`, and only from its own application layer.
+ * - A file outside the modules imports a module only through its front desk or, to wire it
+ *   into the app, its Nest module.
  */
 export const moduleBoundaries: Rule.RuleModule = {
   meta: {
@@ -62,8 +70,8 @@ export const moduleBoundaries: Rule.RuleModule = {
     messages: {
       domainImportsFramework:
         "A domain file is plain TypeScript, so it must not import '{{specifier}}'. NestJS and the database library belong in an adapter or the application layer (ADR 0007).",
-      domainImportsAdapter:
-        "A domain file must not import an adapter, such as '{{specifier}}'. Dependencies point inward (ADR 0007).",
+      domainImportsOutward:
+        "A domain file may import only its own module's domain and src/shared, not '{{specifier}}'. Dependencies point inward, so adapters, use cases, and the HTTP edge stay out (ADR 0007).",
       notThroughFrontDesk:
         "Use the {{module}} module only through its front desk, {{module}}/application/front-desk.ts, not '{{specifier}}' (ADR 0007).",
       frontDeskOutsideApplication:
@@ -73,15 +81,16 @@ export const moduleBoundaries: Rule.RuleModule = {
 
   create(context) {
     const importer = placeOf(context.filename);
-    if (importer?.module === undefined) return {};
+    if (importer === undefined) return {};
     const importerDir = dirname(context.filename);
+    const isDomain = importer.layer === 'domain';
 
     function check(node: ReportNode, specifier: unknown): void {
-      if (typeof specifier !== 'string') return;
+      if (typeof specifier !== 'string' || importer === undefined) return;
       const data = { specifier };
 
       if (!specifier.startsWith('.')) {
-        if (importer?.layer === 'domain' && FRAMEWORK_PACKAGE.test(specifier)) {
+        if (isDomain && FRAMEWORK_PACKAGE.test(specifier)) {
           context.report({ node, messageId: 'domainImportsFramework', data });
         }
         return;
@@ -89,17 +98,28 @@ export const moduleBoundaries: Rule.RuleModule = {
 
       const target = placeOf(resolve(importerDir, specifier));
       if (target === undefined) return;
-      if (importer?.layer === 'domain' && (target.layer === 'adapters' || target.isSharedAdapter)) {
-        context.report({ node, messageId: 'domainImportsAdapter', data });
+
+      if (target.module === undefined || target.module === importer.module) {
+        const ownDomain = target.module === importer.module && target.layer === 'domain';
+        if (isDomain && !ownDomain && !target.isShared) {
+          context.report({ node, messageId: 'domainImportsOutward', data });
+        }
+        return;
       }
-      if (target.module === undefined || target.module === importer?.module) return;
-      if (!target.isFrontDesk) {
+
+      // The import crosses into another module.
+      const viaWiring = importer.module === undefined && target.isNestModule;
+      if (!target.isFrontDesk && !viaWiring) {
         context.report({
           node,
           messageId: 'notThroughFrontDesk',
           data: { ...data, module: target.module },
         });
-      } else if (importer?.layer !== 'application') {
+      } else if (
+        target.isFrontDesk &&
+        importer.module !== undefined &&
+        importer.layer !== 'application'
+      ) {
         context.report({ node, messageId: 'frontDeskOutsideApplication', data });
       }
     }

@@ -48,15 +48,14 @@ describe('a domain file', () => {
 
   it.each([
     ["its own module's adapter", "import { x } from '../adapters/privacy-notice-files.js';"],
-    ["another module's adapter", "import { x } from '../../groups/adapters/group-table.js';"],
     ['the database adapter', "import { DATABASE } from '../../database/database.js';"],
     ['the HTTP edge', "import { InvalidRequest } from '../../http/problems.js';"],
-  ])('fails lint when it imports %s', async (_adapter, code) => {
+    ['the contract reader', "import { Contract } from '../../contract/contract.js';"],
+    ['its own application layer', "import { GetPrivacyNotice } from '../application/x.js';"],
+  ])('fails lint when it imports %s', async (_target, code) => {
     const errors = await boundaryErrors({ path: 'src/users/domain/fixture.ts', code });
 
-    expect(errors).toContainEqual(
-      expect.stringContaining('A domain file must not import an adapter'),
-    );
+    expect(errors).toEqual([expect.stringContaining('A domain file may import only')]);
   });
 
   it('may import its own domain and the shared folder', async () => {
@@ -127,18 +126,39 @@ describe('an import from another module', () => {
     expect(errors).toEqual([]);
   });
 
-  it('passes inside one module, and from outside the modules', async () => {
-    expect(
-      await boundaryErrors({
-        path: 'src/users/adapters/fixture.ts',
-        code: "import { currentNotice } from '../domain/privacy-notice.js';",
-      }),
-    ).toEqual([]);
-    expect(
-      await boundaryErrors({
-        path: 'src/fixture.ts',
-        code: "import { UsersModule } from './users/users.module.js';",
-      }),
-    ).toEqual([]);
+  it('passes inside one module', async () => {
+    const errors = await boundaryErrors({
+      path: 'src/users/adapters/fixture.ts',
+      code: "import { currentNotice } from '../domain/privacy-notice.js';",
+    });
+
+    expect(errors).toEqual([]);
+  });
+});
+
+// Outside the modules sit the app's wiring, the HTTP edge, and the shared folder. Each may use a
+// module only through its Nest module, to wire it in, or its front desk, to call it.
+describe('an import into a module from outside the modules', () => {
+  it.each([
+    ['the shared folder', 'src/shared/fixture.ts', '../users/domain/privacy-notice.js'],
+    ['the HTTP edge', 'src/http/fixture.ts', '../users/adapters/privacy-notice-files.js'],
+    ['the app wiring', 'src/fixture.ts', './users/application/get-privacy-notice.js'],
+  ])('fails lint when %s reaches past the front desk', async (_importer, path, target) => {
+    const errors = await boundaryErrors({ path, code: `import { x } from '${target}';` });
+
+    expect(errors).toEqual([expect.stringContaining('only through its front desk')]);
+  });
+
+  it.each([
+    ['the app wiring imports a Nest module', 'src/fixture.ts', './users/users.module.js'],
+    [
+      'the HTTP edge calls a front desk',
+      'src/http/fixture.ts',
+      '../users/application/front-desk.js',
+    ],
+  ])('passes when %s', async (_case, path, target) => {
+    const errors = await boundaryErrors({ path, code: `import { x } from '${target}';` });
+
+    expect(errors).toEqual([]);
   });
 });

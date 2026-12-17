@@ -2,7 +2,7 @@ import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@ne
 import type { Request } from 'express';
 import { CONTRACT, type Contract } from '../contract/contract.js';
 import { InvalidRequest } from './problems.js';
-import { routeOperation } from './route-operation.js';
+import { matchedRoute } from './matched-route.js';
 
 /** Refuses any request whose body, parameters, or headers don't match `channel-api.yaml`. */
 @Injectable()
@@ -11,7 +11,10 @@ export class RequestCheckGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<Request>();
-    const operation = routeOperation(this.contract, request);
+    // Guards run after routing, so a route has matched.
+    const route = matchedRoute(request);
+    const operation =
+      route === undefined ? undefined : this.contract.operationAt(request.method, route);
     // The routes test keeps every route in the contract, so this is a bug in the backend.
     if (operation === undefined) throw new Error('The route is not an operation in the contract.');
     if (!operation.checksRequests) return true;
