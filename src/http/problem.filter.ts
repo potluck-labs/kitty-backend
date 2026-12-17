@@ -6,7 +6,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { InvalidApiKey, InvalidRequest } from './problems.js';
+import { Conflict, type FieldError, ValidationFailed } from '../shared/refusals.js';
+import { ActorNotRegistered, InvalidApiKey, InvalidRequest } from './problems.js';
 
 /** RFC 9457 Problem Details with Kitty's stable `code`, as `channel-api.yaml` writes it. */
 export interface Problem {
@@ -15,6 +16,8 @@ export interface Problem {
   status: number;
   code: string;
   detail?: string;
+  /** With `validation_failed`, one item for each field that failed. */
+  errors?: readonly FieldError[];
 }
 
 /**
@@ -50,6 +53,15 @@ function problemFor(error: unknown): Problem {
   }
   if (error instanceof InvalidRequest) {
     return { ...invalidRequest(), detail: error.message };
+  }
+  if (error instanceof ActorNotRegistered) {
+    return problem(403, 'actor_not_registered', error.message);
+  }
+  if (error instanceof Conflict) {
+    return problem(409, error.code, error.message);
+  }
+  if (error instanceof ValidationFailed) {
+    return { ...problem(422, 'validation_failed', error.message), errors: error.errors };
   }
   if (error instanceof HttpException) {
     const status = error.getStatus();

@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CONTRACT, type Contract } from '../contract/contract.js';
+import { ActorGuard } from './actor.js';
 import { ProblemFilter } from './problem.filter.js';
 import { RequestCheckGuard } from './request-check.guard.js';
 
@@ -15,7 +16,9 @@ export class HttpEdgeModule {
       module: HttpEdgeModule,
       providers: [
         { provide: CONTRACT, useValue: contract },
+        // Global guards run in this order, so a request that breaks the contract gets 400 first.
         { provide: APP_GUARD, useClass: RequestCheckGuard },
+        { provide: APP_GUARD, useClass: ActorGuard },
         { provide: APP_FILTER, useClass: ProblemFilter },
       ],
     };

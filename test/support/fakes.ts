@@ -1,0 +1,107 @@
+import type { GroupRepository } from '../../src/groups/application/group-repository.js';
+import type { Group } from '../../src/groups/domain/group.js';
+import type { CategoryRepository } from '../../src/ledger/application/category-repository.js';
+import type { Category } from '../../src/ledger/domain/category.js';
+import type { Channel } from '../../src/shared/channel.js';
+import type { Clock } from '../../src/shared/clock.js';
+import type { Id } from '../../src/shared/ids.js';
+import type { Random } from '../../src/shared/random.js';
+import type { UnitOfWork } from '../../src/shared/unit-of-work.js';
+import type { UserRepository } from '../../src/users/application/user-repository.js';
+import { AlreadyRegistered, type User } from '../../src/users/domain/user.js';
+
+// In-memory fakes for use-case tests (ADR 0007). Each behaves as its database adapter does.
+
+export function fixedClock(now: Date): Clock {
+  return { now: () => new Date(now) };
+}
+
+/** Random bytes from a counter, so every call gives different bytes and a run repeats. */
+export function countingRandom(): Random {
+  let counter = 0;
+  return {
+    bytes: (length) => {
+      counter++;
+      const bytes = new Uint8Array(length);
+      for (let index = 0; index < length; index++) bytes[index] = (counter >> (8 * index)) & 0xff;
+      return bytes;
+    },
+  };
+}
+
+/** Runs the work as it is. The adapter tests check that a database transaction undoes it. */
+export const passThroughUnitOfWork: UnitOfWork = {
+  allOrNothing: (work) => work(),
+};
+
+export class InMemoryUsers implements UserRepository {
+  private readonly users = new Map<Id, User>();
+
+  add(user: User): Promise<void> {
+    for (const identity of user.channelIdentities) {
+      if (this.find(identity.channel, identity.channelUserId) !== undefined) {
+        return Promise.reject(new AlreadyRegistered());
+      }
+    }
+    this.users.set(user.id, structuredClone(user));
+    return Promise.resolve();
+  }
+
+  findById(id: Id): Promise<User | undefined> {
+    const user = this.users.get(id);
+    return Promise.resolve(user === undefined ? undefined : structuredClone(user));
+  }
+
+  idOfChannelIdentity(channel: Channel, channelUserId: string): Promise<Id | undefined> {
+    return Promise.resolve(this.find(channel, channelUserId)?.id);
+  }
+
+  /** Every User, so a test can check how many there are. */
+  all(): User[] {
+    return [...this.users.values()];
+  }
+
+  private find(channel: Channel, channelUserId: string): User | undefined {
+    const wanted = `${channel}:${channelUserId}`;
+    return [...this.users.values()].find((user) =>
+      user.channelIdentities.some(
+        (identity) => `${identity.channel}:${identity.channelUserId}` === wanted,
+      ),
+    );
+  }
+}
+
+export class InMemoryGroups implements GroupRepository {
+  private readonly groups = new Map<Id, Group>();
+
+  add(group: Group): Promise<void> {
+    this.groups.set(group.id, structuredClone(group));
+    return Promise.resolve();
+  }
+
+  findById(id: Id): Promise<Group | undefined> {
+    const group = this.groups.get(id);
+    return Promise.resolve(group === undefined ? undefined : structuredClone(group));
+  }
+
+  all(): Group[] {
+    return [...this.groups.values()];
+  }
+}
+
+export class InMemoryCategories implements CategoryRepository {
+  private readonly categories: Category[] = [];
+
+  add(categories: readonly Category[]): Promise<void> {
+    this.categories.push(...structuredClone(categories));
+    return Promise.resolve();
+  }
+
+  listForGroup(groupId: Id): Promise<Category[]> {
+    return Promise.resolve(
+      structuredClone(this.categories)
+        .filter((category) => category.groupId === groupId)
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    );
+  }
+}

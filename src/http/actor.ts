@@ -1,0 +1,89 @@
+import {
+  type CanActivate,
+  createParamDecorator,
+  type ExecutionContext,
+  Injectable,
+  SetMetadata,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import type { Request } from 'express';
+import type { Channel } from '../shared/channel.js';
+import type { Id } from '../shared/ids.js';
+import { UsersFrontDesk } from '../users/application/front-desk.js';
+import { channelOf } from './api-key.js';
+import { ActorNotRegistered } from './problems.js';
+
+/** The acting Channel identity, from the API key and the `Kitty-Actor` headers. */
+export interface ActingIdentity {
+  channel: Channel;
+  /** `Kitty-Actor`: the Channel's own user id, such as a Telegram user id. */
+  channelUserId: string;
+  /** `Kitty-Actor-Username`, or undefined when the actor has none. */
+  username: string | undefined;
+}
+
+const NEEDS_USER = Symbol('NeedsUser');
+const USER = Symbol('User');
+
+type ActorRequest = Request & { [USER]?: Id };
+
+/**
+ * Declares that a route acts for a User. The `ActorGuard` then resolves `Kitty-Actor` to that
+ * User, and refuses an actor with no User with `403 actor_not_registered`.
+ */
+export const NeedsUser = (): MethodDecorator & ClassDecorator => SetMetadata(NEEDS_USER, true);
+
+/** The acting Channel identity. Only for routes whose operation requires `Kitty-Actor`. */
+export const Actor = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): ActingIdentity =>
+    actingIdentity(context.switchToHttp().getRequest<Request>()),
+);
+
+/** The acting User's id. Only for routes marked with `NeedsUser`. */
+export const ActingUser = createParamDecorator((_data: unknown, context: ExecutionContext): Id => {
+  const userId = context.switchToHttp().getRequest<ActorRequest>()[USER];
+  if (userId === undefined) throw new Error('The route reads the acting User without NeedsUser.');
+  return userId;
+});
+
+/**
+ * Resolves `Kitty-Actor` to a User through the users front desk (ADR 0007), so use cases receive
+ * a User, not a Channel's id. It runs only on routes marked with `NeedsUser`, after the request
+ * check, so the header is there.
+ */
+@Injectable()
+export class ActorGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly users: UsersFrontDesk,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const needsUser = this.reflector.getAllAndOverride<boolean | undefined>(NEEDS_USER, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (needsUser !== true) return true;
+
+    const request = context.switchToHttp().getRequest<ActorRequest>();
+    const { channel, channelUserId } = actingIdentity(request);
+    const userId = await this.users.userIdOf(channel, channelUserId);
+    if (userId === undefined) throw new ActorNotRegistered();
+    request[USER] = userId;
+    return true;
+  }
+}
+
+function actingIdentity(request: Request): ActingIdentity {
+  const channelUserId = request.headers['kitty-actor'];
+  // The request check refuses a request without it, so this is a bug in the backend.
+  if (typeof channelUserId !== 'string') {
+    throw new Error('The route reads Kitty-Actor, but its operation does not require it.');
+  }
+  const username = request.headers['kitty-actor-username'];
+  return {
+    channel: channelOf(request),
+    channelUserId,
+    username: typeof username === 'string' ? username : undefined,
+  };
+}

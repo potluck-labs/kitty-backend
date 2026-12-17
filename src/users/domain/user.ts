@@ -1,0 +1,110 @@
+import type { Channel } from '../../shared/channel.js';
+import type { Id } from '../../shared/ids.js';
+import { matchKey } from '../../shared/match-key.js';
+import { Conflict } from '../../shared/refusals.js';
+
+/** Every User starts in this time zone until they set their own. */
+export const DEFAULT_TIME_ZONE = 'Europe/Berlin';
+
+/** The name of Untracked money. The contract reserves "untracked" for it. */
+export const UNTRACKED_MONEY_NAME = 'Untracked';
+
+/** A User's account in one Channel, such as a Telegram account. */
+export interface ChannelIdentity {
+  readonly id: Id;
+  readonly channel: Channel;
+  /** The Channel's own user id, such as a Telegram user id. */
+  readonly channelUserId: string;
+  /** The latest username, without the `@`, or `null` if the person has none. */
+  readonly username: string | null;
+}
+
+/** An accepted notice record: the User accepted this privacy notice version at this time. */
+export interface NoticeAcceptance {
+  readonly version: number;
+  readonly acceptedAt: Date;
+}
+
+/** A place that holds the User's money. Untracked money is one too. */
+export interface Account {
+  readonly id: Id;
+  readonly name: string;
+  readonly nameKey: string;
+}
+
+/** A person in Kitty, independent of any Channel (ADR 0001). The aggregate root of the module. */
+export interface User {
+  readonly id: Id;
+  /** An IANA time zone name. */
+  readonly timeZone: string;
+  readonly personalGroupId: Id;
+  /** The Account that is Untracked money. It is in `accounts` too. */
+  readonly untrackedMoneyId: Id;
+  /** `null` until the User adds an Account. It is never Untracked money. */
+  readonly defaultAccountId: Id | null;
+  readonly channelIdentities: readonly ChannelIdentity[];
+  readonly noticeAcceptances: readonly NoticeAcceptance[];
+  readonly accounts: readonly Account[];
+}
+
+export interface NewUser {
+  readonly ids: {
+    readonly user: Id;
+    readonly channelIdentity: Id;
+    readonly untrackedMoney: Id;
+    /** The Personal Group, which the groups module creates with this id. */
+    readonly personalGroup: Id;
+  };
+  readonly channel: Channel;
+  readonly channelUserId: string;
+  /** The username as the Channel sent it, or undefined when the person has none. */
+  readonly username: string | undefined;
+  readonly noticeVersion: number;
+  readonly acceptedAt: Date;
+}
+
+/**
+ * A new User, as sign-up creates them: one Channel identity, the accepted notice, and Untracked
+ * money as their only Account, so they have no Default Account.
+ */
+export function newUser({
+  ids,
+  channel,
+  channelUserId,
+  username,
+  noticeVersion,
+  acceptedAt,
+}: NewUser): User {
+  return {
+    id: ids.user,
+    timeZone: DEFAULT_TIME_ZONE,
+    personalGroupId: ids.personalGroup,
+    untrackedMoneyId: ids.untrackedMoney,
+    defaultAccountId: null,
+    channelIdentities: [
+      { id: ids.channelIdentity, channel, channelUserId, username: storedUsername(username) },
+    ],
+    noticeAcceptances: [{ version: noticeVersion, acceptedAt }],
+    accounts: [
+      {
+        id: ids.untrackedMoney,
+        name: UNTRACKED_MONEY_NAME,
+        nameKey: matchKey(UNTRACKED_MONEY_NAME),
+      },
+    ],
+  };
+}
+
+/** A username is stored without the `@`. One that is only `@` is no username. */
+function storedUsername(username: string | undefined): string | null {
+  const stored = username?.replace(/^@+/, '') ?? '';
+  return stored === '' ? null : stored;
+}
+
+/** A User already has the Channel identity that is signing up. */
+export class AlreadyRegistered extends Conflict {
+  constructor() {
+    super('already_registered', 'A User already has this Channel identity.');
+    this.name = 'AlreadyRegistered';
+  }
+}
