@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { errorName } from '../logging.js';
 import { Conflict, type FieldError, ValidationFailed } from '../shared/refusals.js';
 import { type HttpResponse, SendResponse, sendResponse } from './http-response.js';
 import {
@@ -47,7 +48,7 @@ export class ProblemFilter implements ExceptionFilter {
     if (problem.status === 500) {
       // The stack, not the message: a message can quote a value from the request.
       this.logger.error('An unexpected error', {
-        error: error instanceof Error ? error.name : typeof error,
+        error: errorName(error),
         stack: error instanceof Error ? stackFrames(error) : undefined,
       });
     }

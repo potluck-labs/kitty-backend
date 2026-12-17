@@ -5,11 +5,12 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
+import { errorName } from '../logging.js';
 import { CLOCK, type Clock } from '../shared/clock.js';
 import { IdempotentRequests } from './idempotent-requests.js';
 
 /** How often the cleanup runs. A response is then gone at most this long after its retention. */
-export const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
 /** Deletes the stored responses past their retention, every `CLEANUP_INTERVAL_MS`. */
 @Injectable()
@@ -38,7 +39,7 @@ export class IdempotencyCleanup implements OnApplicationBootstrap, OnApplication
     } catch (error) {
       // The next run tries again.
       this.logger.warn('The cleanup of stored idempotent responses failed', {
-        error: error instanceof Error ? error.name : typeof error,
+        error: errorName(error),
       });
     }
   }

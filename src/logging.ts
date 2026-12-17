@@ -29,3 +29,8 @@ export function createLogger(): ConsoleLogger {
     ],
   });
 }
+
+/** An error's name for a log line. Not its message, which can quote a value from a request. */
+export function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error;
+}
