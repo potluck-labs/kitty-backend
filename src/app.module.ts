@@ -1,8 +1,11 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { Contract } from './contract/contract.js';
 import { DatabaseModule } from './database/database.module.js';
+import { TransactionsModule } from './database/transactions.js';
+import { GroupsModule } from './groups/groups.module.js';
 import { HealthModule } from './health/health.module.js';
 import { HttpEdgeModule } from './http/http-edge.module.js';
+import { LedgerModule } from './ledger/ledger.module.js';
 import type { Clock } from './shared/clock.js';
 import type { Random } from './shared/random.js';
 import { SharedModule } from './shared/shared.module.js';
@@ -23,9 +26,12 @@ export class AppModule {
       imports: [
         SharedModule.forRoot({ clock, random }),
         DatabaseModule.forRoot(databaseUrl),
+        TransactionsModule,
         HttpEdgeModule.forRoot(contract),
         HealthModule,
         UsersModule,
+        GroupsModule,
+        LedgerModule,
       ],
     };
   }

@@ -44,7 +44,7 @@ describe('the routes', () => {
   // callOperation.
   it('answer an operation on the unbuilt list with 404, still carrying Kitty-API-Version', async () => {
     const response = await request(app.getHttpServer())
-      .post('/v1/users')
+      .post('/v1/me/notice-acceptances')
       .set('Authorization', `Bearer ${TEST_CHANNEL_API_KEY}`)
       .send({});
 
@@ -54,7 +54,7 @@ describe('the routes', () => {
   });
 
   it.each([
-    ['an operation on the unbuilt list', 'post', '/v1/users'],
+    ['an operation on the unbuilt list', 'post', '/v1/me/notice-acceptances'],
     ['a path that is no operation', 'get', '/v1/nothing-here'],
     ['a method the path does not have', 'delete', '/v1/privacy-notice'],
   ] as const)(

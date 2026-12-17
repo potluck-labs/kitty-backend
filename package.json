@@ -26,12 +26,15 @@
     "prepare": "husky"
   },
   "dependencies": {
+    "@nestjs-cls/transactional": "^4.0.4",
+    "@nestjs-cls/transactional-adapter-kysely": "^2.0.4",
     "@nestjs/common": "^12.7.0",
     "@nestjs/core": "^12.7.0",
     "@nestjs/platform-express": "^12.7.0",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "kysely": "^0.29.9",
+    "nestjs-cls": "^7.1.0",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",

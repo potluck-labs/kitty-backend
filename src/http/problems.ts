@@ -6,6 +6,14 @@ export class InvalidApiKey extends Error {
   }
 }
 
+/** No User has the `Kitty-Actor` of a route that needs one. Becomes `403 actor_not_registered`. */
+export class ActorNotRegistered extends Error {
+  constructor() {
+    super('No User has this Channel identity.');
+    this.name = 'ActorNotRegistered';
+  }
+}
+
 /**
  * The body, parameters, or headers don't match `contracts/channel-api.yaml`, which is a bug in
  * the Channel. Becomes `400 invalid_request`. The message names what is wrong only with the

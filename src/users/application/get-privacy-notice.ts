@@ -1,8 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { currentNotice, type PrivacyNotice } from '../domain/privacy-notice.js';
-
-/** The injection token for every privacy notice version that ships with the backend. */
-export const PRIVACY_NOTICES = Symbol('PrivacyNotices');
+import { PRIVACY_NOTICES } from './privacy-notices.js';
 
 /** Reads the notice in force, which the bot shows before sign-up. */
 @Injectable()
