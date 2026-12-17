@@ -50,6 +50,29 @@ jobs:
         continue-on-error: true
         uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
 
+  schema:
+    name: Schema
+    runs-on: ubuntu-24.04
+    env:
+      GENERATED: db/schema.sql src/database/tables.ts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The migration check compares with origin/main.
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      # Production never reruns a migration, so one already on main must never change (ADR 0013).
+      - run: pnpm db:check-migrations origin/main
+      # Runs every migration on an empty Postgres and writes the generated files again.
+      - run: pnpm db:generate
+      - name: Fail if a generated file differs from what is committed
+        run: |
+          if [ -n "$(git status --porcelain -- $GENERATED)" ]; then
+            git --no-pager diff -- $GENERATED
+            echo "::error::Run pnpm db:generate and commit the result."
+            exit 1
+          fi
+
   docker:
     name: Docker image build
     runs-on: ubuntu-24.04

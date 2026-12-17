@@ -1,12 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
+import type { DB } from './tables.js';
 
-/**
- * The tables Kysely knows. `kysely-codegen` writes this type once the first migration
- * exists (ADR 0013).
- */
-export type Database = Record<string, never>;
+/** The tables Kysely knows, as `pnpm db:generate` writes them from the migrations (ADR 0013). */
+export type Database = DB;
 
 /** The injection token for the one `Kysely<Database>` of the backend. */
 export const DATABASE = Symbol('Database');
