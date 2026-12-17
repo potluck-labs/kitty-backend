@@ -7,7 +7,8 @@ import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
 
 // The schema rules from the first migration, checked as kitty_app, the role the backend runs as.
 
-interface SignedUp {
+/** The ids of the rows sign-up writes. */
+interface SignUpIds {
   userId: string;
   personalGroupId: string;
   memberId: string;
@@ -115,7 +116,7 @@ describe('the schema', () => {
           id: '4f1c2a3e-8b7d-4c6a-9e5f-1a2b3c4d5e6f',
           group_id: personalGroupId,
           name: 'Pets',
-          name_key: 'pets',
+          name_key: matchKey('Pets'),
           sort_order: 20,
         })
         .execute(),
@@ -229,28 +230,11 @@ describe('the schema', () => {
       const { userId } = await signUp();
 
       await expect(
-        app.transaction().execute(async (trx) => {
-          const groupId = uuidv7();
-          await trx
-            .insertInto('groups')
-            .values({
-              id: groupId,
-              name: 'Personal',
-              owner_user_id: userId,
-              personal_user_id: userId,
-            })
-            .execute();
-          await trx
-            .insertInto('members')
-            .values({
-              id: uuidv7(),
-              group_id: groupId,
-              user_id: userId,
-              name: 'Ana',
-              name_key: 'ana',
-            })
-            .execute();
-        }),
+        app
+          .transaction()
+          .execute((trx) =>
+            insertGroupWithOwner(trx, { ownerUserId: userId, ownerName: 'Ana', personal: true }),
+          ),
       ).rejects.toMatchObject({ constraint: 'groups_one_personal_group_per_user' });
     });
 
@@ -317,7 +301,7 @@ describe('the schema', () => {
             id: uuidv7(),
             group_id: personalGroupId,
             name: 'GROCERIES',
-            name_key: 'groceries',
+            name_key: matchKey('GROCERIES'),
             sort_order: 11,
           })
           .execute(),
@@ -412,8 +396,8 @@ describe('the schema', () => {
     channelUserId?: string;
     username?: string;
     skip?: 'personal group' | 'untracked money';
-  } = {}): Promise<SignedUp> {
-    const ids: SignedUp = {
+  } = {}): Promise<SignUpIds> {
+    const ids: SignUpIds = {
       userId: uuidv7(),
       personalGroupId: uuidv7(),
       memberId: uuidv7(),
@@ -443,25 +427,13 @@ describe('the schema', () => {
         .values({ user_id: ids.userId, version: 1, accepted_at: new Date() })
         .execute();
       if (skip !== 'personal group') {
-        await trx
-          .insertInto('groups')
-          .values({
-            id: ids.personalGroupId,
-            name: 'Personal',
-            owner_user_id: ids.userId,
-            personal_user_id: ids.userId,
-          })
-          .execute();
-        await trx
-          .insertInto('members')
-          .values({
-            id: ids.memberId,
-            group_id: ids.personalGroupId,
-            user_id: ids.userId,
-            name: 'Ana',
-            name_key: 'ana',
-          })
-          .execute();
+        await insertGroupWithOwner(trx, {
+          groupId: ids.personalGroupId,
+          memberId: ids.memberId,
+          ownerUserId: ids.userId,
+          ownerName: 'Ana',
+          personal: true,
+        });
         await trx
           .insertInto('categories')
           .values(
@@ -469,7 +441,7 @@ describe('the schema', () => {
               id: uuidv7(),
               group_id: ids.personalGroupId,
               name,
-              name_key: name.toLowerCase().replace(' ', ''),
+              name_key: matchKey(name),
               sort_order: sortOrder,
             })),
           )
@@ -482,7 +454,7 @@ describe('the schema', () => {
             id: ids.untrackedMoneyId,
             user_id: ids.userId,
             name: 'Untracked money',
-            name_key: 'untrackedmoney',
+            name_key: matchKey('Untracked money'),
           })
           .execute();
       }
@@ -501,7 +473,7 @@ describe('the schema', () => {
         id,
         user_id: userId,
         name,
-        name_key: name.toLowerCase(),
+        name_key: matchKey(name),
         closed_at: closed ? new Date() : null,
       })
       .execute();
@@ -517,24 +489,48 @@ describe('the schema', () => {
   }
 
   /** A shared Group, with its owner as its first Member. */
-  async function addGroup(ownerUserId: string, ownerName: string): Promise<string> {
-    const groupId = uuidv7();
-    await app.transaction().execute(async (trx) => {
-      await trx
-        .insertInto('groups')
-        .values({ id: groupId, name: 'Flat 3B', owner_user_id: ownerUserId })
-        .execute();
-      await trx
-        .insertInto('members')
-        .values({
-          id: uuidv7(),
-          group_id: groupId,
-          user_id: ownerUserId,
-          name: ownerName,
-          name_key: ownerName.toLowerCase(),
-        })
-        .execute();
-    });
+  function addGroup(ownerUserId: string, ownerName: string): Promise<string> {
+    return app
+      .transaction()
+      .execute((trx) => insertGroupWithOwner(trx, { ownerUserId, ownerName, personal: false }));
+  }
+
+  /** A Group and its Group owner's Member. Run it in a transaction: the owner key is deferred. */
+  async function insertGroupWithOwner(
+    trx: Kysely<Database>,
+    {
+      groupId = uuidv7(),
+      memberId = uuidv7(),
+      ownerUserId,
+      ownerName,
+      personal,
+    }: {
+      groupId?: string;
+      memberId?: string;
+      ownerUserId: string;
+      ownerName: string;
+      personal: boolean;
+    },
+  ): Promise<string> {
+    await trx
+      .insertInto('groups')
+      .values({
+        id: groupId,
+        name: personal ? 'Personal' : 'Flat 3B',
+        owner_user_id: ownerUserId,
+        personal_user_id: personal ? ownerUserId : null,
+      })
+      .execute();
+    await trx
+      .insertInto('members')
+      .values({
+        id: memberId,
+        group_id: groupId,
+        user_id: ownerUserId,
+        name: ownerName,
+        name_key: matchKey(ownerName),
+      })
+      .execute();
     return groupId;
   }
 
@@ -542,8 +538,16 @@ describe('the schema', () => {
     const id = uuidv7();
     await app
       .insertInto('members')
-      .values({ id, group_id: groupId, user_id: userId, name, name_key: name.toLowerCase() })
+      .values({ id, group_id: groupId, user_id: userId, name, name_key: matchKey(name) })
       .execute();
     return id;
   }
 });
+
+/**
+ * A stand-in for the match key, enough for these tests: lower case, letters, digits, and marks
+ * only. The real function comes with sign-up.
+ */
+function matchKey(name: string): string {
+  return name.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, '');
+}

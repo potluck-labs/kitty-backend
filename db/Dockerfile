@@ -2,7 +2,7 @@
 #
 # dbmate writes db/schema.sql with pg_dump, and pg_dump's output depends on its version. Running
 # dbmate inside this pinned Postgres means every laptop and CI write the same file, whatever
-# Postgres client they have installed (local ADR 0001).
+# Postgres client they have installed (local ADR 0002).
 #
 # The dbmate version must match the `dbmate` devDependency in package.json, which runs
 # migrations against a local database.

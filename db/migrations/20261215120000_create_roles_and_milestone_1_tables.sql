@@ -23,7 +23,7 @@ GRANT USAGE ON SCHEMA public TO kitty_app;
 SET LOCAL ROLE kitty_owner;
 
 -- Ids are UUIDv7 strings that the backend makes, so no id has a default, and a check refuses
--- any other UUID version. Names are at most so many characters, counted as code points. A
+-- any other UUID version. A name's length limit counts code points, as `char_length` does. A
 -- `name_key` column holds the name's match key from the channel API's matching rule. An empty
 -- key means the name has no letter or digit, so a check refuses it.
 
