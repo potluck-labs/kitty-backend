@@ -43,14 +43,33 @@ export class InMemoryUsers implements UserRepository {
         return Promise.reject(new AlreadyRegistered());
       }
     }
-    this.users.set(user.id, structuredClone(user));
+    this.store(user);
     return Promise.resolve();
   }
 
   save(user: User): Promise<void> {
     if (!this.users.has(user.id)) return Promise.reject(new Error('The User was never added.'));
-    this.users.set(user.id, structuredClone(user));
+    this.store(user);
     return Promise.resolve();
+  }
+
+  /** Stores the User, and moves each of their usernames off every other Channel identity. */
+  private store(user: User): void {
+    for (const identity of user.channelIdentities) {
+      if (identity.username === null) continue;
+      const taken = `${identity.channel}:${identity.username.toLowerCase()}`;
+      for (const other of this.users.values()) {
+        const released = other.channelIdentities.map((candidate) =>
+          candidate.id !== identity.id &&
+          candidate.username !== null &&
+          `${candidate.channel}:${candidate.username.toLowerCase()}` === taken
+            ? { ...candidate, username: null }
+            : candidate,
+        );
+        this.users.set(other.id, { ...other, channelIdentities: released });
+      }
+    }
+    this.users.set(user.id, structuredClone(user));
   }
 
   findById(id: Id): Promise<User | undefined> {

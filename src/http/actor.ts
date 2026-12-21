@@ -2,15 +2,18 @@ import {
   type CanActivate,
   createParamDecorator,
   type ExecutionContext,
+  Inject,
   Injectable,
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { CONTRACT, type Contract } from '../contract/contract.js';
 import type { Channel } from '../shared/channel.js';
 import type { Id } from '../shared/ids.js';
 import { UsersFrontDesk } from '../users/application/front-desk.js';
 import { channelOf } from './api-key.js';
+import { matchedRoute } from './matched-route.js';
 import { ActorNotRegistered } from './problems.js';
 
 /** The acting Channel identity, from the API key and the `Kitty-Actor` headers. */
@@ -47,25 +50,37 @@ export const ActingUser = createParamDecorator((_data: unknown, context: Executi
 });
 
 /**
- * Resolves `Kitty-Actor` to a User through the users front desk (ADR 0007), so use cases receive
- * a User, not a Channel's id. It runs only on routes marked with `NeedsUser`, after the request
- * check, so the header is there.
+ * Runs after the request check, so the headers it reads hold to the contract. On every request
+ * with `Kitty-Actor` to an operation that takes it, it keeps the actor's latest username through
+ * the users front desk, before the route runs, so it is kept even when the request then fails.
+ *
+ * On routes marked with `NeedsUser`, it also resolves `Kitty-Actor` to a User through the users
+ * front desk (ADR 0007), so use cases receive a User, not a Channel's id.
  */
 @Injectable()
 export class ActorGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly users: UsersFrontDesk,
+    @Inject(CONTRACT) private readonly contract: Contract,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<ActorRequest>();
+    const route = matchedRoute(request);
+    const operation =
+      route === undefined ? undefined : this.contract.operationAt(request.method, route);
+    // An operation that doesn't take `Kitty-Actor`, such as `GET /health`, ignores it if sent.
+    if (operation?.takesActor === true && typeof request.headers['kitty-actor'] === 'string') {
+      await this.users.actorHasUsername(actingIdentity(request));
+    }
+
     const needsUser = this.reflector.getAllAndOverride<boolean | undefined>(NEEDS_USER, [
       context.getHandler(),
       context.getClass(),
     ]);
     if (needsUser !== true) return true;
 
-    const request = context.switchToHttp().getRequest<ActorRequest>();
     const { channel, channelUserId } = actingIdentity(request);
     const userId = await this.users.userIdOf(channel, channelUserId);
     if (userId === undefined) throw new ActorNotRegistered();

@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { sql } from 'kysely';
 import { isUniqueViolation } from '../../database/errors.js';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { UserRepository } from '../application/user-repository.js';
-import { AlreadyRegistered, type User } from '../domain/user.js';
+import { AlreadyRegistered, type ChannelIdentity, type User } from '../domain/user.js';
 
 /** Users in `users`, `channel_identities`, `notice_acceptances`, and `accounts`. */
 @Injectable()
@@ -25,6 +26,7 @@ export class KyselyUserRepository implements UserRepository {
         default_account_id: user.defaultAccountId,
       })
       .execute();
+    for (const identity of user.channelIdentities) await this.releaseUsername(identity);
     try {
       await db
         .insertInto('channel_identities')
@@ -62,10 +64,40 @@ export class KyselyUserRepository implements UserRepository {
   }
 
   async save(user: User): Promise<void> {
+    for (const identity of user.channelIdentities) {
+      await this.releaseUsername(identity);
+      await this.database
+        .get()
+        .updateTable('channel_identities')
+        .set({ username: identity.username })
+        .where('id', '=', identity.id)
+        .where('username', 'is distinct from', identity.username)
+        .execute();
+    }
     // A record that is already there stays as it is, so the first time a User accepted a
     // version is kept, also when two requests accept it at once.
     await this.insertNoticeAcceptances(user)
       .onConflict((conflict) => conflict.columns(['user_id', 'version']).doNothing())
+      .execute();
+  }
+
+  /** Removes the identity's username, ignoring case, from every other identity in its Channel. */
+  private async releaseUsername(identity: ChannelIdentity): Promise<void> {
+    const { username } = identity;
+    if (username === null) return;
+    const db = this.database.get();
+    // Two saves that store the same username at once would each find no one else with it, and
+    // the second would then break the username index. This lock, held until commit, makes the
+    // second wait, so it then finds the first one's identity and removes the username from it.
+    await sql`select pg_advisory_xact_lock(hashtext(${`${identity.channel}:${username.toLowerCase()}`}))`.execute(
+      db,
+    );
+    await db
+      .updateTable('channel_identities')
+      .set({ username: null })
+      .where('channel', '=', identity.channel)
+      .where((eb) => eb(eb.fn('lower', ['username']), '=', eb.fn('lower', [eb.val(username)])))
+      .where('id', '<>', identity.id)
       .execute();
   }
 

@@ -6,6 +6,7 @@ import { KyselyUserRepository } from './adapters/kysely-user-repository.js';
 import { readPrivacyNotices } from './adapters/privacy-notice-files.js';
 import { AcceptNotice } from './application/accept-notice.js';
 import { UsersFrontDesk } from './application/front-desk.js';
+import { KeepUsername } from './application/keep-username.js';
 import { GetPrivacyNotice } from './application/get-privacy-notice.js';
 import { PRIVACY_NOTICES } from './application/privacy-notices.js';
 import { SignUp } from './application/sign-up.js';
@@ -25,6 +26,7 @@ import { USER_REPOSITORY } from './application/user-repository.js';
     { provide: USER_REPOSITORY, useClass: KyselyUserRepository },
     AcceptNotice,
     GetPrivacyNotice,
+    KeepUsername,
     SignUp,
     UsersFrontDesk,
   ],

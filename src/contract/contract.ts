@@ -26,6 +26,8 @@ export interface Operation {
   checksRequests: boolean;
   /** Whether the operation lists the `Idempotency-Key` header, so its retries are replayed. */
   takesIdempotencyKey: boolean;
+  /** Whether the operation lists the `Kitty-Actor` header, so it acts for a person. */
+  takesActor: boolean;
 }
 
 /** A JSON object from the contract, such as a Response Object or a Schema. */
@@ -86,10 +88,8 @@ export class Contract {
           path: route,
           needsApiKey: needsKey(security),
           checksRequests: '400' in (operation.responses as JsonObject),
-          takesIdempotencyKey: this.parametersAt(pointer).some(
-            (parameter) =>
-              parameter.in === 'header' && parameter.name.toLowerCase() === 'idempotency-key',
-          ),
+          takesIdempotencyKey: this.takesHeader(pointer, 'idempotency-key'),
+          takesActor: this.takesHeader(pointer, 'kitty-actor'),
         });
       }
     }
@@ -189,6 +189,13 @@ export class Contract {
   }
 
   /** The Parameter Objects listed at a Path Item or an Operation, with their `$ref`s resolved. */
+  /** Whether the operation at this pointer lists the header, named in lower case. */
+  private takesHeader(pointer: string, name: string): boolean {
+    return this.parametersAt(pointer).some(
+      (parameter) => parameter.in === 'header' && parameter.name.toLowerCase() === name,
+    );
+  }
+
   private parametersAt(pointer: string): Parameter[] {
     const listed = this.objectAt(pointer).parameters;
     if (!Array.isArray(listed)) return [];
