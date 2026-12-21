@@ -188,7 +188,6 @@ export class Contract {
     ).map((error) => `The body ${error.instancePath || '/'} ${error.message ?? 'is invalid'}.`);
   }
 
-  /** The Parameter Objects listed at a Path Item or an Operation, with their `$ref`s resolved. */
   /** Whether the operation at this pointer lists the header, named in lower case. */
   private takesHeader(pointer: string, name: string): boolean {
     return this.parametersAt(pointer).some(
@@ -196,6 +195,7 @@ export class Contract {
     );
   }
 
+  /** The Parameter Objects listed at a Path Item or an Operation, with their `$ref`s resolved. */
   private parametersAt(pointer: string): Parameter[] {
     const listed = this.objectAt(pointer).parameters;
     if (!Array.isArray(listed)) return [];

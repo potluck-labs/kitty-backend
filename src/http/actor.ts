@@ -50,37 +50,51 @@ export const ActingUser = createParamDecorator((_data: unknown, context: Executi
 });
 
 /**
- * Runs after the request check, so the headers it reads hold to the contract. On every request
- * with `Kitty-Actor` to an operation that takes it, it keeps the actor's latest username through
- * the users front desk, before the route runs, so it is kept even when the request then fails.
- *
- * On routes marked with `NeedsUser`, it also resolves `Kitty-Actor` to a User through the users
- * front desk (ADR 0007), so use cases receive a User, not a Channel's id.
+ * Keeps the actor's latest username through the users front desk, on every request with
+ * `Kitty-Actor` to an operation that takes it. It runs after the request check, so the headers
+ * hold to the contract, and before the route, so the username is kept even when the request then
+ * fails.
+ */
+@Injectable()
+export class ActorUsernameGuard implements CanActivate {
+  constructor(
+    private readonly users: UsersFrontDesk,
+    @Inject(CONTRACT) private readonly contract: Contract,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<Request>();
+    const route = matchedRoute(request);
+    const operation =
+      route === undefined ? undefined : this.contract.operationAt(request.method, route);
+    // An operation that doesn't take `Kitty-Actor`, such as `GET /health`, ignores it if sent.
+    if (operation?.takesActor === true && typeof request.headers['kitty-actor'] === 'string') {
+      await this.users.keepActorsUsername(actingIdentity(request));
+    }
+    return true;
+  }
+}
+
+/**
+ * Resolves `Kitty-Actor` to a User through the users front desk (ADR 0007), so use cases receive
+ * a User, not a Channel's id. It runs only on routes marked with `NeedsUser`, after the request
+ * check, so the header is there.
  */
 @Injectable()
 export class ActorGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly users: UsersFrontDesk,
-    @Inject(CONTRACT) private readonly contract: Contract,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<ActorRequest>();
-    const route = matchedRoute(request);
-    const operation =
-      route === undefined ? undefined : this.contract.operationAt(request.method, route);
-    // An operation that doesn't take `Kitty-Actor`, such as `GET /health`, ignores it if sent.
-    if (operation?.takesActor === true && typeof request.headers['kitty-actor'] === 'string') {
-      await this.users.actorHasUsername(actingIdentity(request));
-    }
-
     const needsUser = this.reflector.getAllAndOverride<boolean | undefined>(NEEDS_USER, [
       context.getHandler(),
       context.getClass(),
     ]);
     if (needsUser !== true) return true;
 
+    const request = context.switchToHttp().getRequest<ActorRequest>();
     const { channel, channelUserId } = actingIdentity(request);
     const userId = await this.users.userIdOf(channel, channelUserId);
     if (userId === undefined) throw new ActorNotRegistered();
