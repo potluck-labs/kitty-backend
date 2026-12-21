@@ -12,6 +12,7 @@ export interface UserRepository {
   /**
    * Saves the changes to a User that `add` saved before. So far a User can change only by
    * accepting a notice, so this saves their new accepted notice records and nothing else.
+   * The change that lets a User change something else saves that here too.
    */
   save(user: User): Promise<void>;
   findById(id: Id): Promise<User | undefined>;

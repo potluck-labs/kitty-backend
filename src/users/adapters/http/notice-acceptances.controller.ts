@@ -8,7 +8,11 @@ interface AcceptNoticeRequest {
   version: number;
 }
 
-/** `POST /v1/me/notice-acceptances`: the acting User accepts the privacy notice in force. */
+/**
+ * `POST /v1/me/notice-acceptances`: the acting User accepts the privacy notice in force. The bot
+ * calls it after `403 notice_not_accepted`, so when milestone 2 adds that check, this route and
+ * `GET /v1/privacy-notice` must be exempt from it.
+ */
 @Controller('v1/me/notice-acceptances')
 export class NoticeAcceptancesController {
   constructor(private readonly acceptNotice: AcceptNotice) {}

@@ -77,7 +77,8 @@ describe('POST /v1/me/notice-acceptances', () => {
     });
   });
 
-  it('accepts the current version with 204, also when the User already accepted it', async () => {
+  // Only version 1 ships, and sign-up accepted it. The adapter test accepts a newer version.
+  it('accepts the version the User already accepted with 204', async () => {
     const actor = await signedUpActor();
 
     const response = await callOperation(app, 'acceptNotice', {
