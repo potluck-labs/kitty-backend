@@ -23,4 +23,28 @@ describe('readConfig', () => {
       'TELEGRAM_CHANNEL_API_KEY must be at least 32 characters.',
     );
   });
+
+  describe('the Sentry DSN', () => {
+    const EU_DSN = 'https://abc123@o4500000000000000.ingest.de.sentry.io/4500000000000001';
+
+    it('is read from SENTRY_DSN', () => {
+      expect(readConfig({ ...env, SENTRY_DSN: EU_DSN }).sentryDsn).toBe(EU_DSN);
+    });
+
+    it('is left out when SENTRY_DSN is not set or empty, so nothing goes to Sentry', () => {
+      expect(readConfig(env).sentryDsn).toBeUndefined();
+      expect(readConfig({ ...env, SENTRY_DSN: '' }).sentryDsn).toBeUndefined();
+    });
+
+    it("refuses a DSN outside Sentry's EU data region, so errors stay in the EU", () => {
+      const usDsn = 'https://abc123@o4500000000000000.ingest.us.sentry.io/4500000000000001';
+
+      expect(() => readConfig({ ...env, SENTRY_DSN: usDsn })).toThrow(
+        "SENTRY_DSN must be on Sentry's EU data region, ingest.de.sentry.io.",
+      );
+      expect(() => readConfig({ ...env, SENTRY_DSN: 'not a url' })).toThrow(
+        "SENTRY_DSN must be on Sentry's EU data region, ingest.de.sentry.io.",
+      );
+    });
+  });
 });

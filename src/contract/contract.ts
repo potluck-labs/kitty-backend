@@ -26,6 +26,8 @@ export interface Operation {
   checksRequests: boolean;
   /** Whether the operation lists the `Idempotency-Key` header, so its retries are replayed. */
   takesIdempotencyKey: boolean;
+  /** Whether the operation lists the `Kitty-Actor` header, so it acts for a person. */
+  takesActor: boolean;
 }
 
 /** A JSON object from the contract, such as a Response Object or a Schema. */
@@ -44,6 +46,9 @@ export interface ContractRequest {
   /** The parsed body. */
   body: unknown;
 }
+
+/** The parts of a request that the contract lists as parameters. */
+export type RequestParameters = Pick<ContractRequest, 'params' | 'query' | 'headers'>;
 
 interface Parameter {
   name: string;
@@ -86,10 +91,8 @@ export class Contract {
           path: route,
           needsApiKey: needsKey(security),
           checksRequests: '400' in (operation.responses as JsonObject),
-          takesIdempotencyKey: this.parametersAt(pointer).some(
-            (parameter) =>
-              parameter.in === 'header' && parameter.name.toLowerCase() === 'idempotency-key',
-          ),
+          takesIdempotencyKey: this.takesHeader(pointer, 'idempotency-key'),
+          takesActor: this.takesHeader(pointer, 'kitty-actor'),
         });
       }
     }
@@ -138,6 +141,14 @@ export class Contract {
    * is refused.
    */
   checkRequest(operationId: string, request: ContractRequest): string[] {
+    return [
+      ...this.checkParameters(operationId, request),
+      ...this.checkRequestBody(this.pointerTo(operationId), request),
+    ];
+  }
+
+  /** Like `checkRequest`, but only the path, query, and header parameters, not the body. */
+  checkParameters(operationId: string, request: RequestParameters): string[] {
     const operationPointer = this.pointerTo(operationId);
     const pathItemPointer = operationPointer.slice(0, operationPointer.lastIndexOf('/'));
     const parameters = [
@@ -165,8 +176,6 @@ export class Contract {
         }
       }
     }
-
-    problems.push(...this.checkRequestBody(operationPointer, request));
     return problems;
   }
 
@@ -186,6 +195,13 @@ export class Contract {
       `${bodyPointer}/content/${escapeJsonPointer(request.mediaType)}/schema`,
       request.body,
     ).map((error) => `The body ${error.instancePath || '/'} ${error.message ?? 'is invalid'}.`);
+  }
+
+  /** Whether the operation at this pointer lists the header, named in lower case. */
+  private takesHeader(pointer: string, name: string): boolean {
+    return this.parametersAt(pointer).some(
+      (parameter) => parameter.in === 'header' && parameter.name.toLowerCase() === name,
+    );
   }
 
   /** The Parameter Objects listed at a Path Item or an Operation, with their `$ref`s resolved. */
@@ -270,7 +286,7 @@ function pathPattern(path: string): RegExp {
   return new RegExp(`^${segments.join('[^/]+')}$`);
 }
 
-function parameterValue(request: ContractRequest, parameter: Parameter): unknown {
+function parameterValue(request: RequestParameters, parameter: Parameter): unknown {
   switch (parameter.in) {
     case 'path':
       return request.params[parameter.name];

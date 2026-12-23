@@ -8,7 +8,7 @@ import type { Id } from '../../src/shared/ids.js';
 import type { Random } from '../../src/shared/random.js';
 import type { UnitOfWork } from '../../src/shared/unit-of-work.js';
 import type { UserRepository } from '../../src/users/application/user-repository.js';
-import { AlreadyRegistered, type User } from '../../src/users/domain/user.js';
+import { AlreadyRegistered, type ChannelIdentity, type User } from '../../src/users/domain/user.js';
 
 // In-memory fakes for use-case tests (ADR 0007). Each behaves as its database adapter does.
 
@@ -36,6 +36,7 @@ export const passThroughUnitOfWork: UnitOfWork = {
 
 export class InMemoryUsers implements UserRepository {
   private readonly users = new Map<Id, User>();
+  private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
 
   add(user: User): Promise<void> {
     for (const identity of user.channelIdentities) {
@@ -43,19 +44,50 @@ export class InMemoryUsers implements UserRepository {
         return Promise.reject(new AlreadyRegistered());
       }
     }
-    this.users.set(user.id, structuredClone(user));
+    this.store(user);
     return Promise.resolve();
   }
 
   save(user: User): Promise<void> {
-    if (!this.users.has(user.id)) return Promise.reject(new Error('The User was never added.'));
-    this.users.set(user.id, structuredClone(user));
+    const stored = this.users.get(user.id);
+    if (stored === undefined) return Promise.reject(new Error('The User was never added.'));
+    // Like the adapter, a username that did not change since `findById` is not written again.
+    const channelIdentities = user.channelIdentities.map((identity) =>
+      this.usernamesAsLoaded.get(identity) === identity.username
+        ? (stored.channelIdentities.find((candidate) => candidate.id === identity.id) ?? identity)
+        : identity,
+    );
+    this.store({ ...user, channelIdentities });
     return Promise.resolve();
+  }
+
+  /** Stores the User, and moves each of their usernames off every other Channel identity. */
+  private store(user: User): void {
+    for (const identity of user.channelIdentities) {
+      if (identity.username === null) continue;
+      const taken = `${identity.channel}:${identity.username.toLowerCase()}`;
+      for (const other of this.users.values()) {
+        const released = other.channelIdentities.map((candidate) =>
+          candidate.id !== identity.id &&
+          candidate.username !== null &&
+          `${candidate.channel}:${candidate.username.toLowerCase()}` === taken
+            ? { ...candidate, username: null }
+            : candidate,
+        );
+        this.users.set(other.id, { ...other, channelIdentities: released });
+      }
+    }
+    this.users.set(user.id, structuredClone(user));
   }
 
   findById(id: Id): Promise<User | undefined> {
     const user = this.users.get(id);
-    return Promise.resolve(user === undefined ? undefined : structuredClone(user));
+    if (user === undefined) return Promise.resolve(undefined);
+    const loaded = structuredClone(user);
+    for (const identity of loaded.channelIdentities) {
+      this.usernamesAsLoaded.set(identity, identity.username);
+    }
+    return Promise.resolve(loaded);
   }
 
   idOfChannelIdentity(channel: Channel, channelUserId: string): Promise<Id | undefined> {

@@ -1,9 +1,11 @@
 import { createApp } from './app.js';
 import { readConfig } from './config.js';
+import { flushErrorTracker, reportError, startErrorTracker } from './error-tracker.js';
 import { createLogger } from './logging.js';
 
 try {
   const config = readConfig(process.env);
+  startErrorTracker({ dsn: config.sentryDsn });
   const app = await createApp({
     databaseUrl: config.databaseUrl,
     channelApiKeys: config.channelApiKeys,
@@ -15,5 +17,7 @@ try {
   createLogger().fatal('The backend failed to start', {
     error: error instanceof Error ? error.message : String(error),
   });
+  reportError(error);
+  await flushErrorTracker();
   process.exit(1);
 }

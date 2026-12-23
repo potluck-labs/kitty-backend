@@ -56,6 +56,107 @@ describe('POST /v1/users', () => {
     return rows.length;
   }
 
+  /** The username stored on this Telegram actor's Channel identity. */
+  async function usernameOf(actor: string): Promise<string | null | undefined> {
+    const row = await database
+      .selectFrom('channel_identities')
+      .select('username')
+      .where('channel', '=', 'telegram')
+      .where('channel_user_id', '=', actor)
+      .executeTakeFirst();
+    return row?.username;
+  }
+
+  /** The actor's headers with this username, or without one when it is undefined. */
+  function headersAs(actor: string, username: string | undefined, idempotencyKey: string) {
+    const headers = headersFor(actor, idempotencyKey);
+    return username === undefined
+      ? without(headers, 'Kitty-Actor-Username')
+      : { ...headers, 'Kitty-Actor-Username': username };
+  }
+
+  describe("the actor's username", () => {
+    it('moves to the actor who signs up with it, off the one who had it before', async () => {
+      const [ana, bea] = [String(nextActor++), String(nextActor++)];
+
+      await callOperation(app, 'createUser', {
+        headers: headersAs(ana, 'ana', `tg:${ana}:1`),
+        body: anaAgrees,
+      });
+      const signedUp = await callOperation(app, 'createUser', {
+        headers: headersAs(bea, 'ana', `tg:${bea}:1`),
+        body: anaAgrees,
+      });
+
+      expect(signedUp.status).toBe(201);
+      expect(await usernameOf(ana)).toBeNull();
+      expect(await usernameOf(bea)).toBe('ana');
+    });
+
+    it('is kept even when the request then fails, such as a second sign-up', async () => {
+      const ana = String(nextActor++);
+
+      await callOperation(app, 'createUser', {
+        headers: headersAs(ana, 'ana', `tg:${ana}:1`),
+        body: anaAgrees,
+      });
+      const again = await callOperation(app, 'createUser', {
+        headers: headersAs(ana, 'ana2', `tg:${ana}:2`),
+        body: anaAgrees,
+      });
+
+      expect(again.status).toBe(409);
+      expect(await usernameOf(ana)).toBe('ana2');
+    });
+
+    it('is kept even when the body breaks the contract, which gets 400', async () => {
+      const ana = String(nextActor++);
+
+      await callOperation(app, 'createUser', {
+        headers: headersAs(ana, 'ana', `tg:${ana}:1`),
+        body: anaAgrees,
+      });
+      const broken = await callOperation(app, 'createUser', {
+        headers: headersAs(ana, 'ana2', `tg:${ana}:2`),
+        body: { first_name: 'Ana' },
+      });
+
+      expect(broken.status).toBe(400);
+      expect(await usernameOf(ana)).toBe('ana2');
+    });
+
+    it('is not kept when the headers break the contract', async () => {
+      const ana = String(nextActor++);
+
+      await callOperation(app, 'createUser', {
+        headers: headersAs(ana, 'ana', `tg:${ana}:1`),
+        body: anaAgrees,
+      });
+      const broken = await callOperation(app, 'createUser', {
+        headers: without(headersAs(ana, 'ana2', `tg:${ana}:2`), 'Idempotency-Key'),
+        body: anaAgrees,
+      });
+
+      expect(broken.status).toBe(400);
+      expect(await usernameOf(ana)).toBe('ana');
+    });
+
+    it('is cleared by a request without Kitty-Actor-Username', async () => {
+      const ana = String(nextActor++);
+
+      await callOperation(app, 'createUser', {
+        headers: headersAs(ana, 'ana', `tg:${ana}:1`),
+        body: anaAgrees,
+      });
+      await callOperation(app, 'createUser', {
+        headers: headersAs(ana, undefined, `tg:${ana}:2`),
+        body: anaAgrees,
+      });
+
+      expect(await usernameOf(ana)).toBeNull();
+    });
+  });
+
   it('signs up the actor with 201, then refuses the same actor with 409 already_registered', async () => {
     const actor = String(nextActor++);
 
@@ -81,6 +182,7 @@ describe('POST /v1/users', () => {
     const response = await callOperation(app, 'createUser', { headers, body: anaAgrees });
 
     expect(response.status).toBe(201);
+    expect(await usernameOf(actor)).toBeNull();
   });
 
   it('refuses a notice version that is not the current one with 422 notice_version_outdated', async () => {

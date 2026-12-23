@@ -4,6 +4,8 @@ export interface Config {
   port: number;
   databaseUrl: string;
   channelApiKeys: ChannelApiKeys;
+  /** Where errors go. With none, nothing is sent to Sentry. */
+  sentryDsn: string | undefined;
 }
 
 /** A shorter Channel API key is too easy to guess. */
@@ -23,6 +25,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     port,
     databaseUrl,
     channelApiKeys: { telegram: readApiKey(env, 'TELEGRAM_CHANNEL_API_KEY') },
+    sentryDsn: readSentryDsn(env),
   };
 }
 
@@ -34,4 +37,21 @@ function readApiKey(env: NodeJS.ProcessEnv, name: string): string {
     throw new Error(`${name} must be at least ${MIN_API_KEY_LENGTH} characters.`);
   }
   return key;
+}
+
+/** Sentry's EU data region, where the DSN of every project on it points. */
+const SENTRY_EU_INGEST_HOST = 'ingest.de.sentry.io';
+
+/**
+ * The Sentry DSN comes from a secret. It must point at the EU data region, so that error
+ * reports don't move personal data out of the EU.
+ */
+function readSentryDsn(env: NodeJS.ProcessEnv): string | undefined {
+  const dsn = env.SENTRY_DSN;
+  if (dsn === undefined || dsn === '') return undefined;
+  const host = URL.parse(dsn)?.hostname;
+  if (host === undefined || !host.endsWith(`.${SENTRY_EU_INGEST_HOST}`)) {
+    throw new Error(`SENTRY_DSN must be on Sentry's EU data region, ${SENTRY_EU_INGEST_HOST}.`);
+  }
+  return dsn;
 }

@@ -14,7 +14,7 @@ import { CONTRACT, type Contract } from '../contract/contract.js';
 import { channelOf } from './api-key.js';
 import { type HttpResponse, SendResponse } from './http-response.js';
 import { IdempotentRequests } from './idempotent-requests.js';
-import { matchedRoute } from './matched-route.js';
+import { operationOf } from './matched-route.js';
 
 /**
  * Replays `Idempotency-Key` (ADR 0007): runs each request of an operation that takes the key
@@ -32,9 +32,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest<Request>();
-    const route = matchedRoute(request);
-    const operation =
-      route === undefined ? undefined : this.contract.operationAt(request.method, route);
+    const operation = operationOf(this.contract, request);
     if (operation?.takesIdempotencyKey !== true) return next.handle();
 
     const key = request.headers['idempotency-key'];

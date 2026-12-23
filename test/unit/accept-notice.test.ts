@@ -42,7 +42,12 @@ async function anaSignedUpUnderVersion1() {
     firstName: 'Ana',
   });
   notices.push({ version: 2, markdown: 'Version 2' });
-  return { users, userId, time, acceptNotice: new AcceptNotice(users, notices, clock) };
+  return {
+    users,
+    userId,
+    time,
+    acceptNotice: new AcceptNotice(users, notices, clock, passThroughUnitOfWork),
+  };
 }
 
 describe('accepting a notice', () => {

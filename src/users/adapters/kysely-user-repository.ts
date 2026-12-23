@@ -1,14 +1,21 @@
 import { Injectable } from '@nestjs/common';
+import { sql } from 'kysely';
 import { isUniqueViolation } from '../../database/errors.js';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { UserRepository } from '../application/user-repository.js';
-import { AlreadyRegistered, type User } from '../domain/user.js';
+import { AlreadyRegistered, type ChannelIdentity, type User } from '../domain/user.js';
 
 /** Users in `users`, `channel_identities`, `notice_acceptances`, and `accounts`. */
 @Injectable()
 export class KyselyUserRepository implements UserRepository {
+  /**
+   * The username each Channel identity had when `findById` loaded it. The domain never changes a
+   * loaded identity in place, so `save` writes only the usernames that are not in here.
+   */
+  private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
+
   constructor(private readonly database: CurrentDatabase) {}
 
   async add(user: User): Promise<void> {
@@ -25,6 +32,7 @@ export class KyselyUserRepository implements UserRepository {
         default_account_id: user.defaultAccountId,
       })
       .execute();
+    for (const identity of user.channelIdentities) await this.releaseUsername(identity);
     try {
       await db
         .insertInto('channel_identities')
@@ -62,10 +70,46 @@ export class KyselyUserRepository implements UserRepository {
   }
 
   async save(user: User): Promise<void> {
+    for (const identity of user.channelIdentities) {
+      // Another User may have taken this username since this one was loaded, which removed it
+      // from this identity. Writing it again would take it back, so only a change is written.
+      if (this.usernamesAsLoaded.get(identity) === identity.username) continue;
+      await this.releaseUsername(identity);
+      await this.database
+        .get()
+        .updateTable('channel_identities')
+        .set({ username: identity.username })
+        .where('id', '=', identity.id)
+        .where('username', 'is distinct from', identity.username)
+        .execute();
+    }
     // A record that is already there stays as it is, so the first time a User accepted a
     // version is kept, also when two requests accept it at once.
     await this.insertNoticeAcceptances(user)
       .onConflict((conflict) => conflict.columns(['user_id', 'version']).doNothing())
+      .execute();
+  }
+
+  /**
+   * Removes the identity's username, ignoring case, from every other identity in its Channel,
+   * which can be another User's (local ADR 0004).
+   */
+  private async releaseUsername(identity: ChannelIdentity): Promise<void> {
+    const { username } = identity;
+    if (username === null) return;
+    const db = this.database.get();
+    // Two saves that store the same username at once would each find no one else with it, and
+    // the second would then break the username index. This lock, held until commit, makes the
+    // second wait, so it then finds the first one's identity and removes the username from it.
+    await sql`select pg_advisory_xact_lock(hashtext(${`${identity.channel}:${username.toLowerCase()}`}))`.execute(
+      db,
+    );
+    await db
+      .updateTable('channel_identities')
+      .set({ username: null })
+      .where('channel', '=', identity.channel)
+      .where((eb) => eb(eb.fn('lower', ['username']), '=', eb.fn('lower', [eb.val(username)])))
+      .where('id', '<>', identity.id)
       .execute();
   }
 
@@ -109,18 +153,23 @@ export class KyselyUserRepository implements UserRepository {
         .execute(),
     ]);
 
+    const channelIdentities = identities.map((identity): ChannelIdentity => ({
+      id: identity.id,
+      channel: identity.channel as Channel,
+      channelUserId: identity.channel_user_id,
+      username: identity.username,
+    }));
+    for (const identity of channelIdentities) {
+      this.usernamesAsLoaded.set(identity, identity.username);
+    }
+
     return {
       id: row.id,
       timeZone: row.time_zone,
       personalGroupId: row.personal_group_id,
       untrackedMoneyId: row.untracked_money_id,
       defaultAccountId: row.default_account_id,
-      channelIdentities: identities.map((identity) => ({
-        id: identity.id,
-        channel: identity.channel as Channel,
-        channelUserId: identity.channel_user_id,
-        username: identity.username,
-      })),
+      channelIdentities,
       noticeAcceptances: acceptances.map((acceptance) => ({
         version: acceptance.version,
         acceptedAt: acceptance.accepted_at,

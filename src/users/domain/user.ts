@@ -104,6 +104,32 @@ export function acceptNotice(user: User, version: number, acceptedAt: Date): Use
   return { ...user, noticeAcceptances: [...user.noticeAcceptances, { version, acceptedAt }] };
 }
 
+/**
+ * The person behind this Channel identity has this username now, as the Channel sent it, or
+ * undefined when they have none. Returns the same User when the stored username is already it.
+ */
+export function changeUsername(
+  user: User,
+  channel: Channel,
+  channelUserId: string,
+  username: string | undefined,
+): User {
+  const stored = storedUsername(username);
+  // Compared as one key, because a Channel identity is one only together with its Channel.
+  const wanted = `${channel}:${channelUserId}`;
+  const identity = user.channelIdentities.find(
+    (candidate) => `${candidate.channel}:${candidate.channelUserId}` === wanted,
+  );
+  if (identity === undefined) throw new Error('The User does not have this Channel identity.');
+  if (identity.username === stored) return user;
+  return {
+    ...user,
+    channelIdentities: user.channelIdentities.map((candidate) =>
+      candidate === identity ? { ...candidate, username: stored } : candidate,
+    ),
+  };
+}
+
 /** A username is stored without the `@`. One that is only `@` is no username. */
 function storedUsername(username: string | undefined): string | null {
   const stored = username?.replace(/^@+/, '') ?? '';

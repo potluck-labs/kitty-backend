@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { reportError } from '../error-tracker.js';
 import { errorName } from '../logging.js';
 import { Conflict, type FieldError, ValidationFailed } from '../shared/refusals.js';
 import { type HttpResponse, SendResponse, sendResponse } from './http-response.js';
@@ -51,6 +52,7 @@ export class ProblemFilter implements ExceptionFilter {
         error: errorName(error),
         stack: error instanceof Error ? stackFrames(error) : undefined,
       });
+      reportError(error);
     }
     sendResponse(response, problem);
   }
