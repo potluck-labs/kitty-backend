@@ -90,7 +90,10 @@ export class KyselyUserRepository implements UserRepository {
       .execute();
   }
 
-  /** Removes the identity's username, ignoring case, from every other identity in its Channel. */
+  /**
+   * Removes the identity's username, ignoring case, from every other identity in its Channel,
+   * which can be another User's (local ADR 0004).
+   */
   private async releaseUsername(identity: ChannelIdentity): Promise<void> {
     const { username } = identity;
     if (username === null) return;
