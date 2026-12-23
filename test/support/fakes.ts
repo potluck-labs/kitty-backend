@@ -47,6 +47,12 @@ export class InMemoryUsers implements UserRepository {
     return Promise.resolve();
   }
 
+  save(user: User): Promise<void> {
+    if (!this.users.has(user.id)) return Promise.reject(new Error('The User was never added.'));
+    this.users.set(user.id, structuredClone(user));
+    return Promise.resolve();
+  }
+
   findById(id: Id): Promise<User | undefined> {
     const user = this.users.get(id);
     return Promise.resolve(user === undefined ? undefined : structuredClone(user));

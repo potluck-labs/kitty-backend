@@ -95,6 +95,15 @@ export function newUser({
   };
 }
 
+/**
+ * The User accepts this notice version at this time. A version they accepted before keeps the
+ * time they first accepted it. Whether the version is the one in force is the caller's to check.
+ */
+export function acceptNotice(user: User, version: number, acceptedAt: Date): User {
+  if (user.noticeAcceptances.some((acceptance) => acceptance.version === version)) return user;
+  return { ...user, noticeAcceptances: [...user.noticeAcceptances, { version, acceptedAt }] };
+}
+
 /** A username is stored without the `@`. One that is only `@` is no username. */
 function storedUsername(username: string | undefined): string | null {
   const stored = username?.replace(/^@+/, '') ?? '';

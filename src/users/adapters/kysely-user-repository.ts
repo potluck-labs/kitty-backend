@@ -47,16 +47,7 @@ export class KyselyUserRepository implements UserRepository {
       }
       throw error;
     }
-    await db
-      .insertInto('notice_acceptances')
-      .values(
-        user.noticeAcceptances.map((acceptance) => ({
-          user_id: user.id,
-          version: acceptance.version,
-          accepted_at: acceptance.acceptedAt,
-        })),
-      )
-      .execute();
+    await this.insertNoticeAcceptances(user).execute();
     await db
       .insertInto('accounts')
       .values(
@@ -68,6 +59,27 @@ export class KyselyUserRepository implements UserRepository {
         })),
       )
       .execute();
+  }
+
+  async save(user: User): Promise<void> {
+    // A record that is already there stays as it is, so the first time a User accepted a
+    // version is kept, also when two requests accept it at once.
+    await this.insertNoticeAcceptances(user)
+      .onConflict((conflict) => conflict.columns(['user_id', 'version']).doNothing())
+      .execute();
+  }
+
+  private insertNoticeAcceptances(user: User) {
+    return this.database
+      .get()
+      .insertInto('notice_acceptances')
+      .values(
+        user.noticeAcceptances.map((acceptance) => ({
+          user_id: user.id,
+          version: acceptance.version,
+          accepted_at: acceptance.acceptedAt,
+        })),
+      );
   }
 
   async findById(id: Id): Promise<User | undefined> {
