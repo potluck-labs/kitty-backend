@@ -26,3 +26,22 @@ export class InvalidRequest extends Error {
     this.name = 'InvalidRequest';
   }
 }
+
+/** A request with this `Idempotency-Key` still runs. Becomes `409 request_in_progress`. */
+export class RequestInProgress extends Error {
+  constructor() {
+    super('A request with this Idempotency-Key is still running.');
+    this.name = 'RequestInProgress';
+  }
+}
+
+/**
+ * The `Idempotency-Key` came before with a different request: another method, path,
+ * `Kitty-Actor`, or body. Becomes `422 idempotency_key_reused`.
+ */
+export class IdempotencyKeyReused extends Error {
+  constructor() {
+    super('The Idempotency-Key came before with a different request.');
+    this.name = 'IdempotencyKeyReused';
+  }
+}
