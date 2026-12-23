@@ -17,6 +17,9 @@ export interface UserRepository {
    * Saves the changes to a User that `add` saved before: their Channel identities' usernames and
    * their new accepted notice records. The change that lets a User change something else saves
    * that here too.
+   *
+   * Only a username that changed since `findById` loaded the User is written, so saving a User
+   * loaded before someone else took one of their usernames does not take it back.
    */
   save(user: User): Promise<void>;
   findById(id: Id): Promise<User | undefined>;

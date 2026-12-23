@@ -10,6 +10,12 @@ import { AlreadyRegistered, type ChannelIdentity, type User } from '../domain/us
 /** Users in `users`, `channel_identities`, `notice_acceptances`, and `accounts`. */
 @Injectable()
 export class KyselyUserRepository implements UserRepository {
+  /**
+   * The username each Channel identity had when `findById` loaded it. The domain never changes a
+   * loaded identity in place, so `save` writes only the usernames that are not in here.
+   */
+  private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
+
   constructor(private readonly database: CurrentDatabase) {}
 
   async add(user: User): Promise<void> {
@@ -65,6 +71,9 @@ export class KyselyUserRepository implements UserRepository {
 
   async save(user: User): Promise<void> {
     for (const identity of user.channelIdentities) {
+      // Another User may have taken this username since this one was loaded, which removed it
+      // from this identity. Writing it again would take it back, so only a change is written.
+      if (this.usernamesAsLoaded.get(identity) === identity.username) continue;
       await this.releaseUsername(identity);
       await this.database
         .get()
@@ -141,18 +150,23 @@ export class KyselyUserRepository implements UserRepository {
         .execute(),
     ]);
 
+    const channelIdentities = identities.map((identity): ChannelIdentity => ({
+      id: identity.id,
+      channel: identity.channel as Channel,
+      channelUserId: identity.channel_user_id,
+      username: identity.username,
+    }));
+    for (const identity of channelIdentities) {
+      this.usernamesAsLoaded.set(identity, identity.username);
+    }
+
     return {
       id: row.id,
       timeZone: row.time_zone,
       personalGroupId: row.personal_group_id,
       untrackedMoneyId: row.untracked_money_id,
       defaultAccountId: row.default_account_id,
-      channelIdentities: identities.map((identity) => ({
-        id: identity.id,
-        channel: identity.channel as Channel,
-        channelUserId: identity.channel_user_id,
-        username: identity.username,
-      })),
+      channelIdentities,
       noticeAcceptances: acceptances.map((acceptance) => ({
         version: acceptance.version,
         acceptedAt: acceptance.accepted_at,

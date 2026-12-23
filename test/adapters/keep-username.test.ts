@@ -6,6 +6,7 @@ import { AppModule } from '../../src/app.module.js';
 import { Contract } from '../../src/contract/contract.js';
 import type { Id } from '../../src/shared/ids.js';
 import { systemRandom } from '../../src/shared/random.js';
+import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
 import { KeepUsername } from '../../src/users/application/keep-username.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import {
@@ -69,5 +70,23 @@ describe('keeping a username against Postgres', () => {
 
     expect(await usernameOf(ana)).toBeNull();
     expect(await usernameOf(bea)).toBe('ana');
+  });
+
+  it('does not take a username back when saving a User loaded before someone else took it', async () => {
+    const cleo = await signUp('9003', 'cleo');
+    const dan = await signUp('9004', undefined);
+    const loadedBefore = await users.findById(cleo);
+    if (loadedBefore === undefined) throw new Error('Cleo was not signed up.');
+
+    await get(KeepUsername).execute({
+      channel: 'telegram',
+      channelUserId: '9004',
+      username: 'cleo',
+    });
+    // Such as accepting a notice, which loaded Cleo before Dan took the username.
+    await get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(() => users.save(loadedBefore));
+
+    expect(await usernameOf(cleo)).toBeNull();
+    expect(await usernameOf(dan)).toBe('cleo');
   });
 });
