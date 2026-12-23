@@ -47,6 +47,9 @@ export interface ContractRequest {
   body: unknown;
 }
 
+/** The parts of a request that the contract lists as parameters. */
+export type RequestParameters = Pick<ContractRequest, 'params' | 'query' | 'headers'>;
+
 interface Parameter {
   name: string;
   in: 'path' | 'query' | 'header' | 'cookie';
@@ -138,6 +141,14 @@ export class Contract {
    * is refused.
    */
   checkRequest(operationId: string, request: ContractRequest): string[] {
+    return [
+      ...this.checkParameters(operationId, request),
+      ...this.checkRequestBody(this.pointerTo(operationId), request),
+    ];
+  }
+
+  /** Like `checkRequest`, but only the path, query, and header parameters, not the body. */
+  checkParameters(operationId: string, request: RequestParameters): string[] {
     const operationPointer = this.pointerTo(operationId);
     const pathItemPointer = operationPointer.slice(0, operationPointer.lastIndexOf('/'));
     const parameters = [
@@ -165,8 +176,6 @@ export class Contract {
         }
       }
     }
-
-    problems.push(...this.checkRequestBody(operationPointer, request));
     return problems;
   }
 
@@ -277,7 +286,7 @@ function pathPattern(path: string): RegExp {
   return new RegExp(`^${segments.join('[^/]+')}$`);
 }
 
-function parameterValue(request: ContractRequest, parameter: Parameter): unknown {
+function parameterValue(request: RequestParameters, parameter: Parameter): unknown {
   switch (parameter.in) {
     case 'path':
       return request.params[parameter.name];

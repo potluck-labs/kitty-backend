@@ -109,6 +109,38 @@ describe('POST /v1/users', () => {
       expect(await usernameOf(ana)).toBe('ana2');
     });
 
+    it('is kept even when the body breaks the contract, which gets 400', async () => {
+      const ana = String(nextActor++);
+
+      await callOperation(app, 'createUser', {
+        headers: headersAs(ana, 'ana', `tg:${ana}:1`),
+        body: anaAgrees,
+      });
+      const broken = await callOperation(app, 'createUser', {
+        headers: headersAs(ana, 'ana2', `tg:${ana}:2`),
+        body: { first_name: 'Ana' },
+      });
+
+      expect(broken.status).toBe(400);
+      expect(await usernameOf(ana)).toBe('ana2');
+    });
+
+    it('is not kept when the headers break the contract', async () => {
+      const ana = String(nextActor++);
+
+      await callOperation(app, 'createUser', {
+        headers: headersAs(ana, 'ana', `tg:${ana}:1`),
+        body: anaAgrees,
+      });
+      const broken = await callOperation(app, 'createUser', {
+        headers: without(headersAs(ana, 'ana2', `tg:${ana}:2`), 'Idempotency-Key'),
+        body: anaAgrees,
+      });
+
+      expect(broken.status).toBe(400);
+      expect(await usernameOf(ana)).toBe('ana');
+    });
+
     it('is cleared by a request without Kitty-Actor-Username', async () => {
       const ana = String(nextActor++);
 

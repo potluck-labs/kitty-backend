@@ -19,9 +19,10 @@ export class HttpEdgeModule {
       module: HttpEdgeModule,
       providers: [
         { provide: CONTRACT, useValue: contract },
-        // Global guards run in this order, so a request that breaks the contract gets 400 first.
-        { provide: APP_GUARD, useClass: RequestCheckGuard },
+        // Global guards run in this order. The username guard checks the headers itself, so a
+        // request whose body breaks the contract still keeps the username before it gets 400.
         { provide: APP_GUARD, useClass: ActorUsernameGuard },
+        { provide: APP_GUARD, useClass: RequestCheckGuard },
         { provide: APP_GUARD, useClass: ActorGuard },
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
         { provide: APP_FILTER, useClass: ProblemFilter },

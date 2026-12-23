@@ -13,8 +13,9 @@ import type { Channel } from '../shared/channel.js';
 import type { Id } from '../shared/ids.js';
 import { UsersFrontDesk } from '../users/application/front-desk.js';
 import { channelOf } from './api-key.js';
-import { matchedRoute } from './matched-route.js';
+import { operationOf } from './matched-route.js';
 import { ActorNotRegistered } from './problems.js';
+import { parametersOf } from './request-check.guard.js';
 
 /** The acting Channel identity, from the API key and the `Kitty-Actor` headers. */
 export interface ActingIdentity {
@@ -51,9 +52,9 @@ export const ActingUser = createParamDecorator((_data: unknown, context: Executi
 
 /**
  * Keeps the actor's latest username through the users front desk, on every request with
- * `Kitty-Actor` to an operation that takes it. It runs after the request check, so the headers
- * hold to the contract, and before the route, so the username is kept even when the request then
- * fails.
+ * `Kitty-Actor` to an operation that takes it. It runs before the request check and checks only
+ * the parameters itself, so the headers hold to the contract but the username is kept even when
+ * the body breaks it. Running before the route, it also keeps it when the route then fails.
  */
 @Injectable()
 export class ActorUsernameGuard implements CanActivate {
@@ -64,13 +65,16 @@ export class ActorUsernameGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
-    const route = matchedRoute(request);
-    const operation =
-      route === undefined ? undefined : this.contract.operationAt(request.method, route);
+    const operation = operationOf(this.contract, request);
     // An operation that doesn't take `Kitty-Actor`, such as `GET /health`, ignores it if sent.
-    if (operation?.takesActor === true && typeof request.headers['kitty-actor'] === 'string') {
-      await this.users.keepActorsUsername(actingIdentity(request));
+    if (operation?.takesActor !== true || typeof request.headers['kitty-actor'] !== 'string') {
+      return true;
     }
+    // The request check then refuses the request with 400, so nothing is kept from it.
+    if (this.contract.checkParameters(operation.operationId, parametersOf(request)).length > 0) {
+      return true;
+    }
+    await this.users.keepActorsUsername(actingIdentity(request));
     return true;
   }
 }
