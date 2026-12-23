@@ -14,9 +14,9 @@ import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
 
 export interface SignUpRequest {
   channel: Channel;
-  /** The Channel's own id of the person signing up, from `Kitty-Actor`. */
+  /** The Channel's own id of the person signing up, such as a Telegram user id. */
   channelUserId: string;
-  /** From `Kitty-Actor-Username`, or undefined when the person has none. */
+  /** The username as the Channel sent it, or undefined when the person has none. */
   username: string | undefined;
   /** The notice version the person was shown and agreed to. */
   noticeVersion: number;

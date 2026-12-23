@@ -2,13 +2,14 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Channel } from '../../shared/channel.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { changeUsername } from '../domain/user.js';
+import { findActingUser } from './acting-user.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
 
 export interface KeepUsernameRequest {
   channel: Channel;
-  /** From `Kitty-Actor`. */
+  /** The Channel's own user id, such as a Telegram user id. */
   channelUserId: string;
-  /** From `Kitty-Actor-Username`, or undefined when the actor has none now. */
+  /** The username as the Channel sent it, or undefined when the actor has none now. */
   username: string | undefined;
 }
 
@@ -26,9 +27,7 @@ export class KeepUsername {
   async execute(request: KeepUsernameRequest): Promise<void> {
     const userId = await this.users.idOfChannelIdentity(request.channel, request.channelUserId);
     if (userId === undefined) return;
-    const user = await this.users.findById(userId);
-    // The User was there a moment ago, and nothing deletes Users yet.
-    if (user === undefined) throw new Error('The acting User does not exist.');
+    const user = await findActingUser(this.users, userId);
 
     const changed = changeUsername(user, request.channel, request.channelUserId, request.username);
     if (changed === user) return;

@@ -18,8 +18,8 @@ export class UsersFrontDesk {
   }
 
   /**
-   * Keeps the username the actor has now, from `Kitty-Actor-Username`, on their Channel
-   * identity. Does nothing for an actor with no User.
+   * Keeps the username the actor has now, as the Channel sent it, on their Channel identity.
+   * Does nothing for an actor with no User.
    */
   keepActorsUsername(request: KeepUsernameRequest): Promise<void> {
     return this.keepUsername.execute(request);
