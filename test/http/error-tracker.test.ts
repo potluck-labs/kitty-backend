@@ -101,4 +101,22 @@ describe('the error tracker', () => {
     expect(envelopes).not.toContain(IDEMPOTENCY_KEY);
     expect(envelopes).not.toContain(FIRST_NAME);
   });
+
+  it('never names the User in a message, its extra data, tags, or contexts', async () => {
+    const before = sent.length;
+
+    Sentry.withScope((scope) => {
+      scope.setTag('username', USERNAME);
+      scope.setExtra('firstName', FIRST_NAME);
+      scope.setContext('person', { telegramId: TELEGRAM_ID });
+      Sentry.captureMessage(`Could not sign up ${FIRST_NAME} (@${USERNAME}, ${TELEGRAM_ID})`);
+    });
+    await flushErrorTracker();
+
+    const envelopes = sent.slice(before).join('\n');
+    expect(envelopes).toContain('"type":"event"');
+    expect(envelopes).not.toContain(TELEGRAM_ID);
+    expect(envelopes).not.toContain(USERNAME);
+    expect(envelopes).not.toContain(FIRST_NAME);
+  });
 });

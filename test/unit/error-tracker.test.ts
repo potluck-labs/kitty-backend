@@ -53,6 +53,36 @@ describe('scrubEvent', () => {
 
     expect(event.exception?.values).toEqual([{ type: 'Error', stacktrace: { frames: [] } }]);
   });
+
+  it('drops the message, log entry, extra data, and tags, which can quote anything', () => {
+    const event = scrubEvent({
+      type: undefined,
+      message: 'Could not sign up Zebulonia',
+      logentry: { message: 'Could not sign up %s', params: ['Zebulonia'] },
+      extra: { firstName: 'Zebulonia' },
+      tags: { username: 'quokka_zebulon' },
+    });
+
+    expect(event).toEqual({ type: undefined });
+  });
+
+  it('keeps only the contexts that describe the machine, not a person', () => {
+    const machine = {
+      trace: { trace_id: '0af7651916cd43dd8448eb211c80319c', span_id: 'b7ad6b7169203331' },
+      runtime: { name: 'node', version: 'v24.13.0' },
+      os: { name: 'Linux', version: '6.8.0' },
+      app: { app_start_time: '2026-12-21T09:00:00.000Z' },
+      device: { arch: 'x64', processor_count: 4 },
+      culture: { locale: 'en-US', timezone: 'Europe/Berlin' },
+      cloud_resource: { 'cloud.provider': 'hetzner' },
+    };
+    const event = scrubEvent({
+      type: undefined,
+      contexts: { ...machine, person: { telegramId: '7319024586' } },
+    });
+
+    expect(event.contexts).toEqual(machine);
+  });
 });
 
 describe('startErrorTracker', () => {

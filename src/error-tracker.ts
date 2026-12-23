@@ -55,15 +55,40 @@ export async function flushErrorTracker(): Promise<void> {
 }
 
 /**
+ * The contexts the SDK fills in about the trace and the machine the backend runs on. They name
+ * no one, so they are the only ones an event keeps.
+ */
+const MACHINE_CONTEXTS: readonly string[] = [
+  'trace',
+  'runtime',
+  'os',
+  'app',
+  'device',
+  'culture',
+  'cloud_resource',
+];
+
+/**
  * Removes from an event what can name a person: everything of the request but its method,
- * every user field but the internal User id, and each exception's message. A URL can hold a
- * chat id, which for a private chat is the Telegram id, and a message can quote a request.
- * Breadcrumbs and the transaction name go too, since they can repeat URLs.
+ * every user field but the internal User id, each exception's message, and every context but
+ * those about the machine. A URL can hold a chat id, which for a private chat is the Telegram
+ * id, and a message can quote a request. Breadcrumbs and the transaction name go too, since
+ * they can repeat URLs, and so do the event's own message, extra data, and tags, which can
+ * hold anything.
  */
 export function scrubEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
   const scrubbed: Sentry.ErrorEvent = { ...event };
   delete scrubbed.breadcrumbs;
   delete scrubbed.transaction;
+  delete scrubbed.message;
+  delete scrubbed.logentry;
+  delete scrubbed.extra;
+  delete scrubbed.tags;
+  if (event.contexts !== undefined) {
+    scrubbed.contexts = Object.fromEntries(
+      Object.entries(event.contexts).filter(([name]) => MACHINE_CONTEXTS.includes(name)),
+    );
+  }
   if (event.request !== undefined) scrubbed.request = pick(event.request, 'method');
   if (event.user !== undefined) scrubbed.user = pick(event.user, 'id');
   if (event.exception?.values !== undefined) {
