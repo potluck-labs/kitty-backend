@@ -71,11 +71,16 @@ export class InMemoryUsers implements UserRepository {
         ? (stored.channelIdentities.find((candidate) => candidate.id === identity.id) ?? identity)
         : identity,
     );
-    // A record or an Account that is already there stays as it is.
+    // A record that is already there stays as it is.
     const newAcceptances = user.noticeAcceptances.filter(
       ({ version }) =>
         !stored.noticeAcceptances.some((acceptance) => acceptance.version === version),
     );
+    // An Account that is already there keeps its opening time. A deleted one isn't in `user`.
+    const oldAccounts = stored.accounts.map((account) => {
+      const saved = user.accounts.find(({ id }) => id === account.id);
+      return saved === undefined ? account : { ...saved, openedAt: account.openedAt };
+    });
     const newAccounts = user.accounts.filter(
       ({ id }) => !stored.accounts.some((account) => account.id === id),
     );
@@ -83,7 +88,7 @@ export class InMemoryUsers implements UserRepository {
       ...user,
       channelIdentities,
       noticeAcceptances: [...stored.noticeAcceptances, ...newAcceptances],
-      accounts: [...stored.accounts, ...newAccounts],
+      accounts: [...oldAccounts, ...newAccounts],
     });
     return Promise.resolve();
   }

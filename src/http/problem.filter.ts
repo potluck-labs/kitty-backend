@@ -8,7 +8,13 @@ import {
 import type { Response } from 'express';
 import { reportError } from '../error-tracker.js';
 import { errorName } from '../logging.js';
-import { Conflict, type FieldError, LimitReached, ValidationFailed } from '../shared/refusals.js';
+import {
+  Conflict,
+  type FieldError,
+  LimitReached,
+  NotFound,
+  ValidationFailed,
+} from '../shared/refusals.js';
 import { type HttpResponse, SendResponse, sendResponse } from './http-response.js';
 import {
   ActorNotRegistered,
@@ -94,6 +100,9 @@ function problemFor(error: unknown): Problem {
   }
   if (error instanceof IdempotencyKeyReused) {
     return problem(422, 'idempotency_key_reused', error.message);
+  }
+  if (error instanceof NotFound) {
+    return problem(404, 'not_found', error.message);
   }
   if (error instanceof LimitReached) {
     return { ...problem(409, error.code, error.message), limit: error.limit };

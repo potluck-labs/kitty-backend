@@ -74,13 +74,19 @@ export class KyselyUserRepository implements UserRepository {
         .where('username', 'is distinct from', identity.username)
         .execute();
     }
-    // Accepted notice records and Accounts are only added here, so the ones already there are
-    // left out.
+    // Accepted notice records are only added here, so the ones already there are left out.
     await this.insertNoticeAcceptances(user)
       .onConflict((conflict) => conflict.columns(['user_id', 'version']).doNothing())
       .execute();
     await this.insertAccounts(user)
-      .onConflict((conflict) => conflict.column('id').doNothing())
+      // `opened_at` is left out, because it never changes.
+      .onConflict((conflict) =>
+        conflict.column('id').doUpdateSet((eb) => ({
+          name: eb.ref('excluded.name'),
+          name_key: eb.ref('excluded.name_key'),
+          closed_at: eb.ref('excluded.closed_at'),
+        })),
+      )
       .execute();
     // It comes last, because the key of the Default Account needs the Account's row.
     await this.database

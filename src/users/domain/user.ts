@@ -1,7 +1,7 @@
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
-import { Conflict, LimitReached, ValidationFailed } from '../../shared/refusals.js';
+import { Conflict, LimitReached, NotFound, ValidationFailed } from '../../shared/refusals.js';
 import { currentNotice, type PrivacyNotice } from './privacy-notice.js';
 import { isTimeZoneName } from './time-zone.js';
 
@@ -136,6 +136,28 @@ export function addAccount(user: User, { id, name, openedAt }: NewAccount): User
     defaultAccountId: user.defaultAccountId ?? id,
     accounts: [...user.accounts, { id, name, nameKey, openedAt, closedAt: null }],
   };
+}
+
+/**
+ * The User's own Account with this id, open or Closed. Throws `NotFound` for any other id:
+ * another User's Account, one the User deleted, or one that never existed.
+ */
+export function findAccount(user: User, id: Id): Account {
+  const account = user.accounts.find((candidate) => candidate.id === id);
+  if (account === undefined) throw new NotFound();
+  return account;
+}
+
+/**
+ * The same as `findAccount`, for a change that Untracked money can't have. Throws a `Conflict`
+ * when the Account is the User's Untracked money.
+ */
+export function findRealAccount(user: User, id: Id): Account {
+  const account = findAccount(user, id);
+  if (account.id === user.untrackedMoneyId) {
+    throw new Conflict('untracked_money_restricted', "Untracked money can't have this change.");
+  }
+  return account;
 }
 
 /** The match key of a name an Account may have. Any other name fails. */
