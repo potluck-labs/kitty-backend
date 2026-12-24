@@ -29,6 +29,11 @@ export function countingRandom(): Random {
   };
 }
 
+/** Sorts as `order by id` does. */
+function byId(a: { readonly id: Id }, b: { readonly id: Id }): number {
+  return a.id < b.id ? -1 : 1;
+}
+
 /** Runs the work as it is. The adapter tests check that a database transaction undoes it. */
 export const passThroughUnitOfWork: UnitOfWork = {
   allOrNothing: (work) => work(),
@@ -36,6 +41,7 @@ export const passThroughUnitOfWork: UnitOfWork = {
 
 export class InMemoryUsers implements UserRepository {
   private readonly users = new Map<Id, User>();
+  private readonly deletedAccounts = new Set<Id>();
   private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
 
   add(user: User): Promise<void> {
@@ -83,7 +89,12 @@ export class InMemoryUsers implements UserRepository {
   findById(id: Id): Promise<User | undefined> {
     const user = this.users.get(id);
     if (user === undefined) return Promise.resolve(undefined);
-    const loaded = structuredClone(user);
+    const loaded = {
+      ...structuredClone(user),
+      accounts: structuredClone(user.accounts)
+        .filter((account) => !this.deletedAccounts.has(account.id))
+        .sort(byId),
+    };
     for (const identity of loaded.channelIdentities) {
       this.usernamesAsLoaded.set(identity, identity.username);
     }
@@ -92,6 +103,26 @@ export class InMemoryUsers implements UserRepository {
 
   idOfChannelIdentity(channel: Channel, channelUserId: string): Promise<Id | undefined> {
     return Promise.resolve(this.find(channel, channelUserId)?.id);
+  }
+
+  usernamesOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
+    // A string, because the lint rule sees that the only Channel always equals itself.
+    const wanted: string = channel;
+    const usernames = new Map<Id, string>();
+    for (const { id, channelIdentities } of this.users.values()) {
+      if (!userIds.includes(id)) continue;
+      for (const identity of channelIdentities) {
+        if (identity.channel === wanted && identity.username !== null) {
+          usernames.set(id, identity.username);
+        }
+      }
+    }
+    return Promise.resolve(usernames);
+  }
+
+  /** Marks an Account as deleted, as `deleted_at` does in its row. */
+  deleteAccount(id: Id): void {
+    this.deletedAccounts.add(id);
   }
 
   /** Every User, so a test can check how many there are. */
@@ -119,7 +150,23 @@ export class InMemoryGroups implements GroupRepository {
 
   findById(id: Id): Promise<Group | undefined> {
     const group = this.groups.get(id);
-    return Promise.resolve(group === undefined ? undefined : structuredClone(group));
+    return Promise.resolve(group === undefined ? undefined : this.loaded(group));
+  }
+
+  listForUser(userId: Id): Promise<Group[]> {
+    // A `Group` here has only current Members and hasn't ended, so there is nothing to leave out.
+    return Promise.resolve(
+      [...this.groups.values()]
+        .filter((group) => group.members.some((member) => member.userId === userId))
+        .map((group) => this.loaded(group))
+        .sort(byId),
+    );
+  }
+
+  /** A copy with the Members in the order the adapter reads them. */
+  private loaded(group: Group): Group {
+    const copy = structuredClone(group);
+    return { ...copy, members: copy.members.toSorted(byId) };
   }
 
   all(): Group[] {

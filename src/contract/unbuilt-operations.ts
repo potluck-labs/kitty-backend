@@ -5,7 +5,6 @@
  * it off this list. A test fails while an operation is both tested and listed, or neither.
  */
 export const UNBUILT_OPERATIONS: readonly string[] = [
-  'getDirectory',
   'setTimeZone',
   'getExport',
   'eraseMe',
