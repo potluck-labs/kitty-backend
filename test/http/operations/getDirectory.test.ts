@@ -2,22 +2,11 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PRIVACY_NOTICES } from '../../../src/users/application/privacy-notices.js';
-import { SignUp } from '../../../src/users/application/sign-up.js';
 import type { PrivacyNotice } from '../../../src/users/domain/privacy-notice.js';
+import { headersFor, newActor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
-import { startApp, TEST_CHANNEL_API_KEY } from '../../support/app.js';
+import { startApp } from '../../support/app.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
-
-/** Each test uses its own actor, so the tests don't depend on each other. */
-let nextActor = 7_000_001;
-
-function headersFor(actor: string) {
-  return {
-    Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`,
-    'Kitty-Actor': actor,
-    'Kitty-Actor-Username': `user${actor}`,
-  };
-}
 
 describe('GET /v1/me/directory', () => {
   let postgres: StartedPostgreSqlContainer;
@@ -34,24 +23,8 @@ describe('GET /v1/me/directory', () => {
     await postgres.stop();
   });
 
-  /**
-   * Signs up a new actor who accepted notice version 1, the current one. Not over HTTP, because
-   * this file may only call `getDirectory`.
-   */
-  async function signedUpActor() {
-    const actor = String(nextActor++);
-    const signedUp = await app.get(SignUp, { strict: false }).execute({
-      channel: 'telegram',
-      channelUserId: actor,
-      username: `user${actor}`,
-      noticeVersion: 1,
-      firstName: 'Ana',
-    });
-    return { actor, ...signedUp };
-  }
-
   it('returns what a new User can name with 200', async () => {
-    const { actor, userId, personalGroup } = await signedUpActor();
+    const { actor, userId, personalGroup } = await signedUpActor(app);
 
     const response = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
 
@@ -91,7 +64,7 @@ describe('GET /v1/me/directory', () => {
   });
 
   it('refuses an actor who has not signed up with 403 actor_not_registered', async () => {
-    const actor = String(nextActor++);
+    const actor = newActor();
 
     const response = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
 
@@ -100,7 +73,7 @@ describe('GET /v1/me/directory', () => {
   });
 
   it('refuses a User who accepted only an older notice with 403 notice_not_accepted', async () => {
-    const { actor } = await signedUpActor();
+    const { actor } = await signedUpActor(app);
     const notices = app.get<PrivacyNotice[]>(PRIVACY_NOTICES, { strict: false });
     notices.push({ version: 2, markdown: 'Version 2' });
     try {

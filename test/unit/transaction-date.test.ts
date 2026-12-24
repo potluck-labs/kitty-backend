@@ -1,23 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { transactionDate } from '../../src/shared/transaction-date.js';
 import { contract } from '../support/contract.js';
-import {
-  type DateRow,
-  readDateTable,
-  readTimeZoneDataVersion,
-} from '../support/contract-sections.js';
+import { loadTable, readDateTable, readTimeZoneDataVersion } from '../support/contract-sections.js';
 
 // The table in the "Dates" section of `contracts/channel-api.yaml`. The backend checks the moment
 // and the time zone against the Transaction date, and the bot checks the rest of each row. A row
 // added in `kitty` becomes a case here with the next copy of the contract.
-// A table that can't be read fails the first test below instead of the file's loading.
-let rows: DateRow[] = [];
-let tableError: Error | undefined;
-try {
-  rows = readDateTable(contract.description);
-} catch (error) {
-  tableError = error instanceof Error ? error : new Error(String(error));
-}
+const { rows, tableError } = loadTable(() => readDateTable(contract.description));
 
 describe('transactionDate', () => {
   it('reads the table from the contract', () => {

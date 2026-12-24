@@ -20,7 +20,12 @@ describe('an equal split', () => {
   const split = { kind: 'equal', member_ids: [ANA, BEN, CARA] } as const;
 
   it('gives every Member the same Share when the amount divides evenly', () => {
-    const shares = computeShares({ amount: 3690, split, memberIds: GROUP, random: fixedRandom(0) });
+    const shares = computeShares({
+      amount: 3690,
+      split,
+      groupMemberIds: GROUP,
+      random: fixedRandom(0),
+    });
 
     expect(shares).toEqual([
       { memberId: ANA, amount: 1230 },
@@ -37,7 +42,7 @@ describe('an equal split', () => {
     const shares = computeShares({
       amount: 100,
       split,
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(byte),
     });
 
@@ -52,7 +57,7 @@ describe('an equal split', () => {
     const shares = computeShares({
       amount: 101,
       split,
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(byte),
     });
 
@@ -71,7 +76,7 @@ describe('an equal split', () => {
     const shares = computeShares({
       amount: 1,
       split: { kind: 'equal', member_ids: seven },
-      memberIds: seven,
+      groupMemberIds: seven,
       random,
     });
 
@@ -91,7 +96,7 @@ describe('a percent split', () => {
           { member_id: BEN, percent: 40 },
         ],
       },
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(0),
     });
 
@@ -129,7 +134,7 @@ describe('a percent split', () => {
           { member_id: CARA, percent: cara },
         ],
       },
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(byte),
     });
 
@@ -146,7 +151,7 @@ describe('a percent split', () => {
           { member_id: BEN, percent: 0.5 },
         ],
       },
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(0),
     });
 
@@ -166,7 +171,7 @@ describe('an exact split', () => {
           { member_id: CARA, amount: 0 },
         ],
       },
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(0),
     });
 
@@ -186,7 +191,7 @@ describe('a split with one Member', () => {
     const shares = computeShares({
       amount: 3691,
       split,
-      memberIds: [ANA],
+      groupMemberIds: [ANA],
       random: fixedRandom(0),
     });
 
@@ -195,10 +200,17 @@ describe('a split with one Member', () => {
 });
 
 describe('a refused split', () => {
+  /** Fails the test when a Split that should be refused reaches the draw of a leftover cent. */
+  const noRandom: Random = {
+    bytes: () => {
+      throw new Error('A refused Split draws no random number.');
+    },
+  };
+
   /** The field errors a Split of 3690 cents in the Group is refused with. */
   function errorsOf(split: Split): readonly FieldError[] {
     try {
-      computeShares({ amount: 3690, split, memberIds: GROUP, random: fixedRandom(0) });
+      computeShares({ amount: 3690, split, groupMemberIds: GROUP, random: noRandom });
     } catch (error) {
       if (error instanceof ValidationFailed) return error.errors;
       throw error;
@@ -250,22 +262,27 @@ describe('a refused split', () => {
     expect(errorsOf(split)).toEqual([{ field: 'split', code: 'split_does_not_add_up' }]);
   });
 
-  it('gets every code that applies, each one once', () => {
-    const split = exact([ANA, 1000], [STRANGER, 1000], [STRANGER, 1000], [ANA, 1000]);
+  it.each<Split>([{ kind: 'equal', member_ids: [] }, exact(), percent()])(
+    'gets `split_does_not_add_up` when it names nobody ($kind)',
+    (split) => {
+      expect(errorsOf(split)).toEqual([{ field: 'split', code: 'split_does_not_add_up' }]);
+    },
+  );
 
-    expect(errorsOf(split)).toEqual([
-      { field: 'split', code: 'member_not_in_group' },
-      { field: 'split', code: 'member_listed_twice' },
-      { field: 'split', code: 'split_does_not_add_up' },
-    ]);
-  });
-
-  it('does not check the sum of percentages when one of them is invalid', () => {
-    const split = percent([ANA, 33.333], [STRANGER, 33.333]);
-
-    expect(errorsOf(split)).toEqual([
-      { field: 'split', code: 'member_not_in_group' },
-      { field: 'split', code: 'percent_invalid' },
-    ]);
+  it.each<[string, string, Split]>([
+    [
+      'member_not_in_group',
+      'before every other code',
+      percent([ANA, 33.333], [STRANGER, 33.333], [STRANGER, 33.333]),
+    ],
+    [
+      'member_listed_twice',
+      'before the checks of the percentages',
+      percent([ANA, 33.333], [ANA, 33.333]),
+    ],
+    ['member_listed_twice', 'before the check of the sum', exact([ANA, 1000], [ANA, 1000])],
+    ['percent_invalid', 'before the check of the sum', percent([ANA, 33.333], [BEN, 33.333])],
+  ])('gets only `%s`, %s', (code, _order, split) => {
+    expect(errorsOf(split)).toEqual([{ field: 'split', code }]);
   });
 });

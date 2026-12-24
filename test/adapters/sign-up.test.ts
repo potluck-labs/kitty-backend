@@ -1,9 +1,4 @@
-import type { TestingModule } from '@nestjs/testing';
-import { Test } from '@nestjs/testing';
-import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AppModule } from '../../src/app.module.js';
-import { Contract } from '../../src/contract/contract.js';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import {
   GROUP_REPOSITORY,
@@ -24,48 +19,31 @@ import {
   type UserRepository,
 } from '../../src/users/application/user-repository.js';
 import type { PrivacyNotice } from '../../src/users/domain/privacy-notice.js';
-import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
+import { type Backend, startBackend } from '../support/backend.js';
 
 /** Sign-up with the real database adapters, logged in as `kitty_app`, as the backend runs. */
 describe('sign-up against Postgres', () => {
-  let postgres: StartedPostgreSqlContainer;
-  let moduleRef: TestingModule;
+  let backend: Backend;
   let users: UserRepository;
   let groups: GroupRepository;
   let categories: CategoryRepository;
 
-  function get<T>(token: symbol | (abstract new (...args: never[]) => T)): T {
-    return moduleRef.get<T>(token, { strict: false });
-  }
-
   beforeAll(async () => {
-    postgres = await startPostgres();
-    await migrate(postgres);
-    moduleRef = await Test.createTestingModule({
-      imports: [
-        AppModule.forRoot({
-          databaseUrl: await appDatabaseUrl(postgres),
-          contract: new Contract(),
-          clock: systemClock,
-          random: systemRandom,
-        }),
-      ],
-    }).compile();
-    await moduleRef.init();
-    users = get(USER_REPOSITORY);
-    groups = get(GROUP_REPOSITORY);
-    categories = get(CATEGORY_REPOSITORY);
+    backend = await startBackend();
+    users = backend.get(USER_REPOSITORY);
+    groups = backend.get(GROUP_REPOSITORY);
+    categories = backend.get(CATEGORY_REPOSITORY);
   });
 
   afterAll(async () => {
-    await moduleRef.close();
-    await postgres.stop();
+    await backend.stop();
   });
 
-  // Milestone 2 brings the endpoints that read these back, and this test moves to the HTTP
-  // level then. Until then it reads the rows through the database adapters.
+  // `GET /v1/me/directory` shows the Personal Group, but Untracked money and its balance need
+  // `GET /v1/me/accounts`. This test moves to the HTTP level once that endpoint exists. Until then
+  // it reads the rows through the database adapters.
   it('Ana starts the bot and taps "I agree"', async () => {
-    const signUp = get(SignUp);
+    const signUp = backend.get(SignUp);
 
     const { userId, personalGroup } = await signUp.execute({
       channel: 'telegram',
@@ -129,8 +107,8 @@ describe('sign-up against Postgres', () => {
           user.repository,
           new GroupsFrontDesk(group.repository, systemClock, systemRandom),
           new LedgerFrontDesk(category.repository, systemClock, systemRandom),
-          get<UnitOfWork>(UNIT_OF_WORK),
-          get<readonly PrivacyNotice[]>(PRIVACY_NOTICES),
+          backend.get<UnitOfWork>(UNIT_OF_WORK),
+          backend.get<readonly PrivacyNotice[]>(PRIVACY_NOTICES),
           systemClock,
           systemRandom,
         );
