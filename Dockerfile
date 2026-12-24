@@ -4,7 +4,7 @@
 # container runs it from this image (ADR 0013).
 FROM amacneil/dbmate:2.39.0@sha256:cf738768465232029c7f74bf0512f8e7d3a50e074ee59dcdc36843b5916b46a4 AS dbmate
 
-FROM node:26-alpine AS base
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS base
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Node 25 and later ship without Corepack, so pnpm comes from npm, at the version in package.json.
@@ -19,7 +19,7 @@ RUN pnpm build
 FROM base AS production-dependencies
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 
-FROM node:26-alpine
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 LABEL org.opencontainers.image.source="https://github.com/potluck-labs/kitty-backend"
 ENV NODE_ENV=production
 WORKDIR /app
