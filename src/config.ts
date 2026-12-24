@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { ChannelApiKeys } from './shared/channel.js';
 
 export interface Config {
@@ -13,7 +14,7 @@ const MIN_API_KEY_LENGTH = 32;
 
 /** Reads the backend's settings from the environment, and fails at startup if one is wrong. */
 export function readConfig(env: NodeJS.ProcessEnv): Config {
-  const databaseUrl = env.DATABASE_URL;
+  const databaseUrl = readSecret(env, 'DATABASE_URL');
   if (databaseUrl === undefined || databaseUrl === '') {
     throw new Error('DATABASE_URL is not set.');
   }
@@ -31,7 +32,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
 
 /** A Channel API key comes from a secret, never from the repo. */
 function readApiKey(env: NodeJS.ProcessEnv, name: string): string {
-  const key = env[name];
+  const key = readSecret(env, name);
   if (key === undefined || key === '') throw new Error(`${name} is not set.`);
   if (key.length < MIN_API_KEY_LENGTH) {
     throw new Error(`${name} must be at least ${MIN_API_KEY_LENGTH} characters.`);
@@ -47,11 +48,31 @@ const SENTRY_EU_INGEST_HOST = 'ingest.de.sentry.io';
  * reports don't move personal data out of the EU.
  */
 function readSentryDsn(env: NodeJS.ProcessEnv): string | undefined {
-  const dsn = env.SENTRY_DSN;
+  const dsn = readSecret(env, 'SENTRY_DSN');
   if (dsn === undefined || dsn === '') return undefined;
   const host = URL.parse(dsn)?.hostname;
   if (host === undefined || !host.endsWith(`.${SENTRY_EU_INGEST_HOST}`)) {
     throw new Error(`SENTRY_DSN must be on Sentry's EU data region, ${SENTRY_EU_INGEST_HOST}.`);
   }
   return dsn;
+}
+
+/**
+ * Reads a secret setting from NAME, or from the file NAME_FILE names. In production, Compose
+ * mounts each secret as a file (deploy/compose.yaml), so no secret sits in the environment.
+ */
+function readSecret(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  const fileSetting = `${name}_FILE`;
+  const path = env[fileSetting];
+  if (path === undefined || path === '') return env[name];
+  if (env[name] !== undefined && env[name] !== '') {
+    throw new Error(`Set ${name} or ${fileSetting}, not both.`);
+  }
+  let contents: string;
+  try {
+    contents = readFileSync(path, 'utf8');
+  } catch {
+    throw new Error(`${fileSetting} names a file that cannot be read: ${path}`);
+  }
+  return contents.replace(/\r?\n$/, '');
 }

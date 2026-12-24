@@ -1,5 +1,9 @@
 # syntax=docker/dockerfile:1
 
+# The same dbmate as db/Dockerfile and the `dbmate` devDependency. The deploy's one-off `migrate`
+# container runs it from this image (ADR 0013).
+FROM amacneil/dbmate:2.39.0@sha256:cf738768465232029c7f74bf0512f8e7d3a50e074ee59dcdc36843b5916b46a4 AS dbmate
+
 FROM node:26-alpine AS base
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -26,6 +30,9 @@ COPY --from=build /app/dist ./dist
 COPY contracts/channel-api.yaml ./contracts/channel-api.yaml
 # The privacy notice versions, which GET /v1/privacy-notice serves.
 COPY privacy-notices ./privacy-notices
+# For `docker compose run --rm migrate` (deploy/compose.yaml). The backend never migrates.
+COPY --from=dbmate /usr/local/bin/dbmate /usr/local/bin/dbmate
+COPY db/migrations ./db/migrations
 USER node
 EXPOSE 3000
 # `docker compose up --wait` waits for this during a deploy (ADR 0006).

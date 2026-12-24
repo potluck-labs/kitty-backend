@@ -1,0 +1,123 @@
+name: Deploy version
+
+# Deploys one released version to the Kitty server (ADR 0006). The release workflow calls this
+# after every merge to main. Run it by hand with an older version to roll back. A rollback never
+# rolls back a migration: that version's migrate finds nothing new to apply (ADR 0013).
+#
+# docs/deploy.md lists the secrets and settings in the production environment.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version to deploy, such as 1.4.0.
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to deploy, such as 1.4.0. Its git tag v1.4.0 must exist.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to the server
+    runs-on: ubuntu-24.04
+    environment: production
+    # One deploy at a time. A queued one waits instead of cancelling the running one.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check the version
+        run: |
+          if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The version must look like 1.2.3, with no v: $VERSION"
+            exit 1
+          fi
+
+      # The Compose file and deploy script of the version being deployed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ inputs.version }}
+          persist-credentials: false
+
+      - name: Set up SSH with the server's host key pinned
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          for name in DEPLOY_HOST DEPLOY_HOST_KEY DEPLOY_SSH_KEY; do
+            [[ -n ${!name} ]] || { echo "::error::The secret $name is not set."; exit 1; }
+          done
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" >~/.ssh/kitty_deploy
+          # The only key ssh accepts for the server. A changed or unknown key stops the deploy.
+          printf 'kitty-server %s\n' "$DEPLOY_HOST_KEY" >~/.ssh/kitty_known_hosts
+          cat >~/.ssh/config <<EOF
+          Host kitty-server
+            HostName $DEPLOY_HOST
+            User deploy
+            IdentityFile ~/.ssh/kitty_deploy
+            IdentitiesOnly yes
+            BatchMode yes
+            HostKeyAlias kitty-server
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/kitty_known_hosts
+            GlobalKnownHostsFile /dev/null
+            ConnectTimeout 30
+            ServerAliveInterval 30
+          EOF
+
+      - name: Copy the Compose file and the secrets to the server
+        env:
+          POSTGRES_OWNER_PASSWORD: ${{ secrets.POSTGRES_OWNER_PASSWORD }}
+          POSTGRES_APP_PASSWORD: ${{ secrets.POSTGRES_APP_PASSWORD }}
+          TELEGRAM_CHANNEL_API_KEY: ${{ secrets.TELEGRAM_CHANNEL_API_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: |
+          for name in POSTGRES_OWNER_PASSWORD POSTGRES_APP_PASSWORD TELEGRAM_CHANNEL_API_KEY; do
+            [[ -n ${!name} ]] || { echo "::error::The secret $name is not set."; exit 1; }
+          done
+          umask 077
+          stage="$RUNNER_TEMP/kitty-backend"
+          mkdir -p "$stage/secrets"
+          cp deploy/compose.yaml deploy/deploy.sh "$stage/"
+          secret() { printf '%s' "$2" >"$stage/secrets/$1"; }
+          # A password may hold any character, so it is percent-encoded inside a URL.
+          encoded() { printf '%s' "$1" | jq --slurp --raw-input --raw-output @uri; }
+          secret postgres_owner_password "$POSTGRES_OWNER_PASSWORD"
+          secret postgres_app_password "$POSTGRES_APP_PASSWORD"
+          secret owner_database_url \
+            "postgres://kitty_owner:$(encoded "$POSTGRES_OWNER_PASSWORD")@postgres:5432/kitty?sslmode=disable"
+          secret database_url \
+            "postgres://kitty_app:$(encoded "$POSTGRES_APP_PASSWORD")@postgres:5432/kitty"
+          secret telegram_channel_api_key "$TELEGRAM_CHANNEL_API_KEY"
+          # Empty when unset, and then the backend sends nothing to Sentry.
+          secret sentry_dsn "$SENTRY_DSN"
+          # Through SSH's stdin, never on a command line. Only the deploy user can read the files.
+          tar -C "$stage" -cf - . |
+            ssh kitty-server 'umask 077 && mkdir -p kitty-backend && tar -xf - -C kitty-backend && chmod -R go= kitty-backend'
+          rm -rf "$stage"
+
+      - name: Dump, migrate and start the backend
+        env:
+          POSTGRES_DATA_DIR: ${{ vars.KITTY_POSTGRES_DATA_DIR }}
+          DUMPS_DIR: ${{ vars.KITTY_DUMPS_DIR }}
+        run: |
+          for name in POSTGRES_DATA_DIR DUMPS_DIR; do
+            [[ -n ${!name} ]] || { echo "::error::The variable KITTY_$name is not set."; exit 1; }
+          done
+          ssh kitty-server "bash kitty-backend/deploy.sh $(printf '%q ' "$VERSION" "$POSTGRES_DATA_DIR" "$DUMPS_DIR")"
+
+      - name: Remove the SSH key from the runner
+        if: always()
+        run: rm -rf ~/.ssh/kitty_deploy "$RUNNER_TEMP/kitty-backend"
