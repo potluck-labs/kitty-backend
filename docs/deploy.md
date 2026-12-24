@@ -12,7 +12,11 @@ Every merge to `main` releases and deploys the backend with no manual step (ADR 
    6. sets `kitty_app`'s password from the secrets,
    7. recreates the backend and waits until `GET /health` passes.
 
-A failed step fails the workflow. Open a release PR with the release template: `https://github.com/potluck-labs/kitty-backend/compare/main...develop?template=release.md&expand=1`.
+A failed step fails the workflow.
+
+Step 2 runs only when the repository variable `KITTY_DEPLOY_ENABLED` is `true`. Until production day (kitty-ops#9) sets up the server, it is unset: a merge to `main` still pushes the image and the tag, then skips the deploy, passes, and says so in the run summary. On production day, after the `production` environment holds every secret and setting below, set `KITTY_DEPLOY_ENABLED` to `true` under Settings → Secrets and variables → Actions → Variables, at the repository level rather than in the environment. Then run **Deploy version** with the running version for the first deploy.
+
+Open a release PR with the release template: `https://github.com/potluck-labs/kitty-backend/compare/main...develop?template=release.md&expand=1`.
 
 ## Roll back
 
@@ -36,10 +40,11 @@ The secrets files sit on the server's root disk, not on the LUKS volume. A snaps
 
 ## Settings
 
-Variables, not secrets, in the `production` environment:
+`KITTY_DEPLOY_ENABLED` is a repository variable, because the release workflow reads it before any job enters the `production` environment. The others are variables, not secrets, in the `production` environment:
 
 | Name | Value |
 | --- | --- |
+| `KITTY_DEPLOY_ENABLED` | `true` turns on the deploy after each release. Unset until production day. |
 | `KITTY_POSTGRES_DATA_DIR` | Postgres' data directory, bind-mounted, on the LUKS volume: `/srv/kitty-data/postgres`. Never a named Docker volume, which would live on the root disk. |
 | `KITTY_DUMPS_DIR` | Where the deploy writes its `pg_dump`: `/srv/kitty-data/dumps`, which kitty-ops' `setup.sh` makes. |
 
