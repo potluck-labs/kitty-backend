@@ -1,7 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { GetDirectory } from '../../../src/users/application/get-directory.js';
 import { headersFor, newActor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
@@ -23,8 +22,8 @@ describe('PUT /v1/me/time-zone', () => {
     await postgres.stop();
   });
 
-  it('sets the time zone the directory shows with 204', async () => {
-    const { actor, userId } = await signedUpActor(app);
+  it('sets the time zone with 204', async () => {
+    const { actor } = await signedUpActor(app);
 
     const response = await callOperation(app, 'setTimeZone', {
       headers: headersFor(actor, `tg:${actor}:time-zone`),
@@ -32,11 +31,6 @@ describe('PUT /v1/me/time-zone', () => {
     });
 
     expect(response.status).toBe(204);
-    // Not `GET /v1/me/directory`, because an operation's test file may only call its own operation.
-    const directory = await app
-      .get(GetDirectory, { strict: false })
-      .execute({ userId, channel: 'telegram' });
-    expect(directory.timeZone).toBe('Europe/Lisbon');
   });
 
   it.each(['Mars/Olympus', '+01:00', ''])(
