@@ -11,14 +11,7 @@ const SECTION_HEADING = '## Name matching';
  * row count, the column order, or where the section sits. Throws when there is no table to run.
  */
 export function readNameMatchingTable(description: string): NameMatchingRow[] {
-  const lines = description.split('\n').map((line) => line.trim());
-  const start = lines.indexOf(SECTION_HEADING);
-  if (start === -1) {
-    throw new Error(`The contract's description has no "${SECTION_HEADING}" section.`);
-  }
-  const end = lines.findIndex((line, index) => index > start && line.startsWith('## '));
-  const section = lines.slice(start + 1, end === -1 ? undefined : end);
-
+  const section = nameMatchingSection(description);
   const headerIndex = section.findIndex((line) => line.startsWith('|'));
   const header = section[headerIndex];
   if (header === undefined) {
@@ -42,6 +35,32 @@ export function readNameMatchingTable(description: string): NameMatchingRow[] {
     throw new Error(`The "${SECTION_HEADING}" table has no rows.`);
   }
   return rows;
+}
+
+/**
+ * Reads the Unicode version both services use from the sentence "Both services use Unicode X.Y."
+ * in the "Name matching" section. Throws when the sentence isn't there.
+ */
+export function readUnicodeVersion(description: string): string {
+  const text = nameMatchingSection(description).join('\n');
+  const version = /Both services use Unicode (\d+\.\d+)\./.exec(text)?.[1];
+  if (version === undefined) {
+    throw new Error(
+      `The "${SECTION_HEADING}" section has no sentence "Both services use Unicode X.Y."`,
+    );
+  }
+  return version;
+}
+
+/** The trimmed lines of the "Name matching" section, without its heading. */
+function nameMatchingSection(description: string): string[] {
+  const lines = description.split('\n').map((line) => line.trim());
+  const start = lines.indexOf(SECTION_HEADING);
+  if (start === -1) {
+    throw new Error(`The contract's description has no "${SECTION_HEADING}" section.`);
+  }
+  const end = lines.findIndex((line, index) => index > start && line.startsWith('## '));
+  return lines.slice(start + 1, end === -1 ? undefined : end);
 }
 
 function cells(line: string): string[] {
