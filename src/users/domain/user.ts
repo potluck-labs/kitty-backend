@@ -31,6 +31,8 @@ export interface Account {
   readonly id: Id;
   readonly name: string;
   readonly nameKey: string;
+  /** When the User closed it, or `null` while it is open. */
+  readonly closedAt: Date | null;
 }
 
 /** A person in Kitty, independent of any Channel (ADR 0001). The aggregate root of the module. */
@@ -45,6 +47,7 @@ export interface User {
   readonly defaultAccountId: Id | null;
   readonly channelIdentities: readonly ChannelIdentity[];
   readonly noticeAcceptances: readonly NoticeAcceptance[];
+  /** Open and Closed, the oldest first. An Account the User deleted is not in here. */
   readonly accounts: readonly Account[];
 }
 
@@ -91,6 +94,7 @@ export function newUser({
         id: ids.untrackedMoney,
         name: UNTRACKED_MONEY_NAME,
         nameKey: matchKey(UNTRACKED_MONEY_NAME),
+        closedAt: null,
       },
     ],
   };

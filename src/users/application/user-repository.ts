@@ -23,6 +23,11 @@ export interface UserRepository {
    */
   save(user: User): Promise<void>;
   findById(id: Id): Promise<User | undefined>;
+  /**
+   * The usernames these Users have in this Channel, by User id. A User with no username there
+   * is not in the map.
+   */
+  usernamesOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>>;
   /** The id of the User who has this Channel identity, if any. */
   idOfChannelIdentity(channel: Channel, channelUserId: string): Promise<Id | undefined>;
 }

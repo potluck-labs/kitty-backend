@@ -67,7 +67,9 @@ describe('sign-up', () => {
         },
       ],
       noticeAcceptances: [{ version: 2, acceptedAt: NOW }],
-      accounts: [{ id: user?.untrackedMoneyId, name: 'Untracked', nameKey: 'untracked' }],
+      accounts: [
+        { id: user?.untrackedMoneyId, name: 'Untracked', nameKey: 'untracked', closedAt: null },
+      ],
     });
   });
 

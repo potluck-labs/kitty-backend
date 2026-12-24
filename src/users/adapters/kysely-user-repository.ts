@@ -64,6 +64,7 @@ export class KyselyUserRepository implements UserRepository {
           user_id: user.id,
           name: account.name,
           name_key: account.nameKey,
+          closed_at: account.closedAt,
         })),
       )
       .execute();
@@ -146,7 +147,7 @@ export class KyselyUserRepository implements UserRepository {
         .execute(),
       db
         .selectFrom('accounts')
-        .select(['id', 'name', 'name_key'])
+        .select(['id', 'name', 'name_key', 'closed_at'])
         .where('user_id', '=', id)
         .where('deleted_at', 'is', null)
         .orderBy('id')
@@ -178,8 +179,24 @@ export class KyselyUserRepository implements UserRepository {
         id: account.id,
         name: account.name,
         nameKey: account.name_key,
+        closedAt: account.closed_at,
       })),
     };
+  }
+
+  async usernamesOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
+    // Postgres has no empty `in ()`.
+    if (userIds.length === 0) return new Map();
+    const rows = await this.database
+      .get()
+      .selectFrom('channel_identities')
+      .select(['user_id', 'username'])
+      .where('user_id', 'in', userIds)
+      .where('channel', '=', channel)
+      .where('username', 'is not', null)
+      .$narrowType<{ username: string }>()
+      .execute();
+    return new Map(rows.map((row) => [row.user_id, row.username]));
   }
 
   async idOfChannelIdentity(channel: Channel, channelUserId: string): Promise<Id | undefined> {
