@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
-import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { GetDirectory } from '../../src/users/application/get-directory.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { newUser } from '../../src/users/domain/user.js';
 import {
   countingRandom,
+  fakeLedger,
   fixedClock,
-  InMemoryCategories,
   InMemoryGroups,
   InMemoryUsers,
   passThroughUnitOfWork,
@@ -21,7 +20,7 @@ function kitty() {
   const clock = fixedClock(NOW);
   const random = countingRandom();
   const groups = new GroupsFrontDesk(new InMemoryGroups(), clock, random);
-  const ledger = new LedgerFrontDesk(new InMemoryCategories(), clock, random);
+  const ledger = fakeLedger({ clock, random });
   const signUp = new SignUp(
     users,
     groups,
@@ -123,9 +122,9 @@ describe('the directory', () => {
       defaultAccountId: 'account-2',
       accounts: [
         ...user.accounts,
-        { id: 'account-2', name: 'Cash', nameKey: 'cash', closedAt: null },
-        { id: 'account-3', name: 'Old bank', nameKey: 'oldbank', closedAt: NOW },
-        { id: 'account-4', name: 'Csah', nameKey: 'csah', closedAt: null },
+        { id: 'account-2', name: 'Cash', nameKey: 'cash', openedAt: NOW, closedAt: null },
+        { id: 'account-3', name: 'Old bank', nameKey: 'oldbank', openedAt: NOW, closedAt: NOW },
+        { id: 'account-4', name: 'Csah', nameKey: 'csah', openedAt: NOW, closedAt: null },
       ],
     });
     users.deleteAccount('account-4');

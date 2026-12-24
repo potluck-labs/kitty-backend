@@ -56,24 +56,14 @@ export class KyselyUserRepository implements UserRepository {
       throw error;
     }
     await this.insertNoticeAcceptances(user).execute();
-    await db
-      .insertInto('accounts')
-      .values(
-        user.accounts.map((account) => ({
-          id: account.id,
-          user_id: user.id,
-          name: account.name,
-          name_key: account.nameKey,
-          closed_at: account.closedAt,
-        })),
-      )
-      .execute();
+    await this.insertAccounts(user).execute();
   }
 
   async save(user: User): Promise<void> {
     for (const identity of user.channelIdentities) {
       // Another User may have taken this username since this one was loaded, which removed it
-      // from this identity. Writing it again would take it back, so only a change is written.
+      // from this identity without the lock on this User. Writing it again would take it back,
+      // so only a change is written.
       if (this.usernamesAsLoaded.get(identity) === identity.username) continue;
       await this.releaseUsername(identity);
       await this.database
@@ -84,10 +74,20 @@ export class KyselyUserRepository implements UserRepository {
         .where('username', 'is distinct from', identity.username)
         .execute();
     }
-    // A record that is already there stays as it is, so the first time a User accepted a
-    // version is kept, also when two requests accept it at once.
+    // Accepted notice records and Accounts are only added here, so the ones already there are
+    // left out.
     await this.insertNoticeAcceptances(user)
       .onConflict((conflict) => conflict.columns(['user_id', 'version']).doNothing())
+      .execute();
+    await this.insertAccounts(user)
+      .onConflict((conflict) => conflict.column('id').doNothing())
+      .execute();
+    // It comes last, because the key of the Default Account needs the Account's row.
+    await this.database
+      .get()
+      .updateTable('users')
+      .set({ time_zone: user.timeZone, default_account_id: user.defaultAccountId })
+      .where('id', '=', user.id)
       .execute();
   }
 
@@ -127,32 +127,62 @@ export class KyselyUserRepository implements UserRepository {
       );
   }
 
+  private insertAccounts(user: User) {
+    return this.database
+      .get()
+      .insertInto('accounts')
+      .values(
+        user.accounts.map((account) => ({
+          id: account.id,
+          user_id: user.id,
+          name: account.name,
+          name_key: account.nameKey,
+          opened_at: account.openedAt,
+          closed_at: account.closedAt,
+        })),
+      );
+  }
+
+  async lockById(id: Id): Promise<User | undefined> {
+    // Not `for update`, which would also hold up every new row that names the User, such as an
+    // accepted notice record.
+    await this.database
+      .get()
+      .selectFrom('users')
+      .select('id')
+      .where('id', '=', id)
+      .forNoKeyUpdate()
+      .execute();
+    // A query of its own, so it sees what the request before this one committed.
+    return this.findById(id);
+  }
+
   async findById(id: Id): Promise<User | undefined> {
     const db = this.database.get();
     const row = await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirst();
     if (row === undefined) return undefined;
 
-    const [identities, acceptances, accounts] = await Promise.all([
-      db
-        .selectFrom('channel_identities')
-        .select(['id', 'channel', 'channel_user_id', 'username'])
-        .where('user_id', '=', id)
-        .orderBy('channel')
-        .execute(),
-      db
-        .selectFrom('notice_acceptances')
-        .select(['version', 'accepted_at'])
-        .where('user_id', '=', id)
-        .orderBy('version')
-        .execute(),
-      db
-        .selectFrom('accounts')
-        .select(['id', 'name', 'name_key', 'closed_at'])
-        .where('user_id', '=', id)
-        .where('deleted_at', 'is', null)
-        .orderBy('id')
-        .execute(),
-    ]);
+    // One after the other, because in a unit of work they share one connection, and `pg` stops
+    // taking a query while another one runs on it in its next major version.
+    const identities = await db
+      .selectFrom('channel_identities')
+      .select(['id', 'channel', 'channel_user_id', 'username'])
+      .where('user_id', '=', id)
+      .orderBy('channel')
+      .execute();
+    const acceptances = await db
+      .selectFrom('notice_acceptances')
+      .select(['version', 'accepted_at'])
+      .where('user_id', '=', id)
+      .orderBy('version')
+      .execute();
+    const accounts = await db
+      .selectFrom('accounts')
+      .select(['id', 'name', 'name_key', 'opened_at', 'closed_at'])
+      .where('user_id', '=', id)
+      .where('deleted_at', 'is', null)
+      .orderBy('id')
+      .execute();
 
     const channelIdentities = identities.map((identity): ChannelIdentity => ({
       id: identity.id,
@@ -179,6 +209,7 @@ export class KyselyUserRepository implements UserRepository {
         id: account.id,
         name: account.name,
         nameKey: account.name_key,
+        openedAt: account.opened_at,
         closedAt: account.closed_at,
       })),
     };

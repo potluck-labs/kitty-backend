@@ -8,6 +8,8 @@ import {
   CATEGORY_REPOSITORY,
   type CategoryRepository,
 } from '../../src/ledger/application/category-repository.js';
+import { ACCOUNT_BALANCES } from '../../src/ledger/application/account-balances.js';
+import { BOOK_REPOSITORY } from '../../src/ledger/application/book-repository.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { systemClock } from '../../src/shared/clock.js';
 import { systemRandom } from '../../src/shared/random.js';
@@ -57,7 +59,13 @@ describe('sign-up against Postgres', () => {
     expect(ana?.personalGroupId).toBe(personalGroup.id);
     expect(ana?.defaultAccountId).toBeNull();
     expect(ana?.accounts).toEqual([
-      { id: ana?.untrackedMoneyId, name: 'Untracked', nameKey: 'untracked', closedAt: null },
+      {
+        id: ana?.untrackedMoneyId,
+        name: 'Untracked',
+        nameKey: 'untracked',
+        openedAt: null,
+        closedAt: null,
+      },
     ]);
     expect(ana?.channelIdentities).toMatchObject([
       { channel: 'telegram', channelUserId: '7001', username: 'ana' },
@@ -106,7 +114,13 @@ describe('sign-up against Postgres', () => {
         const signUp = new SignUp(
           user.repository,
           new GroupsFrontDesk(group.repository, systemClock, systemRandom),
-          new LedgerFrontDesk(category.repository, systemClock, systemRandom),
+          new LedgerFrontDesk(
+            category.repository,
+            backend.get(BOOK_REPOSITORY),
+            backend.get(ACCOUNT_BALANCES),
+            systemClock,
+            systemRandom,
+          ),
           backend.get<UnitOfWork>(UNIT_OF_WORK),
           backend.get<readonly PrivacyNotice[]>(PRIVACY_NOTICES),
           systemClock,

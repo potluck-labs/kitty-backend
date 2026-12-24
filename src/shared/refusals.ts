@@ -12,6 +12,14 @@ export class Conflict extends Error {
   }
 }
 
+/** The request would go over a limit. Becomes `409 limit_reached` with the contract's `limit`. */
+export class LimitReached extends Conflict {
+  constructor(readonly limit: string) {
+    super('limit_reached', 'The request would go over a limit.');
+    this.name = 'LimitReached';
+  }
+}
+
 /** One request field that failed, with the contract's name for the field and its code. */
 export interface FieldError {
   readonly field: string;

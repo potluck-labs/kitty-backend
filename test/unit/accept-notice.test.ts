@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
-import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import type { Clock } from '../../src/shared/clock.js';
 import { ValidationFailed } from '../../src/shared/refusals.js';
 import { AcceptNotice } from '../../src/users/application/accept-notice.js';
@@ -8,7 +7,7 @@ import { SignUp } from '../../src/users/application/sign-up.js';
 import type { PrivacyNotice } from '../../src/users/domain/privacy-notice.js';
 import {
   countingRandom,
-  InMemoryCategories,
+  fakeLedger,
   InMemoryGroups,
   InMemoryUsers,
   passThroughUnitOfWork,
@@ -28,7 +27,7 @@ async function anaSignedUpUnderVersion1() {
   const signUp = new SignUp(
     users,
     new GroupsFrontDesk(new InMemoryGroups(), clock, random),
-    new LedgerFrontDesk(new InMemoryCategories(), clock, random),
+    fakeLedger({ clock, random }),
     passThroughUnitOfWork,
     notices,
     clock,

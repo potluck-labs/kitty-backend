@@ -5,7 +5,6 @@
  * it off this list. A test fails while an operation is both tested and listed, or neither.
  */
 export const UNBUILT_OPERATIONS: readonly string[] = [
-  'setTimeZone',
   'getExport',
   'eraseMe',
   'linkChat',
@@ -30,7 +29,6 @@ export const UNBUILT_OPERATIONS: readonly string[] = [
   'renameCategory',
   'deleteCategory',
   'listAccounts',
-  'createAccount',
   'updateAccount',
   'deleteAccount',
   'closeAccount',

@@ -234,9 +234,9 @@ CREATE TABLE public.postings (
     account_opening_id uuid,
     ledger_account_id uuid NOT NULL,
     amount bigint NOT NULL,
-    CONSTRAINT postings_amount_check CHECK ((amount <> 0)),
     CONSTRAINT postings_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT postings_one_parent CHECK ((((transaction_id IS NOT NULL) AND (revision_number IS NOT NULL) AND (account_opening_id IS NULL)) OR ((transaction_id IS NULL) AND (revision_number IS NULL) AND (account_opening_id IS NOT NULL))))
+    CONSTRAINT postings_one_parent CHECK ((((transaction_id IS NOT NULL) AND (revision_number IS NOT NULL) AND (account_opening_id IS NULL)) OR ((transaction_id IS NULL) AND (revision_number IS NULL) AND (account_opening_id IS NOT NULL)))),
+    CONSTRAINT postings_zero_only_on_an_opening CHECK (((amount <> 0) OR (account_opening_id IS NOT NULL)))
 );
 
 
@@ -801,4 +801,5 @@ ALTER TABLE ONLY public.users
 
 INSERT INTO public.schema_migrations (version) VALUES
     ('20261215120000'),
-    ('20261224120000');
+    ('20261224120000'),
+    ('20261225120000');

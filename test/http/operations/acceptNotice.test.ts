@@ -1,11 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PRIVACY_NOTICES } from '../../../src/users/application/privacy-notices.js';
-import type { PrivacyNotice } from '../../../src/users/domain/privacy-notice.js';
 import { headersFor, newActor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
+import { withNoticeVersion2 } from '../../support/notices.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
 
 describe('POST /v1/me/notice-acceptances', () => {
@@ -66,17 +65,14 @@ describe('POST /v1/me/notice-acceptances', () => {
   // The route is exempt from notice_not_accepted, so a User whose notice is outdated can accept.
   it('accepts the new version from a User on an older version with 204', async () => {
     const { actor } = await signedUpActor(app);
-    const notices = app.get<PrivacyNotice[]>(PRIVACY_NOTICES, { strict: false });
-    notices.push({ version: 2, markdown: 'Version 2' });
-    try {
-      const response = await callOperation(app, 'acceptNotice', {
+
+    const response = await withNoticeVersion2(app, () =>
+      callOperation(app, 'acceptNotice', {
         headers: headersFor(actor, `tg:${actor}:notice`),
         body: { version: 2 },
-      });
+      }),
+    );
 
-      expect(response.status).toBe(204);
-    } finally {
-      notices.pop();
-    }
+    expect(response.status).toBe(204);
   });
 });
