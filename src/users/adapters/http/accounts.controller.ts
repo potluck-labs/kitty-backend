@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ActingUser, NeedsUser } from '../../../http/actor.js';
 import type { Id } from '../../../shared/ids.js';
 import type { AccountView } from '../../application/account-view.js';
 import { AddAccount } from '../../application/add-account.js';
+import { CloseAccount } from '../../application/close-account.js';
 import { ListAccounts } from '../../application/list-accounts.js';
 
 /** The body of `POST /v1/me/accounts`. The request check has held it to `CreateAccountRequest`. */
@@ -12,11 +13,12 @@ interface CreateAccountRequest {
   opening_balance?: number;
 }
 
-/** `/v1/me/accounts`: lists the acting User's Accounts, and adds one. */
+/** `/v1/me/accounts`: lists the acting User's Accounts, adds one, and closes one. */
 @Controller('v1/me/accounts')
 export class AccountsController {
   constructor(
     private readonly addAccount: AddAccount,
+    private readonly closeAccount: CloseAccount,
     private readonly listAccounts: ListAccounts,
   ) {}
 
@@ -41,6 +43,13 @@ export class AccountsController {
       openingBalance: body.opening_balance ?? 0,
     });
     return accountBody(account);
+  }
+
+  @Post(':account_id/close')
+  @HttpCode(200)
+  @NeedsUser()
+  async close(@ActingUser() userId: Id, @Param('account_id') accountId: Id) {
+    return accountBody(await this.closeAccount.execute({ userId, accountId }));
   }
 }
 
