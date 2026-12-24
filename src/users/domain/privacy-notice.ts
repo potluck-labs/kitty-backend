@@ -14,6 +14,18 @@ export function currentNotice(notices: readonly PrivacyNotice[]): PrivacyNotice 
   );
 }
 
+/**
+ * The notice version the User must accept before they act, or undefined when their latest
+ * accepted version is the one in force.
+ */
+export function noticeToAccept(
+  notices: readonly PrivacyNotice[],
+  acceptedVersions: readonly number[],
+): number | undefined {
+  const current = currentNotice(notices).version;
+  return Math.max(...acceptedVersions) === current ? undefined : current;
+}
+
 /** A person may accept only the notice in force, so an older or unknown version is outdated. */
 export function isCurrentNotice(notices: readonly PrivacyNotice[], version: number): boolean {
   return currentNotice(notices).version === version;

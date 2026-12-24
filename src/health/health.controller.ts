@@ -2,6 +2,7 @@ import { Controller, Get, Inject, Logger, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { type Kysely, sql } from 'kysely';
 import { DATABASE, type Database } from '../database/database.js';
+import { NoticeExempt } from '../http/actor.js';
 
 /** How long `GET /health` waits for Postgres, so a hung database still gets a 503. */
 const DATABASE_TIMEOUT_MS = 2_000;
@@ -15,6 +16,7 @@ export class HealthController {
 
   // The response is written by hand because the body is empty for both statuses.
   @Get('health')
+  @NoticeExempt()
   async getHealth(@Res() response: Response): Promise<void> {
     const status = (await this.canReachDatabase()) ? 200 : 503;
     response.status(status).end();
