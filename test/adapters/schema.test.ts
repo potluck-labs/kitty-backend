@@ -458,6 +458,22 @@ describe('the schema', () => {
       ]);
     });
 
+    it('takes an opening balance of 0, but no Posting of 0 on a Transaction', async () => {
+      const book = await openBook(await signUp());
+
+      const { openingId } = await recordOpeningBalance(book, 0);
+
+      const postings = await app
+        .selectFrom('postings')
+        .select('amount')
+        .where('account_opening_id', '=', openingId)
+        .execute();
+      expect(postings).toEqual([{ amount: 0 }, { amount: 0 }]);
+      await expect(recordIncome(book, 0)).rejects.toMatchObject({
+        constraint: 'postings_zero_only_on_an_opening',
+      });
+    });
+
     it('refuses a second opening for one Account', async () => {
       const book = await openBook(await signUp());
       await recordOpeningBalance(book, 15000);

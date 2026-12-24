@@ -8,6 +8,7 @@ import { SignUp } from '../../src/users/application/sign-up.js';
 import type { PrivacyNotice } from '../../src/users/domain/privacy-notice.js';
 import {
   countingRandom,
+  InMemoryBooks,
   InMemoryCategories,
   InMemoryGroups,
   InMemoryUsers,
@@ -28,7 +29,7 @@ async function anaSignedUpUnderVersion1() {
   const signUp = new SignUp(
     users,
     new GroupsFrontDesk(new InMemoryGroups(), clock, random),
-    new LedgerFrontDesk(new InMemoryCategories(), clock, random),
+    new LedgerFrontDesk(new InMemoryCategories(), new InMemoryBooks(), clock, random),
     passThroughUnitOfWork,
     notices,
     clock,

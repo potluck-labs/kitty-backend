@@ -7,6 +7,7 @@ import { SignUp } from '../../src/users/application/sign-up.js';
 import {
   countingRandom,
   fixedClock,
+  InMemoryBooks,
   InMemoryCategories,
   InMemoryGroups,
   InMemoryUsers,
@@ -21,7 +22,7 @@ async function anaSignedUp() {
   const signUp = new SignUp(
     users,
     new GroupsFrontDesk(new InMemoryGroups(), clock, random),
-    new LedgerFrontDesk(new InMemoryCategories(), clock, random),
+    new LedgerFrontDesk(new InMemoryCategories(), new InMemoryBooks(), clock, random),
     passThroughUnitOfWork,
     [{ version: 1, markdown: 'Version 1' }],
     clock,

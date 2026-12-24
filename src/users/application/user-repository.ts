@@ -15,15 +15,23 @@ export interface UserRepository {
   add(user: User): Promise<void>;
   /**
    * Saves the changes to a User that `add` saved before: their time zone, their Channel
-   * identities' usernames, and their new accepted notice records. The change that lets a User
-   * change something else saves that here too.
+   * identities' usernames, their new accepted notice records, their new Accounts, and their
+   * first Default Account. The change that lets a User change something else saves that here too.
    *
    * Only a time zone or a username that changed since `findById` loaded the User is written. So
    * saving a User loaded before another request set their time zone does not set it back, and
-   * saving one loaded before someone else took one of their usernames does not take it back.
+   * saving one loaded before someone else took one of their usernames does not take it back. For
+   * the same reason, an Account that is already saved and a Default Account that is already set
+   * stay as they are.
    */
   save(user: User): Promise<void>;
   findById(id: Id): Promise<User | undefined>;
+  /**
+   * Loads a User as `findById` does, and holds them until the unit of work ends. Another
+   * `lockById` of the same User waits until then, and loads what this one saved. Use it when a
+   * rule depends on what the User has, such as at most 20 Accounts.
+   */
+  lockById(id: Id): Promise<User | undefined>;
   /**
    * The usernames these Users have in this Channel, by User id. A User with no username there
    * is not in the map.

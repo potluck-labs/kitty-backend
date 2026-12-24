@@ -15,7 +15,7 @@ The database checks at commit that each Book's Postings on one parent sum to zer
 
 ## Consequences
 
-- Nothing creates a Book at sign-up. The ledger module creates a User's Book and its fixed Ledger accounts the first time it writes for them, and the unique `user_id` makes a racing second write fail and retry.
+- Nothing creates a Book at sign-up. The ledger module creates a User's Book and its fixed Ledger accounts the first time it writes for them, and the unique `user_id` makes a racing second write wait for the first, then use the Book it made.
 - A Claim can move a Placeholder Member's Ledger accounts into the User's Book by changing their `book_id`, which rewrites no Posting. Erasure moves shared Postings to Ledger accounts in a Placeholder Member's Book. Both stay `SECURITY DEFINER` functions (ADR 0013).
 - Nothing in the database checks that an `account` Ledger account sits in the Book of the User the Account belongs to. The domain keeps that rule.
 - `accounts.opened_at` holds when an Account opened, and kitty_app can't update it. It is nullable, and it is a domain rule, not a database one, that only Untracked money may lack it, because it has no opening balance (ADR 0012). The database can't check this, because an Account row doesn't know it is Untracked money (local ADR 0003).

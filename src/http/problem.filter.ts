@@ -8,7 +8,7 @@ import {
 import type { Response } from 'express';
 import { reportError } from '../error-tracker.js';
 import { errorName } from '../logging.js';
-import { Conflict, type FieldError, ValidationFailed } from '../shared/refusals.js';
+import { Conflict, type FieldError, LimitReached, ValidationFailed } from '../shared/refusals.js';
 import { type HttpResponse, SendResponse, sendResponse } from './http-response.js';
 import {
   ActorNotRegistered,
@@ -28,6 +28,8 @@ export interface Problem {
   detail?: string;
   /** With `notice_not_accepted`, the privacy notice version in force. */
   current_version?: number;
+  /** With `limit_reached`, the contract's name of the limit. */
+  limit?: string;
   /** With `validation_failed`, one item for each field that failed. */
   errors?: readonly FieldError[];
 }
@@ -92,6 +94,9 @@ function problemFor(error: unknown): Problem {
   }
   if (error instanceof IdempotencyKeyReused) {
     return problem(422, 'idempotency_key_reused', error.message);
+  }
+  if (error instanceof LimitReached) {
+    return { ...problem(409, error.code, error.message), limit: error.limit };
   }
   if (error instanceof Conflict) {
     return problem(409, error.code, error.message);
