@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
-import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { ValidationFailed } from '../../src/shared/refusals.js';
 import { SetTimeZone } from '../../src/users/application/set-time-zone.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import {
   countingRandom,
+  fakeLedger,
   fixedClock,
-  InMemoryBooks,
-  InMemoryCategories,
   InMemoryGroups,
   InMemoryUsers,
   passThroughUnitOfWork,
@@ -22,7 +20,7 @@ async function anaSignedUp() {
   const signUp = new SignUp(
     users,
     new GroupsFrontDesk(new InMemoryGroups(), clock, random),
-    new LedgerFrontDesk(new InMemoryCategories(), new InMemoryBooks(), clock, random),
+    fakeLedger({ clock, random }),
     passThroughUnitOfWork,
     [{ version: 1, markdown: 'Version 1' }],
     clock,

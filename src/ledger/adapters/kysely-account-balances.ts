@@ -1,0 +1,31 @@
+import { Injectable } from '@nestjs/common';
+import { sql } from 'kysely';
+import { CurrentDatabase } from '../../database/transactions.js';
+import type { Id } from '../../shared/ids.js';
+import type { AccountBalances } from '../application/account-balances.js';
+
+/** Account balances, summed in Postgres from `postings` and never stored (ADR 0004). */
+@Injectable()
+export class KyselyAccountBalances implements AccountBalances {
+  constructor(private readonly database: CurrentDatabase) {}
+
+  async balancesOf(accountIds: readonly Id[]): Promise<Map<Id, number>> {
+    // Postgres has no empty `in ()`.
+    if (accountIds.length === 0) return new Map();
+    const rows = await this.database
+      .get()
+      .selectFrom('postings')
+      .innerJoin('ledger_accounts', 'ledger_accounts.id', 'postings.ledger_account_id')
+      .where('ledger_accounts.account_id', 'in', accountIds)
+      .groupBy('ledger_accounts.account_id')
+      .select([
+        'ledger_accounts.account_id',
+        // Postgres sums a `bigint` column as `numeric`, which `pg` returns as a string. As an
+        // `int8` it becomes a number (ADR 0013).
+        sql<number>`sum(postings.amount)::int8`.as('balance'),
+      ])
+      .$narrowType<{ account_id: Id }>()
+      .execute();
+    return new Map(rows.map((row) => [row.account_id, row.balance]));
+  }
+}

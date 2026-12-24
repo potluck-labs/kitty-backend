@@ -8,6 +8,7 @@ import {
   CATEGORY_REPOSITORY,
   type CategoryRepository,
 } from '../../src/ledger/application/category-repository.js';
+import { ACCOUNT_BALANCES } from '../../src/ledger/application/account-balances.js';
 import { BOOK_REPOSITORY } from '../../src/ledger/application/book-repository.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { systemClock } from '../../src/shared/clock.js';
@@ -116,6 +117,7 @@ describe('sign-up against Postgres', () => {
           new LedgerFrontDesk(
             category.repository,
             backend.get(BOOK_REPOSITORY),
+            backend.get(ACCOUNT_BALANCES),
             systemClock,
             systemRandom,
           ),

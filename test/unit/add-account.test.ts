@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { AddAccount } from '../../src/users/application/add-account.js';
 import { type Account, newUser, type User } from '../../src/users/domain/user.js';
 import {
   countingRandom,
+  fakeLedger,
   fixedClock,
   InMemoryBooks,
-  InMemoryCategories,
   InMemoryUsers,
   passThroughUnitOfWork,
 } from '../support/fakes.js';
@@ -22,7 +21,7 @@ async function setUp(accounts: readonly Account[] = []) {
   const books = new InMemoryBooks();
   const clock = fixedClock(NOW);
   const random = countingRandom();
-  const ledger = new LedgerFrontDesk(new InMemoryCategories(), books, clock, random);
+  const ledger = fakeLedger({ clock, random, books });
   const newAna = newUser({
     ids: {
       user: 'ana',
@@ -97,7 +96,7 @@ describe('adding an Account', () => {
         opening?.postings.map(({ ledgerAccountId, amount }) => ({ ledgerAccountId, amount })),
       ).toEqual([
         { ledgerAccountId: opening?.ledgerAccountId, amount: openingBalance },
-        { ledgerAccountId: books.bookOf('ana')?.openingBalanceId, amount: opposite },
+        { ledgerAccountId: books.bookOf('ana')?.openingBalanceLedgerAccountId, amount: opposite },
       ]);
     },
   );
@@ -109,10 +108,10 @@ describe('adding an Account', () => {
     await add('Cash', 2000);
 
     const opposites = books.allOpenings().map(({ postings }) => postings[1]);
-    const openingBalanceId = books.bookOf('ana')?.openingBalanceId;
+    const openingBalanceLedgerAccountId = books.bookOf('ana')?.openingBalanceLedgerAccountId;
     expect(opposites).toMatchObject([
-      { ledgerAccountId: openingBalanceId, amount: -15000 },
-      { ledgerAccountId: openingBalanceId, amount: -2000 },
+      { ledgerAccountId: openingBalanceLedgerAccountId, amount: -15000 },
+      { ledgerAccountId: openingBalanceLedgerAccountId, amount: -2000 },
     ]);
   });
 
@@ -122,7 +121,10 @@ describe('adding an Account', () => {
     ['a'.repeat(65), 'name_invalid'],
     ['Untracked', 'name_reserved'],
     ['un-tracked', 'name_reserved'],
-  ])('refuses the name %s with %s', async (name, code) => {
+    // Postgres stores no NUL character, and half of a surrogate pair only damaged.
+    ['Visa\u0000', 'name_invalid'],
+    ['Cash\ud800', 'name_invalid'],
+  ])('refuses the name %j with %s', async (name, code) => {
     const { add, ana, books } = await setUp();
 
     await expect(add(name)).rejects.toMatchObject({ errors: [{ field: 'name', code }] });

@@ -3,6 +3,7 @@ import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
 import { Conflict, LimitReached, ValidationFailed } from '../../shared/refusals.js';
 import { currentNotice, type PrivacyNotice } from './privacy-notice.js';
+import { isTimeZoneName } from './time-zone.js';
 
 /** Every User starts in this time zone until they set their own. */
 export const DEFAULT_TIME_ZONE = 'Europe/Berlin';
@@ -140,13 +141,21 @@ export function addAccount(user: User, { id, name, openedAt }: NewAccount): User
 /** The match key of a name an Account may have. Any other name fails. */
 function accountNameKey(name: string): string {
   const key = matchKey(name);
-  if (key === '' || Array.from(name).length > MAX_ACCOUNT_NAME_LENGTH) {
+  if (key === '' || Array.from(name).length > MAX_ACCOUNT_NAME_LENGTH || !canBeStoredAsSent(name)) {
     throw new ValidationFailed([{ field: 'name', code: 'name_invalid' }]);
   }
   if (key === matchKey(UNTRACKED_MONEY_NAME)) {
     throw new ValidationFailed([{ field: 'name', code: 'name_reserved' }]);
   }
   return key;
+}
+
+/**
+ * Whether Postgres can store this text unchanged. It refuses a NUL character, and half of a
+ * surrogate pair turns into U+FFFD on the way there. JSON can carry both.
+ */
+function canBeStoredAsSent(text: string): boolean {
+  return !text.includes('\u0000') && text.isWellFormed();
 }
 
 /**
@@ -158,8 +167,14 @@ export function acceptNotice(user: User, version: number, acceptedAt: Date): Use
   return { ...user, noticeAcceptances: [...user.noticeAcceptances, { version, acceptedAt }] };
 }
 
-/** The User is in this time zone now. Transaction dates that are already stored stay (ADR 0014). */
+/**
+ * The User is in this time zone now, stored as they sent it. Transaction dates that are already
+ * stored stay (ADR 0014). Throws `ValidationFailed` when it is no time zone's name.
+ */
 export function changeTimeZone(user: User, timeZone: string): User {
+  if (!isTimeZoneName(timeZone)) {
+    throw new ValidationFailed([{ field: 'time_zone', code: 'time_zone_unknown' }]);
+  }
   return { ...user, timeZone };
 }
 

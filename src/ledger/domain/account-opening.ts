@@ -48,7 +48,11 @@ export function openAccount(
     postings: [
       { id: newId(), ledgerAccountId, amount: openingBalance },
       // Subtracted from 0, because negating 0 gives JavaScript's `-0`.
-      { id: newId(), ledgerAccountId: book.openingBalanceId, amount: 0 - openingBalance },
+      {
+        id: newId(),
+        ledgerAccountId: book.openingBalanceLedgerAccountId,
+        amount: 0 - openingBalance,
+      },
     ],
   };
 }

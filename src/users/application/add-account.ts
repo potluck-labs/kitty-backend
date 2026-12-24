@@ -40,8 +40,6 @@ export class AddAccount {
 
   execute({ userId, name, openingBalance }: AddAccountRequest): Promise<AddedAccount> {
     return this.unitOfWork.allOrNothing(async () => {
-      // Two requests at once would each see the Accounts without the other's, and could together
-      // break the limit, the unique names, or the one Default Account. So the second waits here.
       const user = await lockActingUser(this.users, userId);
       const id = newId(this.clock, this.random);
       const openedAt = this.clock.now();

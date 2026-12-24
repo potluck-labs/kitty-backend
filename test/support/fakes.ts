@@ -1,9 +1,11 @@
 import type { GroupRepository } from '../../src/groups/application/group-repository.js';
 import type { Group } from '../../src/groups/domain/group.js';
+import type { AccountBalances } from '../../src/ledger/application/account-balances.js';
 import type { BookRepository } from '../../src/ledger/application/book-repository.js';
 import type { CategoryRepository } from '../../src/ledger/application/category-repository.js';
+import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
-import type { Book } from '../../src/ledger/domain/book.js';
+import type { Book, NewBook } from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Channel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
@@ -11,12 +13,7 @@ import type { Id } from '../../src/shared/ids.js';
 import type { Random } from '../../src/shared/random.js';
 import type { UnitOfWork } from '../../src/shared/unit-of-work.js';
 import type { UserRepository } from '../../src/users/application/user-repository.js';
-import {
-  AlreadyRegistered,
-  type ChannelIdentity,
-  type NoticeAcceptance,
-  type User,
-} from '../../src/users/domain/user.js';
+import { AlreadyRegistered, type ChannelIdentity, type User } from '../../src/users/domain/user.js';
 
 // In-memory fakes for use-case tests (ADR 0007). Each behaves as its database adapter does.
 
@@ -51,7 +48,6 @@ export class InMemoryUsers implements UserRepository {
   private readonly users = new Map<Id, User>();
   private readonly deletedAccounts = new Set<Id>();
   private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
-  private readonly timeZonesAsLoaded = new WeakMap<NoticeAcceptance, string>();
 
   add(user: User): Promise<void> {
     for (const identity of user.channelIdentities) {
@@ -66,25 +62,24 @@ export class InMemoryUsers implements UserRepository {
   save(user: User): Promise<void> {
     const stored = this.users.get(user.id);
     if (stored === undefined) return Promise.reject(new Error('The User was never added.'));
-    // Like the adapter, a time zone or a username that did not change since `findById` is not
-    // written again.
-    const timeZoneChanged = user.noticeAcceptances.every(
-      (acceptance) => this.timeZonesAsLoaded.get(acceptance) !== user.timeZone,
-    );
-    const timeZone = timeZoneChanged ? user.timeZone : stored.timeZone;
+    // Like the adapter, a username that did not change since `findById` is not written again.
     const channelIdentities = user.channelIdentities.map((identity) =>
       this.usernamesAsLoaded.get(identity) === identity.username
         ? (stored.channelIdentities.find((candidate) => candidate.id === identity.id) ?? identity)
         : identity,
+    );
+    // A record or an Account that is already there stays as it is.
+    const newAcceptances = user.noticeAcceptances.filter(
+      ({ version }) =>
+        !stored.noticeAcceptances.some((acceptance) => acceptance.version === version),
     );
     const newAccounts = user.accounts.filter(
       ({ id }) => !stored.accounts.some((account) => account.id === id),
     );
     this.store({
       ...user,
-      timeZone,
       channelIdentities,
-      defaultAccountId: stored.defaultAccountId ?? user.defaultAccountId,
+      noticeAcceptances: [...stored.noticeAcceptances, ...newAcceptances],
       accounts: [...stored.accounts, ...newAccounts],
     });
     return Promise.resolve();
@@ -120,9 +115,6 @@ export class InMemoryUsers implements UserRepository {
     };
     for (const identity of loaded.channelIdentities) {
       this.usernamesAsLoaded.set(identity, identity.username);
-    }
-    for (const acceptance of loaded.noticeAcceptances) {
-      this.timeZonesAsLoaded.set(acceptance, loaded.timeZone);
     }
     return Promise.resolve(loaded);
   }
@@ -226,7 +218,7 @@ export class InMemoryBooks implements BookRepository {
   private readonly books = new Map<Id, Book>();
   private readonly openings: AccountOpening[] = [];
 
-  addIfMissing(book: Book): Promise<Book> {
+  addIfMissing(book: NewBook): Promise<Book> {
     const existing = this.books.get(book.userId);
     if (existing !== undefined) return Promise.resolve(structuredClone(existing));
     this.books.set(book.userId, structuredClone(book));
@@ -238,11 +230,27 @@ export class InMemoryBooks implements BookRepository {
     return Promise.resolve();
   }
 
+  /** A User's Book, so a test can check what is on its Ledger accounts. */
+  bookOf(userId: Id): Book | undefined {
+    return this.books.get(userId);
+  }
+
+  /** Every Account's opening, the oldest first. */
+  allOpenings(): AccountOpening[] {
+    return [...this.openings];
+  }
+}
+
+/** Sums the Postings in the fake Books, as the adapter sums the rows that `BookRepository` saved. */
+export class InMemoryAccountBalances implements AccountBalances {
+  constructor(private readonly books: InMemoryBooks) {}
+
   balancesOf(accountIds: readonly Id[]): Promise<Map<Id, number>> {
-    const postings = this.openings.flatMap((opening) => opening.postings);
+    const openings = this.books.allOpenings();
+    const postings = openings.flatMap((opening) => opening.postings);
     return Promise.resolve(
       new Map(
-        this.openings
+        openings
           .filter(({ accountId }) => accountIds.includes(accountId))
           .map(({ accountId, ledgerAccountId }) => [
             accountId,
@@ -253,14 +261,19 @@ export class InMemoryBooks implements BookRepository {
       ),
     );
   }
+}
 
-  /** A User's Book, so a test can check what is on its Ledger accounts. */
-  bookOf(userId: Id): Book | undefined {
-    return this.books.get(userId);
-  }
-
-  /** Every Account's opening, the oldest first. */
-  allOpenings(): AccountOpening[] {
-    return [...this.openings];
-  }
+/** The ledger's front desk over fakes. Pass the ones the test looks into. */
+export function fakeLedger({
+  clock,
+  random,
+  categories = new InMemoryCategories(),
+  books = new InMemoryBooks(),
+}: {
+  clock: Clock;
+  random: Random;
+  categories?: InMemoryCategories;
+  books?: InMemoryBooks;
+}): LedgerFrontDesk {
+  return new LedgerFrontDesk(categories, books, new InMemoryAccountBalances(books), clock, random);
 }

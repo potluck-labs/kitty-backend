@@ -5,6 +5,7 @@ import { RANDOM, type Random } from '../../shared/random.js';
 import { type NewAccountOpening, openAccount } from '../domain/account-opening.js';
 import { newBook } from '../domain/book.js';
 import { defaultCategories } from '../domain/category.js';
+import { ACCOUNT_BALANCES, type AccountBalances } from './account-balances.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
 
@@ -19,6 +20,7 @@ export class LedgerFrontDesk {
   constructor(
     @Inject(CATEGORY_REPOSITORY) private readonly categories: CategoryRepository,
     @Inject(BOOK_REPOSITORY) private readonly books: BookRepository,
+    @Inject(ACCOUNT_BALANCES) private readonly balances: AccountBalances,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(RANDOM) private readonly random: Random,
   ) {}
@@ -48,7 +50,7 @@ export class LedgerFrontDesk {
    * is not in the map.
    */
   balancesOf(accountIds: readonly Id[]): Promise<Map<Id, number>> {
-    return this.books.balancesOf(accountIds);
+    return this.balances.balancesOf(accountIds);
   }
 
   private readonly newId = (): Id => newId(this.clock, this.random);

@@ -1,10 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Id } from '../../shared/ids.js';
-import { ValidationFailed } from '../../shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
-import { isTimeZoneName } from '../domain/time-zone.js';
 import { changeTimeZone } from '../domain/user.js';
-import { findActingUser } from './acting-user.js';
+import { lockActingUser } from './acting-user.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
 
 export interface SetTimeZoneRequest {
@@ -24,13 +22,10 @@ export class SetTimeZone {
     @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWork,
   ) {}
 
-  async execute(request: SetTimeZoneRequest): Promise<void> {
-    if (!isTimeZoneName(request.timeZone)) {
-      throw new ValidationFailed([{ field: 'time_zone', code: 'time_zone_unknown' }]);
-    }
-    const user = await findActingUser(this.users, request.userId);
-
-    const changed = changeTimeZone(user, request.timeZone);
-    await this.unitOfWork.allOrNothing(() => this.users.save(changed));
+  execute({ userId, timeZone }: SetTimeZoneRequest): Promise<void> {
+    return this.unitOfWork.allOrNothing(async () => {
+      const user = await lockActingUser(this.users, userId);
+      await this.users.save(changeTimeZone(user, timeZone));
+    });
   }
 }
