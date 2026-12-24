@@ -1,8 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Id } from '../../shared/ids.js';
-import { ValidationFailed } from '../../shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
-import { isTimeZoneName } from '../domain/time-zone.js';
 import { changeTimeZone } from '../domain/user.js';
 import { findActingUser } from './acting-user.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
@@ -25,9 +23,6 @@ export class SetTimeZone {
   ) {}
 
   async execute(request: SetTimeZoneRequest): Promise<void> {
-    if (!isTimeZoneName(request.timeZone)) {
-      throw new ValidationFailed([{ field: 'time_zone', code: 'time_zone_unknown' }]);
-    }
     const user = await findActingUser(this.users, request.userId);
 
     const changed = changeTimeZone(user, request.timeZone);
