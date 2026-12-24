@@ -125,10 +125,7 @@ export interface NewAccount {
  * named error when the name breaks a rule or the User has too many Accounts.
  */
 export function addAccount(user: User, { id, name, openedAt }: NewAccount): User {
-  const nameKey = accountNameKey(name);
-  if (user.accounts.some((account) => account.nameKey === nameKey)) {
-    throw new Conflict('name_taken', 'Another Account of the User has a name that matches.');
-  }
+  const nameKey = accountNameKey(name, user.accounts);
   const counted = user.accounts.filter((account) => account.id !== user.untrackedMoneyId);
   if (counted.length >= MAX_ACCOUNTS) throw new LimitReached('user_accounts');
   return {
@@ -160,6 +157,20 @@ export function findRealAccount(user: User, id: Id): Account {
   return account;
 }
 
+/**
+ * The User renames one of their Accounts, open or Closed. Throws a named error when the Account
+ * can't be renamed or the name breaks a rule. A name that matches only its own is fine.
+ */
+export function renameAccount(user: User, id: Id, name: string): User {
+  const account = findRealAccount(user, id);
+  const others = user.accounts.filter((other) => other !== account);
+  const renamed = { ...account, name, nameKey: accountNameKey(name, others) };
+  return {
+    ...user,
+    accounts: user.accounts.map((candidate) => (candidate === account ? renamed : candidate)),
+  };
+}
+
 export interface AccountClosing {
   readonly id: Id;
   /** The Account balance now, in cents. */
@@ -189,14 +200,17 @@ export function closeAccount(user: User, { id, balance, closedAt }: AccountClosi
   };
 }
 
-/** The match key of a name an Account may have. Any other name fails. */
-function accountNameKey(name: string): string {
+/** The match key of a name an Account may have next to the User's others. Any other name fails. */
+function accountNameKey(name: string, others: readonly Account[]): string {
   const key = matchKey(name);
   if (key === '' || Array.from(name).length > MAX_ACCOUNT_NAME_LENGTH || !canBeStoredAsSent(name)) {
     throw new ValidationFailed([{ field: 'name', code: 'name_invalid' }]);
   }
   if (key === matchKey(UNTRACKED_MONEY_NAME)) {
     throw new ValidationFailed([{ field: 'name', code: 'name_reserved' }]);
+  }
+  if (others.some((account) => account.nameKey === key)) {
+    throw new Conflict('name_taken', 'Another Account of the User has a name that matches.');
   }
   return key;
 }

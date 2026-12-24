@@ -2,7 +2,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import { type Id, newId } from '../../shared/ids.js';
 import { RANDOM, type Random } from '../../shared/random.js';
-import { type NewAccountOpening, openAccount } from '../domain/account-opening.js';
+import {
+  changeOpeningBalance,
+  type NewAccountOpening,
+  openAccount,
+} from '../domain/account-opening.js';
 import { newBook } from '../domain/book.js';
 import { defaultCategories } from '../domain/category.js';
 import { ACCOUNT_BALANCES, type AccountBalances, type AccountSums } from './account-balances.js';
@@ -12,6 +16,13 @@ import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-reposit
 export interface OpenAccountRequest extends NewAccountOpening {
   /** The User the Account belongs to. */
   readonly userId: Id;
+}
+
+export interface ChangeOpeningBalanceRequest {
+  /** Any Account but Untracked money, which has no opening balance. */
+  readonly accountId: Id;
+  /** The new amount in cents. */
+  readonly openingBalance: number;
 }
 
 /** What other modules may ask of the ledger module (ADR 0007). */
@@ -43,6 +54,20 @@ export class LedgerFrontDesk {
   async openAccount({ userId, ...opening }: OpenAccountRequest): Promise<void> {
     const book = await this.books.addIfMissing(newBook(userId, this.newId));
     await this.books.addOpening(openAccount(book, opening, this.newId));
+  }
+
+  /**
+   * Changes the amount of an Account's opening balance, and never its date (ADR 0012). Run it in
+   * a unit of work that holds the Account's User (local ADR 0008). Otherwise two changes at the
+   * same time would both cancel the same amount.
+   */
+  async changeOpeningBalance({
+    accountId,
+    openingBalance,
+  }: ChangeOpeningBalanceRequest): Promise<void> {
+    const opening = await this.books.openingOf(accountId);
+    const postings = changeOpeningBalance(opening, openingBalance, this.newId);
+    if (postings.length > 0) await this.books.addPostings(opening.id, postings);
   }
 
   /**
