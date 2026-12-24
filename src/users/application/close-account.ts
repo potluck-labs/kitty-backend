@@ -4,7 +4,7 @@ import { CLOCK, type Clock } from '../../shared/clock.js';
 import type { Id } from '../../shared/ids.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { closeAccount, findAccount, findRealAccount } from '../domain/user.js';
-import { type AccountView, accountView } from './account-view.js';
+import { type AccountView, accountView, sumsOf } from './account-view.js';
 import { lockActingUser } from './acting-user.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
 
@@ -29,7 +29,7 @@ export class CloseAccount {
       // Found before its balance is read, so nothing of another User's Account is.
       const account = findRealAccount(user, accountId);
       const sums = await this.ledger.balancesOf([accountId]);
-      const { balance } = accountView(user, account, sums);
+      const { balance } = sumsOf(user, account, sums);
 
       const changed = closeAccount(user, { id: accountId, balance, closedAt: this.clock.now() });
       await this.users.save(changed);
