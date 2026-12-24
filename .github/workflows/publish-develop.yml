@@ -1,6 +1,6 @@
 name: Publish develop image
 
-# The local Compose file in kitty-ops runs this image. The pipeline for main comes later.
+# The local Compose file in kitty-ops runs this image. Merges to main release with release.yml.
 on:
   push:
     branches: [develop]
