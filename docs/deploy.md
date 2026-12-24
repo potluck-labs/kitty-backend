@@ -1,6 +1,6 @@
 # Deploying the backend
 
-Every merge to `main` releases and deploys the backend with no manual step (ADR 0006):
+Every merge to `main` releases and deploys the backend with no manual step (ADR 0006). Until production day, it releases without deploying: see [Before production day](#before-production-day).
 
 1. `release.yml` reads the version from `package.json`, pushes the image to GHCR as `ghcr.io/potluck-labs/kitty-backend:X.Y.Z` and `:<commit SHA>`, and tags the commit `vX.Y.Z`.
 2. It calls `deploy.yml`, "Deploy version", which logs in to the server over SSH as `deploy`, with the server's host key pinned. It copies `deploy/compose.yaml`, `deploy/deploy.sh` and the secrets into `~/kitty-backend`, then runs `deploy.sh`:
@@ -12,7 +12,18 @@ Every merge to `main` releases and deploys the backend with no manual step (ADR 
    6. sets `kitty_app`'s password from the secrets,
    7. recreates the backend and waits until `GET /health` passes.
 
-A failed step fails the workflow. Open a release PR with the release template: `https://github.com/potluck-labs/kitty-backend/compare/main...develop?template=release.md&expand=1`.
+A failed step fails the workflow.
+
+Open a release PR with the release template: `https://github.com/potluck-labs/kitty-backend/compare/main...develop?template=release.md&expand=1`.
+
+## Before production day
+
+There is no server until production day (kitty-ops#9), so for now a merge to `main` departs from ADR 0006: it does not deploy. Step 2 runs only when the repository variable `KITTY_DEPLOY_ENABLED` is `true`. While it is unset, a merge to `main` still pushes the image and the tag, then skips the deploy. The workflow passes and says in its run summary that nothing was deployed.
+
+On production day, once the `production` environment holds every secret and setting below:
+
+1. Set `KITTY_DEPLOY_ENABLED` to `true` under Settings → Secrets and variables → Actions → Variables, at the repository level. The release workflow reads it before any job enters the `production` environment, so an environment variable would not count.
+2. Run **Deploy version** with the latest released version for the first deploy.
 
 ## Roll back
 

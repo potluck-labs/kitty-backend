@@ -69,10 +69,27 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/git/refs"
           -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA"
 
+  # Departs from ADR 0006 until production day (kitty-ops#9): with no server yet, the deploy runs
+  # only when the repository variable KITTY_DEPLOY_ENABLED is true (docs/deploy.md).
   deploy:
     name: Deploy
     needs: publish
+    if: vars.KITTY_DEPLOY_ENABLED == 'true'
     uses: ./.github/workflows/deploy.yml
     with:
       version: ${{ needs.publish.outputs.version }}
     # No secrets passed: the deploy job reads them from the production environment itself.
+
+  deploy-skipped:
+    name: Deploy skipped
+    needs: publish
+    if: vars.KITTY_DEPLOY_ENABLED != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Say that nothing was deployed
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          message="v$VERSION is released but not deployed: the repository variable KITTY_DEPLOY_ENABLED is not true. Production day sets it, then deploys with Deploy version (docs/deploy.md)."
+          echo "::notice title=Deploy skipped::$message"
+          echo "$message" >>"$GITHUB_STEP_SUMMARY"

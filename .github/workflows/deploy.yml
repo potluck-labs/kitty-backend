@@ -1,7 +1,7 @@
 name: Deploy version
 
 # Deploys one released version to the Kitty server (ADR 0006). The release workflow calls this
-# after every merge to main. Run it by hand with an older version to roll back. A rollback never
+# after every merge to main once KITTY_DEPLOY_ENABLED is true (docs/deploy.md). Run it by hand with an older version to roll back. A rollback never
 # rolls back a migration: that version's migrate finds nothing new to apply (ADR 0013).
 #
 # docs/deploy.md lists the secrets and settings in the production environment.
