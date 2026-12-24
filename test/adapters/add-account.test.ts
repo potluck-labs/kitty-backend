@@ -19,6 +19,7 @@ import type { Id } from '../../src/shared/ids.js';
 import { systemRandom } from '../../src/shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
 import { AddAccount } from '../../src/users/application/add-account.js';
+import { SetTimeZone } from '../../src/users/application/set-time-zone.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import {
   USER_REPOSITORY,
@@ -26,6 +27,7 @@ import {
 } from '../../src/users/application/user-repository.js';
 import type { User } from '../../src/users/domain/user.js';
 import { type Backend, startBackend } from '../support/backend.js';
+import { overlap } from '../support/overlap.js';
 
 const SIGNED_UP_AT = new Date('2026-12-24T23:29:00.000Z');
 // Already 25 December in Berlin, where every new User's days start and end.
@@ -245,16 +247,22 @@ describe('adding an Account against Postgres', () => {
     });
   });
 
-  it('keeps the new Account and Default Account when a User loaded before is saved', async () => {
+  it('keeps the new Account and Default Account when the time zone is set at the same time', async () => {
     const ana = await signUp();
-    const loadedBefore = await load(ana);
-    const bank = await add(ana, 'Bank');
 
-    // Such as keeping a username, which loaded Ana before she added Bank.
-    await backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(() => users.save(loadedBefore));
+    const [, bank] = await overlap(
+      backend,
+      (pausing) =>
+        new SetTimeZone(pausing, backend.get<UnitOfWork>(UNIT_OF_WORK)).execute({
+          userId: ana,
+          timeZone: 'Europe/Lisbon',
+        }),
+      () => add(ana, 'Bank'),
+    );
 
-    const { accounts, defaultAccountId } = await load(ana);
+    const { accounts, defaultAccountId, timeZone } = await load(ana);
     expect(defaultAccountId).toBe(bank.id);
     expect(accounts).toMatchObject([{ name: 'Untracked' }, { name: 'Bank' }]);
+    expect(timeZone).toBe('Europe/Lisbon');
   });
 });

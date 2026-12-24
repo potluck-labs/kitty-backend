@@ -16,20 +16,22 @@ export interface UserRepository {
   /**
    * Saves the changes to a User that `add` saved before: their time zone, their Channel
    * identities' usernames, their new accepted notice records, their new Accounts, and their
-   * first Default Account. The change that lets a User change something else saves that here too.
+   * Default Account. The change that lets a User change something else saves that here too.
    *
-   * Only a time zone or a username that changed since `findById` loaded the User is written. So
-   * saving a User loaded before another request set their time zone does not set it back, and
-   * saving one loaded before someone else took one of their usernames does not take it back. For
-   * the same reason, an Account that is already saved and a Default Account that is already set
-   * stay as they are.
+   * Save only a User that `lockById` loaded in the same unit of work (local ADR 0008). Another
+   * request may have changed one that was loaded without the lock, and this would undo that.
+   *
+   * Only a username that changed since the User was loaded is written, because another User may
+   * have taken one since, and that doesn't wait for this User's lock (local ADR 0004).
    */
   save(user: User): Promise<void>;
+  /** Loads a User to read. To change them, use `lockById`. */
   findById(id: Id): Promise<User | undefined>;
   /**
-   * Loads a User as `findById` does, and holds them until the unit of work ends. Another
-   * `lockById` of the same User waits until then, and loads what this one saved. Use it when a
-   * rule depends on what the User has, such as at most 20 Accounts.
+   * Loads a User to change, and holds them until the unit of work ends. Another `lockById` of the
+   * same User waits until then, and loads what this one saved. `findById` doesn't wait. Call it
+   * before anything else in the unit of work, so a request that waits here holds nothing that
+   * another one waits for.
    */
   lockById(id: Id): Promise<User | undefined>;
   /**

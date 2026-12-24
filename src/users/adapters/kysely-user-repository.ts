@@ -5,12 +5,7 @@ import { CurrentDatabase } from '../../database/transactions.js';
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { UserRepository } from '../application/user-repository.js';
-import {
-  AlreadyRegistered,
-  type ChannelIdentity,
-  type NoticeAcceptance,
-  type User,
-} from '../domain/user.js';
+import { AlreadyRegistered, type ChannelIdentity, type User } from '../domain/user.js';
 
 /** Users in `users`, `channel_identities`, `notice_acceptances`, and `accounts`. */
 @Injectable()
@@ -20,12 +15,6 @@ export class KyselyUserRepository implements UserRepository {
    * loaded identity in place, so `save` writes only the usernames that are not in here.
    */
   private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
-  /**
-   * The time zone each User had when `findById` loaded them, by each of their accepted notice
-   * records. The domain makes a new `User` for every change, but never replaces one of those
-   * records, and every User has one. So `save` finds what was loaded after any change.
-   */
-  private readonly timeZonesAsLoaded = new WeakMap<NoticeAcceptance, string>();
 
   constructor(private readonly database: CurrentDatabase) {}
 
@@ -71,22 +60,10 @@ export class KyselyUserRepository implements UserRepository {
   }
 
   async save(user: User): Promise<void> {
-    // Another request may have changed the time zone since this User was loaded. Writing the
-    // loaded one again would undo that, so only a change is written.
-    const timeZoneChanged = user.noticeAcceptances.every(
-      (acceptance) => this.timeZonesAsLoaded.get(acceptance) !== user.timeZone,
-    );
-    if (timeZoneChanged) {
-      await this.database
-        .get()
-        .updateTable('users')
-        .set({ time_zone: user.timeZone })
-        .where('id', '=', user.id)
-        .execute();
-    }
     for (const identity of user.channelIdentities) {
       // Another User may have taken this username since this one was loaded, which removed it
-      // from this identity. Writing it again would take it back, so only a change is written.
+      // from this identity without the lock on this User. Writing it again would take it back,
+      // so only a change is written.
       if (this.usernamesAsLoaded.get(identity) === identity.username) continue;
       await this.releaseUsername(identity);
       await this.database
@@ -97,26 +74,21 @@ export class KyselyUserRepository implements UserRepository {
         .where('username', 'is distinct from', identity.username)
         .execute();
     }
-    // A record that is already there stays as it is, so the first time a User accepted a
-    // version is kept, also when two requests accept it at once.
+    // Accepted notice records and Accounts are only added here, so the ones already there are
+    // left out.
     await this.insertNoticeAcceptances(user)
       .onConflict((conflict) => conflict.columns(['user_id', 'version']).doNothing())
       .execute();
-    // The same goes for an Account that is already there.
     await this.insertAccounts(user)
       .onConflict((conflict) => conflict.column('id').doNothing())
       .execute();
-    // Another request may have set the Default Account since this User was loaded, so only a
-    // User who has none gets one. It comes last, because its key needs the Account's row.
-    if (user.defaultAccountId !== null) {
-      await this.database
-        .get()
-        .updateTable('users')
-        .set({ default_account_id: user.defaultAccountId })
-        .where('id', '=', user.id)
-        .where('default_account_id', 'is', null)
-        .execute();
-    }
+    // It comes last, because the key of the Default Account needs the Account's row.
+    await this.database
+      .get()
+      .updateTable('users')
+      .set({ time_zone: user.timeZone, default_account_id: user.defaultAccountId })
+      .where('id', '=', user.id)
+      .execute();
   }
 
   /**
@@ -221,13 +193,6 @@ export class KyselyUserRepository implements UserRepository {
     for (const identity of channelIdentities) {
       this.usernamesAsLoaded.set(identity, identity.username);
     }
-    const noticeAcceptances = acceptances.map((acceptance): NoticeAcceptance => ({
-      version: acceptance.version,
-      acceptedAt: acceptance.accepted_at,
-    }));
-    for (const acceptance of noticeAcceptances) {
-      this.timeZonesAsLoaded.set(acceptance, row.time_zone);
-    }
 
     return {
       id: row.id,
@@ -236,7 +201,10 @@ export class KyselyUserRepository implements UserRepository {
       untrackedMoneyId: row.untracked_money_id,
       defaultAccountId: row.default_account_id,
       channelIdentities,
-      noticeAcceptances,
+      noticeAcceptances: acceptances.map((acceptance) => ({
+        version: acceptance.version,
+        acceptedAt: acceptance.accepted_at,
+      })),
       accounts: accounts.map((account) => ({
         id: account.id,
         name: account.name,
