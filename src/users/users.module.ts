@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { DirectoryController } from './adapters/http/directory.controller.js';
 import { NoticeAcceptancesController } from './adapters/http/notice-acceptances.controller.js';
 import { UsersController } from './adapters/http/users.controller.js';
 import { PrivacyNoticeController } from './adapters/http/privacy-notice.controller.js';
@@ -6,6 +7,7 @@ import { KyselyUserRepository } from './adapters/kysely-user-repository.js';
 import { readPrivacyNotices } from './adapters/privacy-notice-files.js';
 import { AcceptNotice } from './application/accept-notice.js';
 import { UsersFrontDesk } from './application/front-desk.js';
+import { GetDirectory } from './application/get-directory.js';
 import { GetPrivacyNotice } from './application/get-privacy-notice.js';
 import { KeepUsername } from './application/keep-username.js';
 import { PRIVACY_NOTICES } from './application/privacy-notices.js';
@@ -19,12 +21,18 @@ import { USER_REPOSITORY } from './application/user-repository.js';
  */
 @Global()
 @Module({
-  controllers: [NoticeAcceptancesController, PrivacyNoticeController, UsersController],
+  controllers: [
+    DirectoryController,
+    NoticeAcceptancesController,
+    PrivacyNoticeController,
+    UsersController,
+  ],
   providers: [
     // Read once at startup, so a missing or misnamed notice file stops the backend from starting.
     { provide: PRIVACY_NOTICES, useFactory: () => readPrivacyNotices() },
     { provide: USER_REPOSITORY, useClass: KyselyUserRepository },
     AcceptNotice,
+    GetDirectory,
     GetPrivacyNotice,
     KeepUsername,
     SignUp,

@@ -79,7 +79,7 @@ describe('sign-up against Postgres', () => {
     expect(ana?.personalGroupId).toBe(personalGroup.id);
     expect(ana?.defaultAccountId).toBeNull();
     expect(ana?.accounts).toEqual([
-      { id: ana?.untrackedMoneyId, name: 'Untracked', nameKey: 'untracked' },
+      { id: ana?.untrackedMoneyId, name: 'Untracked', nameKey: 'untracked', closedAt: null },
     ]);
     expect(ana?.channelIdentities).toMatchObject([
       { channel: 'telegram', channelUserId: '7001', username: 'ana' },

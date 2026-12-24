@@ -18,4 +18,10 @@ export class LedgerFrontDesk {
   async createDefaultCategories(groupId: Id): Promise<void> {
     await this.categories.add(defaultCategories(groupId, () => newId(this.clock, this.random)));
   }
+
+  /** A Group's Categories in their order. */
+  async categoriesOf(groupId: Id): Promise<{ id: Id; name: string }[]> {
+    const categories = await this.categories.listForGroup(groupId);
+    return categories.map(({ id, name }) => ({ id, name }));
+  }
 }
