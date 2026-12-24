@@ -15,7 +15,7 @@ const MIN_API_KEY_LENGTH = 32;
 /** Reads the backend's settings from the environment, and fails at startup if one is wrong. */
 export function readConfig(env: NodeJS.ProcessEnv): Config {
   const databaseUrl = readSecret(env, 'DATABASE_URL');
-  if (databaseUrl === undefined || databaseUrl === '') {
+  if (databaseUrl === undefined) {
     throw new Error('DATABASE_URL is not set.');
   }
   const port = Number(env.PORT ?? '3000');
@@ -33,7 +33,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
 /** A Channel API key comes from a secret, never from the repo. */
 function readApiKey(env: NodeJS.ProcessEnv, name: string): string {
   const key = readSecret(env, name);
-  if (key === undefined || key === '') throw new Error(`${name} is not set.`);
+  if (key === undefined) throw new Error(`${name} is not set.`);
   if (key.length < MIN_API_KEY_LENGTH) {
     throw new Error(`${name} must be at least ${MIN_API_KEY_LENGTH} characters.`);
   }
@@ -49,7 +49,7 @@ const SENTRY_EU_INGEST_HOST = 'ingest.de.sentry.io';
  */
 function readSentryDsn(env: NodeJS.ProcessEnv): string | undefined {
   const dsn = readSecret(env, 'SENTRY_DSN');
-  if (dsn === undefined || dsn === '') return undefined;
+  if (dsn === undefined) return undefined;
   const host = URL.parse(dsn)?.hostname;
   if (host === undefined || !host.endsWith(`.${SENTRY_EU_INGEST_HOST}`)) {
     throw new Error(`SENTRY_DSN must be on Sentry's EU data region, ${SENTRY_EU_INGEST_HOST}.`);
@@ -57,22 +57,27 @@ function readSentryDsn(env: NodeJS.ProcessEnv): string | undefined {
   return dsn;
 }
 
+/** An empty setting counts as not set. */
+function nonEmpty(value: string | undefined): string | undefined {
+  return value === '' ? undefined : value;
+}
+
 /**
  * Reads a secret setting from NAME, or from the file NAME_FILE names. In production, Compose
- * mounts each secret as a file (deploy/compose.yaml), so no secret sits in the environment.
+ * mounts each secret as a file (deploy/compose.yaml), so no secret sits in the environment. An
+ * empty value, or an empty file, counts as not set.
  */
 function readSecret(env: NodeJS.ProcessEnv, name: string): string | undefined {
   const fileSetting = `${name}_FILE`;
-  const path = env[fileSetting];
-  if (path === undefined || path === '') return env[name];
-  if (env[name] !== undefined && env[name] !== '') {
-    throw new Error(`Set ${name} or ${fileSetting}, not both.`);
-  }
+  const path = nonEmpty(env[fileSetting]);
+  const value = nonEmpty(env[name]);
+  if (path === undefined) return value;
+  if (value !== undefined) throw new Error(`Set ${name} or ${fileSetting}, not both.`);
   let contents: string;
   try {
     contents = readFileSync(path, 'utf8');
   } catch {
     throw new Error(`${fileSetting} names a file that cannot be read: ${path}`);
   }
-  return contents.replace(/\r?\n$/, '');
+  return nonEmpty(contents.replace(/\r?\n$/, ''));
 }

@@ -10,4 +10,4 @@ dbmate writes `db/schema.sql` with `pg_dump`, whose output depends on its versio
 ## Consequences
 
 - Moving to a new Postgres version means changing the digest in `db/Dockerfile` and running `pnpm db:generate`, and production should move at the same time.
-- The dbmate version is set in two places, `db/Dockerfile` and `package.json`, and they must match.
+- The dbmate version is set in three places, `db/Dockerfile`, the backend's `Dockerfile` and `package.json`, and they must match.

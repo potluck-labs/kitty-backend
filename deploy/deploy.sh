@@ -2,7 +2,7 @@
 # Deploys one backend version on the Kitty server (ADRs 0006 and 0013). The deploy workflow copies
 # this directory into the deploy user's ~/kitty-backend, with the secrets in secrets/, and runs:
 #
-#   kitty-backend/deploy.sh VERSION POSTGRES_DATA_DIR DUMPS_DIR
+#   bash kitty-backend/deploy.sh VERSION POSTGRES_DATA_DIR DUMPS_DIR
 #
 # Every failed step stops the deploy. Until the last step, the old backend keeps running.
 #
@@ -75,26 +75,32 @@ fi
 set +o noclobber
 echo "$dump: $(stat -c %s -- "$dump") bytes"
 
-step "Setting the database passwords from the secrets"
-# Postgres sets kitty_owner's password only when it starts on an empty data directory, and the
-# first migration makes kitty_app with none, so a new or rotated password reaches the database
-# here. The passwords never appear in a command line. Postgres logs no statement with them, even
-# a failed one. psql logs in over the local socket, which the image trusts.
-docker compose exec -T postgres psql --quiet --no-psqlrc --set=ON_ERROR_STOP=1 \
-  --username=kitty_owner --dbname=kitty <<'SQL'
+# set_password ROLE SECRET: sets the role's password from that secret file in the Postgres
+# container. Postgres sets kitty_owner's password only when it starts on an empty data directory,
+# and the first migration makes kitty_app with none, so a new or rotated password reaches the
+# database here (local ADR 0005). The password never appears in a command line, and Postgres logs
+# no statement with it, even a failed one. psql logs in over the local socket, which the image
+# trusts.
+set_password() {
+  docker compose exec -T postgres psql --quiet --no-psqlrc --set=ON_ERROR_STOP=1 \
+    --username=kitty_owner --dbname=kitty --set=role="$1" --set=secret="/run/secrets/$2" <<'SQL'
 SET log_min_error_statement = panic;
 SET log_statement = none;
-\set owner_password `cat /run/secrets/postgres_owner_password`
-\set app_password `cat /run/secrets/postgres_app_password`
-ALTER ROLE kitty_owner PASSWORD :'owner_password';
--- The first migration makes kitty_app only when it is missing (local ADR 0001).
-SELECT 'CREATE ROLE kitty_app LOGIN'
-WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'kitty_app') \gexec
-ALTER ROLE kitty_app PASSWORD :'app_password';
+\set password `cat :secret`
+ALTER ROLE :"role" PASSWORD :'password';
 SQL
+}
+
+step "Setting kitty_owner's password, which migrate logs in with"
+set_password kitty_owner postgres_owner_password
 
 step "Migrating with $version"
 docker compose run --rm migrate
+
+# After migrate, which makes kitty_app on a new database. A failed migration leaves the running
+# backend's password alone.
+step "Setting kitty_app's password, which the backend logs in with"
+set_password kitty_app postgres_app_password
 
 step "Starting the backend and waiting until it is healthy"
 # Recreated even when only a secret changed, which Compose can't see: a rotated password must

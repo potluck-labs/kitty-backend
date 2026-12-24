@@ -7,15 +7,16 @@ Every merge to `main` releases and deploys the backend with no manual step (ADR 
    1. checks that the Postgres data and `dumps` directories are on the LUKS volume, not the root disk,
    2. pulls the image and starts Postgres if it isn't running,
    3. takes a `pg_dump` into `dumps`. If the volume is locked or unmounted, `dumps` doesn't exist, and the deploy stops with nothing written (ADR 0010),
-   4. sets the database passwords from the secrets,
+   4. sets `kitty_owner`'s password from the secrets (local ADR 0005),
    5. runs `docker compose run --rm migrate` with the new image. If it fails, the deploy stops and the old backend keeps running,
-   6. recreates the backend and waits until `GET /health` passes.
+   6. sets `kitty_app`'s password from the secrets,
+   7. recreates the backend and waits until `GET /health` passes.
 
 A failed step fails the workflow. Open a release PR with the release template: `https://github.com/potluck-labs/kitty-backend/compare/main...develop?template=release.md&expand=1`.
 
 ## Roll back
 
-Actions → **Deploy version** → Run workflow, with the version to go back to, such as `1.3.0`. It deploys that tag the same way, dump included. It never rolls back a migration: the older `migrate` finds nothing new to apply, and the older backend runs on the newer schema because migrations only add (ADR 0005). The pre-migration dumps in `dumps` are for emergencies only. kitty-ops deletes those older than 30 days.
+Actions → **Deploy version** → Run workflow, with the version to go back to, such as `1.3.0`. It deploys that tag the same way, dump included, with that tag's `deploy/` files. So it can only go back to a version released with this pipeline. It never rolls back a migration: the older `migrate` finds nothing new to apply, and the older backend runs on the newer schema because migrations only add (ADR 0005). The pre-migration dumps in `dumps` are for emergencies only. kitty-ops deletes those older than 30 days.
 
 ## Secrets
 
@@ -26,7 +27,7 @@ All live in the repo's `production` GitHub environment. None has a value in the 
 | `DEPLOY_HOST` | The server's address, for SSH. | Change it when the server moves, together with `DEPLOY_HOST_KEY`. |
 | `DEPLOY_HOST_KEY` | The server's SSH host key, the only one the deploy accepts: the contents of `/etc/ssh/ssh_host_ed25519_key.pub`, such as `ssh-ed25519 AAAA…`. Read it on the server's console, not with `ssh-keyscan`. A changed key stops the deploy. | After the server's host keys change, read the new one on the console and set it here. |
 | `DEPLOY_SSH_KEY` | The private key the deploy logs in with as `deploy`. An ed25519 key with no passphrase, used for nothing else. | Make a new key pair, put the public key on the `deploy` line of kitty-ops' `setup.conf` and run `setup.sh`, set the private key here, run **Deploy version** with the running version, then remove the old public key. |
-| `POSTGRES_OWNER_PASSWORD` | `kitty_owner`'s password. Only `migrate` logs in with it (local ADR 0001). | Set a new random value, such as `openssl rand -base64 32`, and run **Deploy version** with the running version. The deploy sets it in Postgres before migrating. |
+| `POSTGRES_OWNER_PASSWORD` | `kitty_owner`'s password. Only `migrate` logs in with it (local ADR 0001). The deploy's dump and kitty-ops' backups log in over the local socket with no password (local ADR 0005). | Set a new random value, such as `openssl rand -base64 32`, and run **Deploy version** with the running version. The deploy sets it in Postgres before migrating. If that deploy fails, fix it and deploy again before anything restarts the backend. |
 | `POSTGRES_APP_PASSWORD` | `kitty_app`'s password, which the backend logs in with. | As for `POSTGRES_OWNER_PASSWORD`. The backend restarts with the new password at the end of the deploy, and requests fail for those few seconds. |
 | `TELEGRAM_CHANNEL_API_KEY` | The key the Telegram bot sends to the backend. At least 32 characters. The bot repo holds the same value. | Set the new key here and in the bot's `production` environment, run **Deploy version** with the running backend version, then redeploy the bot. The bot's requests fail until it has the new key. |
 | `SENTRY_DSN` | Where the backend reports errors. It must be on Sentry's EU region, `ingest.de.sentry.io`. Optional: with none, nothing goes to Sentry. | Make a new client key in Sentry, set it here, run **Deploy version** with the running version, then revoke the old key. |
