@@ -174,6 +174,8 @@ describe('adding an Account against Postgres', () => {
         await books.addOpening(opening);
         throw new Error('The step failed after writing its rows.');
       },
+      openingOf: (accountId) => books.openingOf(accountId),
+      addPostings: (openingId, postings) => books.addPostings(openingId, postings),
     };
     const addAccount = new AddAccount(
       users,

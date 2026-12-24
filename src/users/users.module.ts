@@ -17,6 +17,7 @@ import { ListAccounts } from './application/list-accounts.js';
 import { PRIVACY_NOTICES } from './application/privacy-notices.js';
 import { SetTimeZone } from './application/set-time-zone.js';
 import { SignUp } from './application/sign-up.js';
+import { UpdateAccount } from './application/update-account.js';
 import { USER_REPOSITORY } from './application/user-repository.js';
 
 /**
@@ -46,6 +47,7 @@ import { USER_REPOSITORY } from './application/user-repository.js';
     ListAccounts,
     SetTimeZone,
     SignUp,
+    UpdateAccount,
     UsersFrontDesk,
   ],
   exports: [UsersFrontDesk],
