@@ -5,7 +5,8 @@ import { type Id, newId } from '../../shared/ids.js';
 import { RANDOM, type Random } from '../../shared/random.js';
 import { transactionDate } from '../../shared/transaction-date.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
-import { addAccount } from '../domain/user.js';
+import { addAccount, findAccount } from '../domain/user.js';
+import { type AccountView, accountView } from './account-view.js';
 import { lockActingUser } from './acting-user.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
 
@@ -15,16 +16,6 @@ export interface AddAccountRequest {
   name: string;
   /** In cents. Below zero when the User owes the money, as on a credit card. */
   openingBalance: number;
-}
-
-/** A new Account. It is open, and it is never Untracked money. */
-export interface AddedAccount {
-  id: Id;
-  name: string;
-  /** The sum of the Account's Postings, in cents. */
-  balance: number;
-  openingBalance: number;
-  isDefault: boolean;
 }
 
 /** Adds an Account with its opening balance, all or nothing. */
@@ -38,7 +29,7 @@ export class AddAccount {
     @Inject(RANDOM) private readonly random: Random,
   ) {}
 
-  execute({ userId, name, openingBalance }: AddAccountRequest): Promise<AddedAccount> {
+  execute({ userId, name, openingBalance }: AddAccountRequest): Promise<AccountView> {
     return this.unitOfWork.allOrNothing(async () => {
       const user = await lockActingUser(this.users, userId);
       const id = newId(this.clock, this.random);
@@ -54,15 +45,8 @@ export class AddAccount {
         openingBalance,
       });
 
-      const sums = (await this.ledger.balancesOf([id])).get(id);
-      if (sums === undefined) throw new Error('The new Account has no Postings.');
-      return {
-        id,
-        name,
-        balance: sums.balance,
-        openingBalance,
-        isDefault: changed.defaultAccountId === id,
-      };
+      const sums = await this.ledger.balancesOf([id]);
+      return accountView(changed, findAccount(changed, id), sums);
     });
   }
 }

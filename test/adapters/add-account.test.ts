@@ -126,6 +126,8 @@ describe('adding an Account against Postgres', () => {
       balance: 15000,
       openingBalance: 15000,
       isDefault: true,
+      isUntracked: false,
+      closedAt: null,
     });
     expect(card).toMatchObject({ balance: -32000, openingBalance: -32000, isDefault: false });
     expect(cash).toMatchObject({ balance: 0, openingBalance: 0, isDefault: false });

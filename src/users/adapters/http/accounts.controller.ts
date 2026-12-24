@@ -1,8 +1,9 @@
 import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
 import { ActingUser, NeedsUser } from '../../../http/actor.js';
 import type { Id } from '../../../shared/ids.js';
+import type { AccountView } from '../../application/account-view.js';
 import { AddAccount } from '../../application/add-account.js';
-import { ListAccounts, type ListedAccount } from '../../application/list-accounts.js';
+import { ListAccounts } from '../../application/list-accounts.js';
 
 /** The body of `POST /v1/me/accounts`. The request check has held it to `CreateAccountRequest`. */
 interface CreateAccountRequest {
@@ -39,13 +40,12 @@ export class AccountsController {
       name: body.name,
       openingBalance: body.opening_balance ?? 0,
     });
-    // A new Account is open, and never Untracked money.
-    return accountBody({ ...account, isUntracked: false, closedAt: null });
+    return accountBody(account);
   }
 }
 
 /** The contract's `Account`. */
-function accountBody(account: ListedAccount) {
+function accountBody(account: AccountView) {
   return {
     id: account.id,
     name: account.name,

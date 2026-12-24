@@ -63,7 +63,15 @@ describe('adding an Account', () => {
     const bank = await add('Bank', 15000);
     const cash = await add('Cash', 2000);
 
-    expect(bank).toMatchObject({ name: 'Bank', balance: 15000, isDefault: true });
+    expect(bank).toEqual({
+      id: bank.id,
+      name: 'Bank',
+      balance: 15000,
+      openingBalance: 15000,
+      isDefault: true,
+      isUntracked: false,
+      closedAt: null,
+    });
     expect(cash).toMatchObject({ name: 'Cash', balance: 2000, isDefault: false });
     const { accounts, defaultAccountId } = await ana();
     expect(defaultAccountId).toBe(bank.id);
