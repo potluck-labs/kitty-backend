@@ -36,14 +36,24 @@ export class ListAccounts {
     const user = await findActingUser(this.users, userId);
     const accounts = user.accounts.filter(({ closedAt }) => includeClosed || closedAt === null);
     const sums = await this.ledger.balancesOf(accounts.map(({ id }) => id));
-    return accounts.map((account) => ({
-      id: account.id,
-      name: account.name,
-      // Untracked money has no Postings until something is recorded on it.
-      ...(sums.get(account.id) ?? { balance: 0, openingBalance: null }),
-      isDefault: account.id === user.defaultAccountId,
-      isUntracked: account.id === user.untrackedMoneyId,
-      closedAt: account.closedAt,
-    }));
+    // Untracked money has no Postings until something is recorded on it. Every other Account has
+    // had its opening ones since it was added (local ADR 0007).
+    const untrackedAtZero = { balance: 0, openingBalance: null };
+    return accounts.map((account) => {
+      const isUntracked = account.id === user.untrackedMoneyId;
+      const accountSums = sums.get(account.id) ?? (isUntracked ? untrackedAtZero : undefined);
+      if (accountSums === undefined) {
+        throw new Error('An Account other than Untracked money has no Postings.');
+      }
+      return {
+        id: account.id,
+        name: account.name,
+        balance: accountSums.balance,
+        openingBalance: accountSums.openingBalance,
+        isDefault: account.id === user.defaultAccountId,
+        isUntracked,
+        closedAt: account.closedAt,
+      };
+    });
   }
 }

@@ -9,8 +9,8 @@ export interface AccountSums {
 }
 
 /**
- * Reads Account balances. It is not on `BookRepository`, because a repository only saves and
- * loads (ADR 0007).
+ * Reads Account balances and opening balances. It is not on `BookRepository`, because a
+ * repository only saves and loads (ADR 0007).
  */
 export interface AccountBalances {
   /** The sums of these Accounts, by Account id. An Account with no Postings is not in the map. */

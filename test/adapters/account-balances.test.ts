@@ -13,7 +13,7 @@ import {
   BOOK_REPOSITORY,
   type BookRepository,
 } from '../../src/ledger/application/book-repository.js';
-import { newBook } from '../../src/ledger/domain/book.js';
+import { type NewBook, newBook } from '../../src/ledger/domain/book.js';
 import { systemClock } from '../../src/shared/clock.js';
 import { type Id, newId as newIdFrom } from '../../src/shared/ids.js';
 import { systemRandom } from '../../src/shared/random.js';
@@ -31,7 +31,7 @@ const TODAY = '2026-12-25';
 const newId = (): Id => newIdFrom(systemClock, systemRandom);
 
 /**
- * Account balances summed in Postgres, logged in as `kitty_app`. No endpoint corrects an opening
+ * Account balances summed in Postgres, logged in as `kitty_app`. No endpoint changes an opening
  * balance or records a Transaction yet, so the tests write those rows themselves.
  */
 describe('Account balances against Postgres', () => {
@@ -81,12 +81,16 @@ describe('Account balances against Postgres', () => {
         ]),
       });
     });
-    return { accountId, ledgerAccountId, book, personalGroupId: personalGroup.id };
+    return { userId, accountId, ledgerAccountId, book, personalGroupId: personalGroup.id };
   }
 
   /** Records an Income of this amount on the Account. */
   async function recordIncome(
-    { ledgerAccountId, book, personalGroupId }: Awaited<ReturnType<typeof openAccount>>,
+    {
+      ledgerAccountId,
+      book,
+      personalGroupId,
+    }: { ledgerAccountId: Id; book: NewBook; personalGroupId: Id },
     amount: number,
   ): Promise<void> {
     const group = await backend.get<GroupRepository>(GROUP_REPOSITORY).findById(personalGroupId);
@@ -132,13 +136,34 @@ describe('Account balances against Postgres', () => {
   }
 
   it('sum every Posting, and the opening balance only the Postings on the opening', async () => {
-    // The opening balance was 150.00, and Ana corrected it to 200.00.
+    // The opening balance was 150.00, and Ana changed it to 200.00.
     const bank = await openAccount(15000, -15000, 20000);
     await recordIncome(bank, 1250);
 
     const sums = await balances.balancesOf([bank.accountId]);
 
     expect(sums).toEqual(new Map([[bank.accountId, { balance: 21250, openingBalance: 20000 }]]));
+  });
+
+  it('have no opening balance for Untracked money, also once it has Postings', async () => {
+    const { userId, book, personalGroupId } = await openAccount(15000);
+    const ana = await backend.get<UserRepository>(USER_REPOSITORY).findById(userId);
+    const untrackedMoneyId = ana?.untrackedMoneyId ?? '';
+    const ledgerAccountId = newId();
+    await database
+      .insertInto('ledger_accounts')
+      .values({
+        id: ledgerAccountId,
+        book_id: book.id,
+        kind: 'account',
+        account_id: untrackedMoneyId,
+      })
+      .execute();
+    await recordIncome({ ledgerAccountId, book, personalGroupId }, 1250);
+
+    const sums = await balances.balancesOf([untrackedMoneyId]);
+
+    expect(sums).toEqual(new Map([[untrackedMoneyId, { balance: 1250, openingBalance: null }]]));
   });
 
   it('throw when the sum is not a safe integer', async () => {
