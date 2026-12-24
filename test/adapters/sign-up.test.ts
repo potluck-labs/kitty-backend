@@ -41,47 +41,6 @@ describe('sign-up against Postgres', () => {
     await backend.stop();
   });
 
-  // `GET /v1/me/directory` shows the Personal Group, but Untracked money and its balance need
-  // `GET /v1/me/accounts`. This test moves to the HTTP level once that endpoint exists. Until then
-  // it reads the rows through the database adapters.
-  it('Ana starts the bot and taps "I agree"', async () => {
-    const signUp = backend.get(SignUp);
-
-    const { userId, personalGroup } = await signUp.execute({
-      channel: 'telegram',
-      channelUserId: '7001',
-      username: 'ana',
-      noticeVersion: 1,
-      firstName: 'Ana',
-    });
-
-    const ana = await users.findById(userId);
-    expect(ana?.personalGroupId).toBe(personalGroup.id);
-    expect(ana?.defaultAccountId).toBeNull();
-    expect(ana?.accounts).toEqual([
-      {
-        id: ana?.untrackedMoneyId,
-        name: 'Untracked',
-        nameKey: 'untracked',
-        openedAt: null,
-        closedAt: null,
-      },
-    ]);
-    expect(ana?.channelIdentities).toMatchObject([
-      { channel: 'telegram', channelUserId: '7001', username: 'ana' },
-    ]);
-    expect(ana?.noticeAcceptances).toMatchObject([{ version: 1 }]);
-
-    const group = await groups.findById(personalGroup.id);
-    expect(group).toMatchObject({
-      name: 'Personal',
-      ownerUserId: userId,
-      personalUserId: userId,
-      members: [{ userId, name: 'Ana', nameKey: 'ana' }],
-    });
-    expect(await categories.listForGroup(personalGroup.id)).toHaveLength(11);
-  });
-
   describe('leaves no rows from a sign-up that fails', () => {
     /**
      * Passes every call through to a real repository and keeps what `add` saved. With `fails`,

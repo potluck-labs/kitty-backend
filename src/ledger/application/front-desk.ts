@@ -5,7 +5,7 @@ import { RANDOM, type Random } from '../../shared/random.js';
 import { type NewAccountOpening, openAccount } from '../domain/account-opening.js';
 import { newBook } from '../domain/book.js';
 import { defaultCategories } from '../domain/category.js';
-import { ACCOUNT_BALANCES, type AccountBalances } from './account-balances.js';
+import { ACCOUNT_BALANCES, type AccountBalances, type AccountSums } from './account-balances.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
 
@@ -46,10 +46,10 @@ export class LedgerFrontDesk {
   }
 
   /**
-   * The Account balances of these Accounts in cents, by Account id. An Account with no Postings
-   * is not in the map.
+   * The Account balances and opening balances of these Accounts, by Account id. An Account with
+   * no Postings is not in the map.
    */
-  balancesOf(accountIds: readonly Id[]): Promise<Map<Id, number>> {
+  balancesOf(accountIds: readonly Id[]): Promise<Map<Id, AccountSums>> {
     return this.balances.balancesOf(accountIds);
   }
 

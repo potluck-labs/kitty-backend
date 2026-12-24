@@ -2,14 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Id } from '../../shared/ids.js';
-import type { AccountBalances } from '../application/account-balances.js';
+import type { AccountBalances, AccountSums } from '../application/account-balances.js';
 
 /** Account balances, summed in Postgres from `postings` and never stored (ADR 0004). */
 @Injectable()
 export class KyselyAccountBalances implements AccountBalances {
   constructor(private readonly database: CurrentDatabase) {}
 
-  async balancesOf(accountIds: readonly Id[]): Promise<Map<Id, number>> {
+  async balancesOf(accountIds: readonly Id[]): Promise<Map<Id, AccountSums>> {
     // Postgres has no empty `in ()`.
     if (accountIds.length === 0) return new Map();
     const rows = await this.database
@@ -23,9 +23,18 @@ export class KyselyAccountBalances implements AccountBalances {
         // Postgres sums a `bigint` column as `numeric`, which `pg` returns as a string. As an
         // `int8` it becomes a number (ADR 0013).
         sql<number>`sum(postings.amount)::int8`.as('balance'),
+        // A sum over no rows is null, so an Account with no opening gets null and not 0.
+        sql<number | null>`
+          (sum(postings.amount) filter (where postings.account_opening_id is not null))::int8
+        `.as('opening_balance'),
       ])
       .$narrowType<{ account_id: Id }>()
       .execute();
-    return new Map(rows.map((row) => [row.account_id, row.balance]));
+    return new Map(
+      rows.map((row) => [
+        row.account_id,
+        { balance: row.balance, openingBalance: row.opening_balance },
+      ]),
+    );
   }
 }

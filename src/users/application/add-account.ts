@@ -54,9 +54,15 @@ export class AddAccount {
         openingBalance,
       });
 
-      const balance = (await this.ledger.balancesOf([id])).get(id);
-      if (balance === undefined) throw new Error('The new Account has no Postings.');
-      return { id, name, balance, openingBalance, isDefault: changed.defaultAccountId === id };
+      const sums = (await this.ledger.balancesOf([id])).get(id);
+      if (sums === undefined) throw new Error('The new Account has no Postings.');
+      return {
+        id,
+        name,
+        balance: sums.balance,
+        openingBalance,
+        isDefault: changed.defaultAccountId === id,
+      };
     });
   }
 }

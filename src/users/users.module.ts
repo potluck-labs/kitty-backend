@@ -13,6 +13,7 @@ import { UsersFrontDesk } from './application/front-desk.js';
 import { GetDirectory } from './application/get-directory.js';
 import { GetPrivacyNotice } from './application/get-privacy-notice.js';
 import { KeepUsername } from './application/keep-username.js';
+import { ListAccounts } from './application/list-accounts.js';
 import { PRIVACY_NOTICES } from './application/privacy-notices.js';
 import { SetTimeZone } from './application/set-time-zone.js';
 import { SignUp } from './application/sign-up.js';
@@ -42,6 +43,7 @@ import { USER_REPOSITORY } from './application/user-repository.js';
     GetDirectory,
     GetPrivacyNotice,
     KeepUsername,
+    ListAccounts,
     SetTimeZone,
     SignUp,
     UsersFrontDesk,
