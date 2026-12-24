@@ -1,21 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import { matchKey } from '../../src/shared/match-key.js';
+import { contract } from '../support/contract.js';
+import {
+  type NameMatchingRow,
+  readNameMatchingTable,
+  readUnicodeVersion,
+} from '../support/contract-sections.js';
 
-// Cases from the matching rule in `contracts/channel-api.yaml`. Milestone 3 brings the full
-// table both services share.
+// The table in the "Name matching" section of `contracts/channel-api.yaml`. The bot runs the same
+// table, so a row added in `kitty` becomes a case here with the next copy of the contract.
+// A table that can't be read fails the first test below instead of the file's loading.
+let rows: NameMatchingRow[] = [];
+let tableError: Error | undefined;
+try {
+  rows = readNameMatchingTable(contract.description);
+} catch (error) {
+  tableError = error instanceof Error ? error : new Error(String(error));
+}
+
 describe('matchKey', () => {
-  it.each([
-    ['Café', 'cafe', 'drops accents'],
-    ['CAFÉ', 'cafe', 'drops accents on capitals too'],
-    ['ΟΔΟΣ', 'οδοσ', 'turns a final sigma into σ'],
-    ['Ｌｉｄｌ', 'lidl', 'folds full-width letters to plain ones'],
-    ['Eating out', 'eatingout', 'drops spaces'],
-    ['ガス', 'ガス', 'keeps marks outside U+0300 to U+036F'],
-  ])('%s gives %s: it %s', (name, key) => {
-    expect(matchKey(name)).toBe(key);
+  it('reads the table from the contract', () => {
+    if (tableError !== undefined) throw tableError;
   });
 
-  it.each([['!!!'], ['🏠']])('%s gives an empty key, because it has no letter or digit', (name) => {
-    expect(matchKey(name)).toBe('');
+  it.each(rows)('$input gives "$key"', ({ input, key }) => {
+    expect(matchKey(input)).toBe(key);
+  });
+});
+
+describe('the Unicode version', () => {
+  // Both services use the same Unicode version, so the bot and the backend give the same key for
+  // every name.
+  it('is the one the contract names', () => {
+    expect(process.versions.unicode).toBe(readUnicodeVersion(contract.description));
   });
 });
