@@ -20,6 +20,7 @@ import { contract } from '../support/contract.js';
 import {
   countingRandom,
   fixedClock,
+  InMemoryBooks,
   InMemoryCategories,
   InMemoryGroups,
   InMemoryUsers,
@@ -37,7 +38,7 @@ async function setUp() {
   await new SignUp(
     users,
     new GroupsFrontDesk(new InMemoryGroups(), clock, random),
-    new LedgerFrontDesk(new InMemoryCategories(), clock, random),
+    new LedgerFrontDesk(new InMemoryCategories(), new InMemoryBooks(), clock, random),
     passThroughUnitOfWork,
     notices,
     clock,

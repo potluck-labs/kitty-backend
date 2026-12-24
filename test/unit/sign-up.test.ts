@@ -5,6 +5,7 @@ import { type SignUpRequest, SignUp } from '../../src/users/application/sign-up.
 import {
   countingRandom,
   fixedClock,
+  InMemoryBooks,
   InMemoryCategories,
   InMemoryGroups,
   InMemoryUsers,
@@ -24,7 +25,7 @@ function setUp() {
   const signUp = new SignUp(
     users,
     new GroupsFrontDesk(groups, clock, random),
-    new LedgerFrontDesk(categories, clock, random),
+    new LedgerFrontDesk(categories, new InMemoryBooks(), clock, random),
     passThroughUnitOfWork,
     [
       { version: 1, markdown: 'Version 1' },
@@ -68,7 +69,13 @@ describe('sign-up', () => {
       ],
       noticeAcceptances: [{ version: 2, acceptedAt: NOW }],
       accounts: [
-        { id: user?.untrackedMoneyId, name: 'Untracked', nameKey: 'untracked', closedAt: null },
+        {
+          id: user?.untrackedMoneyId,
+          name: 'Untracked',
+          nameKey: 'untracked',
+          openedAt: null,
+          closedAt: null,
+        },
       ],
     });
   });

@@ -1,7 +1,7 @@
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
-import { Conflict } from '../../shared/refusals.js';
+import { Conflict, LimitReached, ValidationFailed } from '../../shared/refusals.js';
 import { currentNotice, type PrivacyNotice } from './privacy-notice.js';
 
 /** Every User starts in this time zone until they set their own. */
@@ -9,6 +9,12 @@ export const DEFAULT_TIME_ZONE = 'Europe/Berlin';
 
 /** The name of Untracked money. The contract reserves "untracked" for it. */
 export const UNTRACKED_MONEY_NAME = 'Untracked';
+
+/** The most characters an Account name has, counted as code points, as `char_length` does. */
+const MAX_ACCOUNT_NAME_LENGTH = 64;
+
+/** The most Accounts a User has. Closed ones count, but Untracked money and deleted ones don't. */
+const MAX_ACCOUNTS = 20;
 
 /** A User's account in one Channel, such as a Telegram account. */
 export interface ChannelIdentity {
@@ -31,6 +37,11 @@ export interface Account {
   readonly id: Id;
   readonly name: string;
   readonly nameKey: string;
+  /**
+   * When the Account opened, which never changes. `null` only for Untracked money, which has no
+   * opening balance (ADR 0012).
+   */
+  readonly openedAt: Date | null;
   /** When the User closed it, or `null` while it is open. */
   readonly closedAt: Date | null;
 }
@@ -94,10 +105,48 @@ export function newUser({
         id: ids.untrackedMoney,
         name: UNTRACKED_MONEY_NAME,
         nameKey: matchKey(UNTRACKED_MONEY_NAME),
+        openedAt: null,
         closedAt: null,
       },
     ],
   };
+}
+
+export interface NewAccount {
+  readonly id: Id;
+  /** As the User typed it. */
+  readonly name: string;
+  readonly openedAt: Date;
+}
+
+/**
+ * The User adds an open Account. It becomes their Default Account if they have none. Throws a
+ * named error when the name breaks a rule or the User has too many Accounts.
+ */
+export function addAccount(user: User, { id, name, openedAt }: NewAccount): User {
+  const nameKey = accountNameKey(name);
+  if (user.accounts.some((account) => account.nameKey === nameKey)) {
+    throw new Conflict('name_taken', 'Another Account of the User has a name that matches.');
+  }
+  const counted = user.accounts.filter((account) => account.id !== user.untrackedMoneyId);
+  if (counted.length >= MAX_ACCOUNTS) throw new LimitReached('user_accounts');
+  return {
+    ...user,
+    defaultAccountId: user.defaultAccountId ?? id,
+    accounts: [...user.accounts, { id, name, nameKey, openedAt, closedAt: null }],
+  };
+}
+
+/** The match key of a name an Account may have. Any other name fails. */
+function accountNameKey(name: string): string {
+  const key = matchKey(name);
+  if (key === '' || Array.from(name).length > MAX_ACCOUNT_NAME_LENGTH) {
+    throw new ValidationFailed([{ field: 'name', code: 'name_invalid' }]);
+  }
+  if (key === matchKey(UNTRACKED_MONEY_NAME)) {
+    throw new ValidationFailed([{ field: 'name', code: 'name_reserved' }]);
+  }
+  return key;
 }
 
 /**

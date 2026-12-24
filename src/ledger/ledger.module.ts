@@ -1,5 +1,7 @@
 import { Global, Module } from '@nestjs/common';
+import { KyselyBookRepository } from './adapters/kysely-book-repository.js';
 import { KyselyCategoryRepository } from './adapters/kysely-category-repository.js';
+import { BOOK_REPOSITORY } from './application/book-repository.js';
 import { CATEGORY_REPOSITORY } from './application/category-repository.js';
 import { LedgerFrontDesk } from './application/front-desk.js';
 
@@ -10,6 +12,7 @@ import { LedgerFrontDesk } from './application/front-desk.js';
 @Global()
 @Module({
   providers: [
+    { provide: BOOK_REPOSITORY, useClass: KyselyBookRepository },
     { provide: CATEGORY_REPOSITORY, useClass: KyselyCategoryRepository },
     LedgerFrontDesk,
   ],

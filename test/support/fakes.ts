@@ -1,6 +1,9 @@
 import type { GroupRepository } from '../../src/groups/application/group-repository.js';
 import type { Group } from '../../src/groups/domain/group.js';
+import type { BookRepository } from '../../src/ledger/application/book-repository.js';
 import type { CategoryRepository } from '../../src/ledger/application/category-repository.js';
+import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
+import type { Book } from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Channel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
@@ -63,7 +66,15 @@ export class InMemoryUsers implements UserRepository {
         ? (stored.channelIdentities.find((candidate) => candidate.id === identity.id) ?? identity)
         : identity,
     );
-    this.store({ ...user, channelIdentities });
+    const newAccounts = user.accounts.filter(
+      ({ id }) => !stored.accounts.some((account) => account.id === id),
+    );
+    this.store({
+      ...user,
+      channelIdentities,
+      defaultAccountId: stored.defaultAccountId ?? user.defaultAccountId,
+      accounts: [...stored.accounts, ...newAccounts],
+    });
     return Promise.resolve();
   }
 
@@ -99,6 +110,11 @@ export class InMemoryUsers implements UserRepository {
       this.usernamesAsLoaded.set(identity, identity.username);
     }
     return Promise.resolve(loaded);
+  }
+
+  /** Holds nothing, because use-case tests run one request at a time. */
+  lockById(id: Id): Promise<User | undefined> {
+    return this.findById(id);
   }
 
   idOfChannelIdentity(channel: Channel, channelUserId: string): Promise<Id | undefined> {
@@ -188,5 +204,48 @@ export class InMemoryCategories implements CategoryRepository {
         .filter((category) => category.groupId === groupId)
         .sort((a, b) => a.sortOrder - b.sortOrder),
     );
+  }
+}
+
+export class InMemoryBooks implements BookRepository {
+  private readonly books = new Map<Id, Book>();
+  private readonly openings: AccountOpening[] = [];
+
+  addIfMissing(book: Book): Promise<Book> {
+    const existing = this.books.get(book.userId);
+    if (existing !== undefined) return Promise.resolve(structuredClone(existing));
+    this.books.set(book.userId, structuredClone(book));
+    return Promise.resolve(book);
+  }
+
+  addOpening(opening: AccountOpening): Promise<void> {
+    this.openings.push(structuredClone(opening));
+    return Promise.resolve();
+  }
+
+  balancesOf(accountIds: readonly Id[]): Promise<Map<Id, number>> {
+    const postings = this.openings.flatMap((opening) => opening.postings);
+    return Promise.resolve(
+      new Map(
+        this.openings
+          .filter(({ accountId }) => accountIds.includes(accountId))
+          .map(({ accountId, ledgerAccountId }) => [
+            accountId,
+            postings
+              .filter((posting) => posting.ledgerAccountId === ledgerAccountId)
+              .reduce((sum, { amount }) => sum + amount, 0),
+          ]),
+      ),
+    );
+  }
+
+  /** A User's Book, so a test can check what is on its Ledger accounts. */
+  bookOf(userId: Id): Book | undefined {
+    return this.books.get(userId);
+  }
+
+  /** Every Account's opening, the oldest first. */
+  allOpenings(): AccountOpening[] {
+    return [...this.openings];
   }
 }
