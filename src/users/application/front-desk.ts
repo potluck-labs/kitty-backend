@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
-import { noticeToAccept, type PrivacyNotice } from '../domain/privacy-notice.js';
+import type { PrivacyNotice } from '../domain/privacy-notice.js';
+import { noticeToAccept } from '../domain/user.js';
 import { KeepUsername, type KeepUsernameRequest } from './keep-username.js';
 import { PRIVACY_NOTICES } from './privacy-notices.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
@@ -27,10 +28,7 @@ export class UsersFrontDesk {
   async noticeToAccept(userId: Id): Promise<number | undefined> {
     const user = await this.users.findById(userId);
     if (user === undefined) throw new Error('No User has this id.');
-    return noticeToAccept(
-      this.notices,
-      user.noticeAcceptances.map((acceptance) => acceptance.version),
-    );
+    return noticeToAccept(user, this.notices);
   }
 
   /**
