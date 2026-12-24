@@ -195,10 +195,17 @@ describe('a split with one Member', () => {
 });
 
 describe('a refused split', () => {
+  /** Fails the test when a Split that should be refused reaches the draw of a leftover cent. */
+  const noRandom: Random = {
+    bytes: () => {
+      throw new Error('A refused Split draws no random number.');
+    },
+  };
+
   /** The field errors a Split of 3690 cents in the Group is refused with. */
   function errorsOf(split: Split): readonly FieldError[] {
     try {
-      computeShares({ amount: 3690, split, memberIds: GROUP, random: fixedRandom(0) });
+      computeShares({ amount: 3690, split, memberIds: GROUP, random: noRandom });
     } catch (error) {
       if (error instanceof ValidationFailed) return error.errors;
       throw error;
@@ -249,6 +256,13 @@ describe('a refused split', () => {
   ])('gets `split_does_not_add_up` for %s', (_reason, split) => {
     expect(errorsOf(split)).toEqual([{ field: 'split', code: 'split_does_not_add_up' }]);
   });
+
+  it.each<Split>([{ kind: 'equal', member_ids: [] }, exact(), percent()])(
+    'gets `split_does_not_add_up` when it names nobody ($kind)',
+    (split) => {
+      expect(errorsOf(split)).toEqual([{ field: 'split', code: 'split_does_not_add_up' }]);
+    },
+  );
 
   it.each<[string, string, Split]>([
     [

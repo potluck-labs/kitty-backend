@@ -65,7 +65,8 @@ function splitErrorCode(amount: number, split: Split, memberIds: readonly Id[]):
   if (new Set(listed).size < listed.length) return 'member_listed_twice';
   switch (split.kind) {
     case 'equal':
-      return null;
+      // With nobody to divide it among, the amount is left over.
+      return listed.length > 0 ? null : 'split_does_not_add_up';
     case 'exact':
       return exactSharesAddUp(amount, split) ? null : 'split_does_not_add_up';
     case 'percent': {
