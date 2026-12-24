@@ -1,6 +1,6 @@
 import type { Id } from '../../shared/ids.js';
 import type { Random } from '../../shared/random.js';
-import { type FieldError, ValidationFailed } from '../../shared/refusals.js';
+import { ValidationFailed } from '../../shared/refusals.js';
 
 /**
  * How one Expense's amount is divided among Members. It keeps the names of the contract's `Split`,
@@ -43,35 +43,37 @@ export interface ExpenseToSplit {
 /**
  * Checks a Split and computes its Shares, in the order the Split lists the Members. The Shares sum
  * to the amount, and a Member whose Share comes out as zero gets none. A Split that breaks a rule
- * is refused with every field code that applies.
+ * is refused with the first field code that applies.
  */
 export function computeShares({ amount, split, memberIds, random }: ExpenseToSplit): Share[] {
-  const [error, ...otherErrors] = splitErrors(amount, split, memberIds);
-  if (error !== undefined) throw new ValidationFailed([error, ...otherErrors]);
+  const code = splitErrorCode(amount, split, memberIds);
+  if (code !== null) throw new ValidationFailed([{ field: 'split', code }]);
 
   const roundedDown = roundedDownShares(amount, split);
   return withLeftoverCents(roundedDown, amount, random).filter((share) => share.amount !== 0);
 }
 
-/** Each code at most once, because every error names the same request field, `split`. */
-function splitErrors(amount: number, split: Split, memberIds: readonly Id[]): FieldError[] {
+/**
+ * The first field code that applies, or `null` for a valid Split. Only one, because every code names
+ * the field `split`, and the contract has one item for each field that failed. It is `null` and not
+ * `undefined` so that a kind with no case below fails the type check.
+ */
+function splitErrorCode(amount: number, split: Split, memberIds: readonly Id[]): string | null {
   const listed =
     split.kind === 'equal' ? split.member_ids : split.shares.map((share) => share.member_id);
-  const codes: string[] = [];
-  if (listed.some((id) => !memberIds.includes(id))) codes.push('member_not_in_group');
-  if (new Set(listed).size < listed.length) codes.push('member_listed_twice');
-  if (split.kind === 'exact' && !exactSharesAddUp(amount, split)) {
-    codes.push('split_does_not_add_up');
-  }
-  if (split.kind === 'percent') {
-    // The sum says nothing until each percentage is valid, so only one of the two is reported.
-    if (!split.shares.every((share) => isValidPercent(share.percent))) {
-      codes.push('percent_invalid');
-    } else if (sum(split.shares.map((share) => hundredths(share.percent))) !== 10_000) {
-      codes.push('split_does_not_add_up');
+  if (listed.some((id) => !memberIds.includes(id))) return 'member_not_in_group';
+  if (new Set(listed).size < listed.length) return 'member_listed_twice';
+  switch (split.kind) {
+    case 'equal':
+      return null;
+    case 'exact':
+      return exactSharesAddUp(amount, split) ? null : 'split_does_not_add_up';
+    case 'percent': {
+      const percents = split.shares.map((share) => share.percent);
+      if (!percents.every(isValidPercent)) return 'percent_invalid';
+      return sum(percents.map(hundredths)) === 10_000 ? null : 'split_does_not_add_up';
     }
   }
-  return codes.map((code) => ({ field: 'split', code }));
 }
 
 /**

@@ -250,22 +250,20 @@ describe('a refused split', () => {
     expect(errorsOf(split)).toEqual([{ field: 'split', code: 'split_does_not_add_up' }]);
   });
 
-  it('gets every code that applies, each one once', () => {
-    const split = exact([ANA, 1000], [STRANGER, 1000], [STRANGER, 1000], [ANA, 1000]);
-
-    expect(errorsOf(split)).toEqual([
-      { field: 'split', code: 'member_not_in_group' },
-      { field: 'split', code: 'member_listed_twice' },
-      { field: 'split', code: 'split_does_not_add_up' },
-    ]);
-  });
-
-  it('does not check the sum of percentages when one of them is invalid', () => {
-    const split = percent([ANA, 33.333], [STRANGER, 33.333]);
-
-    expect(errorsOf(split)).toEqual([
-      { field: 'split', code: 'member_not_in_group' },
-      { field: 'split', code: 'percent_invalid' },
-    ]);
+  it.each<[string, string, Split]>([
+    [
+      'member_not_in_group',
+      'before every other code',
+      percent([ANA, 33.333], [STRANGER, 33.333], [STRANGER, 33.333]),
+    ],
+    [
+      'member_listed_twice',
+      'before the checks of the percentages',
+      percent([ANA, 33.333], [ANA, 33.333]),
+    ],
+    ['member_listed_twice', 'before the check of the sum', exact([ANA, 1000], [ANA, 1000])],
+    ['percent_invalid', 'before the check of the sum', percent([ANA, 33.333], [BEN, 33.333])],
+  ])('gets only `%s`, %s', (code, _order, split) => {
+    expect(errorsOf(split)).toEqual([{ field: 'split', code }]);
   });
 });
