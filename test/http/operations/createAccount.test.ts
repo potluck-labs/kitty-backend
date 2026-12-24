@@ -2,11 +2,10 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AddAccount } from '../../../src/users/application/add-account.js';
-import { PRIVACY_NOTICES } from '../../../src/users/application/privacy-notices.js';
-import type { PrivacyNotice } from '../../../src/users/domain/privacy-notice.js';
 import { headersFor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
+import { withNoticeVersion2 } from '../../support/notices.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
 
 describe('POST /v1/me/accounts', () => {
@@ -117,19 +116,14 @@ describe('POST /v1/me/accounts', () => {
 
   it('refuses a User who accepted only an older notice with 403 notice_not_accepted', async () => {
     const { actor } = await signedUpActor(app);
-    const notices = app.get<PrivacyNotice[]>(PRIVACY_NOTICES, { strict: false });
-    notices.push({ version: 2, markdown: 'Version 2' });
-    try {
-      const response = await createAccount(actor, { name: 'Bank' });
 
-      expect(response.status).toBe(403);
-      expect(response.body).toMatchObject({
-        status: 403,
-        code: 'notice_not_accepted',
-        current_version: 2,
-      });
-    } finally {
-      notices.pop();
-    }
+    const response = await withNoticeVersion2(app, () => createAccount(actor, { name: 'Bank' }));
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      status: 403,
+      code: 'notice_not_accepted',
+      current_version: 2,
+    });
   });
 });
