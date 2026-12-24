@@ -80,7 +80,7 @@ describe('the directory against Postgres', () => {
   /** A shared Group of these Users. The first one is its Group owner. */
   async function sharedGroup(
     name: string,
-    owner: { userId: Id; name: string },
+    groupOwner: { userId: Id; name: string },
     ...others: { userId: Id; name: string }[]
   ): Promise<Id> {
     const id = newId(systemClock, systemRandom);
@@ -89,9 +89,9 @@ describe('the directory against Postgres', () => {
       get<GroupRepository>(GROUP_REPOSITORY).add({
         id,
         name,
-        ownerUserId: owner.userId,
+        ownerUserId: groupOwner.userId,
         personalUserId: null,
-        members: [owner, ...others].map((member) => ({
+        members: [groupOwner, ...others].map((member) => ({
           id: newId(systemClock, systemRandom),
           userId: member.userId,
           name: member.name,

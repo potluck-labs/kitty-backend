@@ -62,8 +62,9 @@ describe('sign-up against Postgres', () => {
     await postgres.stop();
   });
 
-  // Milestone 2 brings the endpoints that read these back, and this test moves to the HTTP
-  // level then. Until then it reads the rows through the database adapters.
+  // `GET /v1/me/directory` shows the Personal Group, but Untracked money and its balance need
+  // `GET /v1/me/accounts`. This test moves to the HTTP level once that endpoint exists. Until then
+  // it reads the rows through the database adapters.
   it('Ana starts the bot and taps "I agree"', async () => {
     const signUp = get(SignUp);
 
