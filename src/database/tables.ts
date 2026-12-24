@@ -29,6 +29,12 @@ export interface Accounts {
   id: string;
   name: string;
   name_key: string;
+  opened_at: Timestamp | null;
+  user_id: string;
+}
+
+export interface Books {
+  id: string;
   user_id: string;
 }
 
@@ -67,6 +73,14 @@ export interface IdempotentResponses {
   status: number | null;
 }
 
+export interface LedgerAccounts {
+  account_id: string | null;
+  book_id: string;
+  category_id: string | null;
+  id: string;
+  kind: string;
+}
+
 export interface Members {
   group_id: string;
   id: string;
@@ -82,6 +96,36 @@ export interface NoticeAcceptances {
   version: number;
 }
 
+export interface Postings {
+  amount: number;
+  id: string;
+  ledger_account_id: string;
+  revision_number: number;
+  transaction_id: string;
+}
+
+export interface TransactionRevisions {
+  author_member_id: string;
+  category_id: string | null;
+  happened_at: Timestamp;
+  happened_on: Timestamp;
+  merchant: string | null;
+  note: string | null;
+  number: number;
+  recorded_at: Timestamp;
+  split: Json | null;
+  transaction_id: string;
+}
+
+export interface Transactions {
+  deleted_at: Timestamp | null;
+  group_id: string;
+  id: string;
+  kind: string;
+  recorded_at: Timestamp;
+  recorded_by_member_id: string;
+}
+
 export interface Users {
   default_account_id: string | null;
   id: string;
@@ -92,11 +136,16 @@ export interface Users {
 
 export interface DB {
   accounts: Accounts;
+  books: Books;
   categories: Categories;
   channel_identities: ChannelIdentities;
   groups: Groups;
   idempotent_responses: IdempotentResponses;
+  ledger_accounts: LedgerAccounts;
   members: Members;
   notice_acceptances: NoticeAcceptances;
+  postings: Postings;
+  transaction_revisions: TransactionRevisions;
+  transactions: Transactions;
   users: Users;
 }
