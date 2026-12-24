@@ -20,7 +20,12 @@ describe('an equal split', () => {
   const split = { kind: 'equal', member_ids: [ANA, BEN, CARA] } as const;
 
   it('gives every Member the same Share when the amount divides evenly', () => {
-    const shares = computeShares({ amount: 3690, split, memberIds: GROUP, random: fixedRandom(0) });
+    const shares = computeShares({
+      amount: 3690,
+      split,
+      groupMemberIds: GROUP,
+      random: fixedRandom(0),
+    });
 
     expect(shares).toEqual([
       { memberId: ANA, amount: 1230 },
@@ -37,7 +42,7 @@ describe('an equal split', () => {
     const shares = computeShares({
       amount: 100,
       split,
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(byte),
     });
 
@@ -52,7 +57,7 @@ describe('an equal split', () => {
     const shares = computeShares({
       amount: 101,
       split,
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(byte),
     });
 
@@ -71,7 +76,7 @@ describe('an equal split', () => {
     const shares = computeShares({
       amount: 1,
       split: { kind: 'equal', member_ids: seven },
-      memberIds: seven,
+      groupMemberIds: seven,
       random,
     });
 
@@ -91,7 +96,7 @@ describe('a percent split', () => {
           { member_id: BEN, percent: 40 },
         ],
       },
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(0),
     });
 
@@ -129,7 +134,7 @@ describe('a percent split', () => {
           { member_id: CARA, percent: cara },
         ],
       },
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(byte),
     });
 
@@ -146,7 +151,7 @@ describe('a percent split', () => {
           { member_id: BEN, percent: 0.5 },
         ],
       },
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(0),
     });
 
@@ -166,7 +171,7 @@ describe('an exact split', () => {
           { member_id: CARA, amount: 0 },
         ],
       },
-      memberIds: GROUP,
+      groupMemberIds: GROUP,
       random: fixedRandom(0),
     });
 
@@ -186,7 +191,7 @@ describe('a split with one Member', () => {
     const shares = computeShares({
       amount: 3691,
       split,
-      memberIds: [ANA],
+      groupMemberIds: [ANA],
       random: fixedRandom(0),
     });
 
@@ -205,7 +210,7 @@ describe('a refused split', () => {
   /** The field errors a Split of 3690 cents in the Group is refused with. */
   function errorsOf(split: Split): readonly FieldError[] {
     try {
-      computeShares({ amount: 3690, split, memberIds: GROUP, random: noRandom });
+      computeShares({ amount: 3690, split, groupMemberIds: GROUP, random: noRandom });
     } catch (error) {
       if (error instanceof ValidationFailed) return error.errors;
       throw error;

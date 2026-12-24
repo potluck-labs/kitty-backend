@@ -35,7 +35,7 @@ export interface ExpenseToSplit {
   readonly amount: number;
   readonly split: Split;
   /** The current Members of the Expense's Group. */
-  readonly memberIds: readonly Id[];
+  readonly groupMemberIds: readonly Id[];
   /** Picks the Members who get a leftover cent. */
   readonly random: Random;
 }
@@ -45,8 +45,8 @@ export interface ExpenseToSplit {
  * to the amount, and a Member whose Share comes out as zero gets none. A Split that breaks a rule
  * is refused with the first field code that applies.
  */
-export function computeShares({ amount, split, memberIds, random }: ExpenseToSplit): Share[] {
-  const code = splitErrorCode(amount, split, memberIds);
+export function computeShares({ amount, split, groupMemberIds, random }: ExpenseToSplit): Share[] {
+  const code = splitErrorCode(amount, split, groupMemberIds);
   if (code !== null) throw new ValidationFailed([{ field: 'split', code }]);
 
   const roundedDown = roundedDownShares(amount, split);
@@ -58,10 +58,14 @@ export function computeShares({ amount, split, memberIds, random }: ExpenseToSpl
  * the field `split`, and the contract has one item for each field that failed. It is `null` and not
  * `undefined` so that a kind with no case below fails the type check.
  */
-function splitErrorCode(amount: number, split: Split, memberIds: readonly Id[]): string | null {
+function splitErrorCode(
+  amount: number,
+  split: Split,
+  groupMemberIds: readonly Id[],
+): string | null {
   const listed =
     split.kind === 'equal' ? split.member_ids : split.shares.map((share) => share.member_id);
-  if (listed.some((id) => !memberIds.includes(id))) return 'member_not_in_group';
+  if (listed.some((id) => !groupMemberIds.includes(id))) return 'member_not_in_group';
   if (new Set(listed).size < listed.length) return 'member_listed_twice';
   switch (split.kind) {
     case 'equal':
