@@ -1,8 +1,7 @@
 name: Release
 
 # Every merge to main releases the version the release PR set in package.json (ADR 0006): the
-# image goes to GHCR, the commit gets the tag vX.Y.Z, and the Deploy version workflow deploys it
-# once the repository variable KITTY_DEPLOY_ENABLED is true.
+# image goes to GHCR, the commit gets the tag vX.Y.Z, and the Deploy version workflow deploys it.
 
 on:
   push:
@@ -70,8 +69,8 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/git/refs"
           -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA"
 
-  # Until production day (kitty-ops#9) sets up the server, there is nothing to deploy to. The
-  # repository variable KITTY_DEPLOY_ENABLED turns the deploy on (docs/deploy.md).
+  # Departs from ADR 0006 until production day (kitty-ops#9): with no server yet, the deploy runs
+  # only when the repository variable KITTY_DEPLOY_ENABLED is true (docs/deploy.md).
   deploy:
     name: Deploy
     needs: publish
