@@ -77,6 +77,11 @@ export class InMemoryUsers implements UserRepository {
         ? (stored.channelIdentities.find((candidate) => candidate.id === identity.id) ?? identity)
         : identity,
     );
+    // A record or an Account that is already there stays as it is.
+    const newAcceptances = user.noticeAcceptances.filter(
+      ({ version }) =>
+        !stored.noticeAcceptances.some((acceptance) => acceptance.version === version),
+    );
     const newAccounts = user.accounts.filter(
       ({ id }) => !stored.accounts.some((account) => account.id === id),
     );
@@ -84,6 +89,7 @@ export class InMemoryUsers implements UserRepository {
       ...user,
       timeZone,
       channelIdentities,
+      noticeAcceptances: [...stored.noticeAcceptances, ...newAcceptances],
       defaultAccountId: stored.defaultAccountId ?? user.defaultAccountId,
       accounts: [...stored.accounts, ...newAccounts],
     });
