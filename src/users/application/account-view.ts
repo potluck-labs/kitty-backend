@@ -1,11 +1,6 @@
+import type { AccountSums } from '../../ledger/application/front-desk.js';
 import type { Id } from '../../shared/ids.js';
 import type { Account, User } from '../domain/user.js';
-
-/** What the ledger's front desk says an Account's Postings sum to, in cents. */
-interface Sums {
-  readonly balance: number;
-  readonly openingBalance: number | null;
-}
 
 /** One of the User's Accounts with its Account balance, as every use case returns it. */
 export interface AccountView {
@@ -28,23 +23,33 @@ export interface AccountView {
 export function accountView(
   user: User,
   account: Account,
-  sums: ReadonlyMap<Id, Sums>,
+  sums: ReadonlyMap<Id, AccountSums>,
 ): AccountView {
-  const isUntracked = account.id === user.untrackedMoneyId;
-  // Untracked money has no Postings until something is recorded on it. Every other Account has
-  // had its opening ones since it was added (local ADR 0007).
-  const untrackedAtZero = { balance: 0, openingBalance: null };
-  const accountSums = sums.get(account.id) ?? (isUntracked ? untrackedAtZero : undefined);
-  if (accountSums === undefined) {
-    throw new Error('An Account other than Untracked money has no Postings.');
-  }
+  const { balance, openingBalance } = sumsOf(user, account, sums);
   return {
     id: account.id,
     name: account.name,
-    balance: accountSums.balance,
-    openingBalance: accountSums.openingBalance,
+    balance,
+    openingBalance,
     isDefault: account.id === user.defaultAccountId,
-    isUntracked,
+    isUntracked: account.id === user.untrackedMoneyId,
     closedAt: account.closedAt,
   };
+}
+
+/**
+ * The sums of one of the User's Accounts, out of what `LedgerFrontDesk.balancesOf` returned.
+ * Throws when an Account that must have Postings has none.
+ */
+export function sumsOf(
+  user: User,
+  account: Account,
+  sums: ReadonlyMap<Id, AccountSums>,
+): AccountSums {
+  const accountSums = sums.get(account.id);
+  if (accountSums !== undefined) return accountSums;
+  // Untracked money has no Postings until something is recorded on it. Every other Account has
+  // had its opening ones since it was added (local ADR 0007).
+  if (account.id === user.untrackedMoneyId) return { balance: 0, openingBalance: null };
+  throw new Error('An Account other than Untracked money has no Postings.');
 }

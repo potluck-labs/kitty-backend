@@ -164,26 +164,19 @@ export function findRealAccount(user: User, id: Id): Account {
 export function renameAccount(user: User, id: Id, name: string): User {
   const account = findRealAccount(user, id);
   const others = user.accounts.filter((other) => other !== account);
-  const renamed = { ...account, name, nameKey: accountNameKey(name, others) };
-  return {
-    ...user,
-    accounts: user.accounts.map((candidate) => (candidate === account ? renamed : candidate)),
-  };
-}
-
-export interface AccountClosing {
-  readonly id: Id;
-  /** The Account balance now, in cents. */
-  readonly balance: number;
-  readonly closedAt: Date;
+  return withAccount(user, account, { name, nameKey: accountNameKey(name, others) });
 }
 
 /**
- * The User closes one of their Accounts. One that is closed already keeps its first closing time,
- * whatever its balance is now. Throws a named error for Untracked money, for the Default Account,
- * and for an Account balance that isn't zero, in this order.
+ * The User closes one of their Accounts. `balance` is its Account balance now, in cents. One that
+ * is closed already keeps its first closing time, whatever its balance is now. Throws a named
+ * error for Untracked money, for the Default Account, and for an Account balance that isn't zero,
+ * in this order.
  */
-export function closeAccount(user: User, { id, balance, closedAt }: AccountClosing): User {
+export function closeAccount(
+  user: User,
+  { id, balance, closedAt }: { id: Id; balance: number; closedAt: Date },
+): User {
   const account = findRealAccount(user, id);
   if (account.closedAt !== null) return user;
   if (account.id === user.defaultAccountId) {
@@ -192,10 +185,19 @@ export function closeAccount(user: User, { id, balance, closedAt }: AccountClosi
   if (balance !== 0) {
     throw new Conflict('account_not_empty', 'The Account balance is not zero.');
   }
+  return withAccount(user, account, { closedAt });
+}
+
+/** The User with these changes to one of their Accounts, which must come from `user.accounts`. */
+function withAccount(
+  user: User,
+  account: Account,
+  changes: Partial<Omit<Account, 'id' | 'openedAt'>>,
+): User {
   return {
     ...user,
     accounts: user.accounts.map((candidate) =>
-      candidate === account ? { ...account, closedAt } : candidate,
+      candidate === account ? { ...account, ...changes } : candidate,
     ),
   };
 }

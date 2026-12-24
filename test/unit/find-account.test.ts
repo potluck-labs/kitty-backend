@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { problemResponse } from '../../src/http/problem.filter.js';
+import { NotFound } from '../../src/shared/refusals.js';
 import {
   type Account,
   findAccount,
@@ -43,16 +43,6 @@ function ana(): User {
   return { ...user, defaultAccountId: BANK.id, accounts: [...user.accounts, BANK, OLD_CARD] };
 }
 
-/** The problem a User gets when this refuses their request. */
-function problemOf(refused: () => unknown): unknown {
-  try {
-    refused();
-  } catch (error) {
-    return JSON.parse(problemResponse(error).body);
-  }
-  return expect.fail('Nothing was refused.');
-}
-
 describe("finding one of the User's own Accounts", () => {
   it('finds open and Closed ones, and Untracked money', () => {
     expect(findAccount(ana(), 'ana-bank')).toEqual(BANK);
@@ -60,11 +50,8 @@ describe("finding one of the User's own Accounts", () => {
     expect(findAccount(ana(), 'ana-untracked')).toMatchObject({ name: 'Untracked' });
   });
 
-  it('refuses an Account the User does not have with 404 not_found', () => {
-    expect(problemOf(() => findAccount(ana(), 'bea-bank'))).toMatchObject({
-      status: 404,
-      code: 'not_found',
-    });
+  it('refuses an Account the User does not have as not found', () => {
+    expect(() => findAccount(ana(), 'bea-bank')).toThrow(NotFound);
   });
 });
 
@@ -74,17 +61,13 @@ describe("finding a real Account of the User's own", () => {
     expect(findRealAccount(ana(), 'ana-old-card')).toEqual(OLD_CARD);
   });
 
-  it("refuses the User's Untracked money with 409 untracked_money_restricted", () => {
-    expect(problemOf(() => findRealAccount(ana(), 'ana-untracked'))).toMatchObject({
-      status: 409,
-      code: 'untracked_money_restricted',
-    });
+  it("refuses the User's Untracked money", () => {
+    expect(() => findRealAccount(ana(), 'ana-untracked')).toThrow(
+      expect.objectContaining({ code: 'untracked_money_restricted' }),
+    );
   });
 
-  it("refuses another User's Untracked money with 404 not_found, as any id it can't find", () => {
-    expect(problemOf(() => findRealAccount(ana(), 'bea-untracked'))).toMatchObject({
-      status: 404,
-      code: 'not_found',
-    });
+  it("refuses another User's Untracked money as not found, as any id it can't find", () => {
+    expect(() => findRealAccount(ana(), 'bea-untracked')).toThrow(NotFound);
   });
 });
