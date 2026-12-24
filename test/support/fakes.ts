@@ -29,6 +29,11 @@ export function countingRandom(): Random {
   };
 }
 
+/** Sorts as `order by id` does. */
+function byId(a: { readonly id: Id }, b: { readonly id: Id }): number {
+  return a.id < b.id ? -1 : 1;
+}
+
 /** Runs the work as it is. The adapter tests check that a database transaction undoes it. */
 export const passThroughUnitOfWork: UnitOfWork = {
   allOrNothing: (work) => work(),
@@ -88,7 +93,7 @@ export class InMemoryUsers implements UserRepository {
       ...structuredClone(user),
       accounts: structuredClone(user.accounts)
         .filter((account) => !this.deletedAccounts.has(account.id))
-        .sort((a, b) => (a.id < b.id ? -1 : 1)),
+        .sort(byId),
     };
     for (const identity of loaded.channelIdentities) {
       this.usernamesAsLoaded.set(identity, identity.username);
@@ -145,16 +150,23 @@ export class InMemoryGroups implements GroupRepository {
 
   findById(id: Id): Promise<Group | undefined> {
     const group = this.groups.get(id);
-    return Promise.resolve(group === undefined ? undefined : structuredClone(group));
+    return Promise.resolve(group === undefined ? undefined : this.loaded(group));
   }
 
   listForUser(userId: Id): Promise<Group[]> {
     // A `Group` here has only current Members and hasn't ended, so there is nothing to leave out.
     return Promise.resolve(
-      structuredClone([...this.groups.values()])
+      [...this.groups.values()]
         .filter((group) => group.members.some((member) => member.userId === userId))
-        .sort((a, b) => (a.id < b.id ? -1 : 1)),
+        .map((group) => this.loaded(group))
+        .sort(byId),
     );
+  }
+
+  /** A copy with the Members in the order the adapter reads them. */
+  private loaded(group: Group): Group {
+    const copy = structuredClone(group);
+    return { ...copy, members: copy.members.toSorted(byId) };
   }
 
   all(): Group[] {
