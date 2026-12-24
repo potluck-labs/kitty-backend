@@ -16,6 +16,11 @@ export class TestContract extends Contract {
     );
   }
 
+  /** The contract's `info.description`, in Markdown. */
+  get description(): string {
+    return (this.document.info as JsonObject).description as string;
+  }
+
   /** Returns one message per way the response breaks the contract, or an empty list. */
   checkResponse(operationId: string, response: ContractResponse): string[] {
     const responsesPointer = `${this.pointerTo(operationId)}/responses`;
