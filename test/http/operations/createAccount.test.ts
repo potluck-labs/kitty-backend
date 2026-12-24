@@ -73,8 +73,9 @@ describe('POST /v1/me/accounts', () => {
 
   it.each([
     ['🏠🏠', 'name_invalid'],
+    ['Visa\u0000', 'name_invalid'],
     ['Untracked', 'name_reserved'],
-  ])('refuses the name %s with 422 %s', async (name, code) => {
+  ])('refuses the name %j with 422 %s', async (name, code) => {
     const { actor } = await signedUpActor(app);
 
     const response = await createAccount(actor, { name });

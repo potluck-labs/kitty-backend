@@ -122,7 +122,10 @@ describe('adding an Account', () => {
     ['a'.repeat(65), 'name_invalid'],
     ['Untracked', 'name_reserved'],
     ['un-tracked', 'name_reserved'],
-  ])('refuses the name %s with %s', async (name, code) => {
+    // Postgres stores no NUL character, and half of a surrogate pair only damaged.
+    ['Visa\u0000', 'name_invalid'],
+    ['Cash\ud800', 'name_invalid'],
+  ])('refuses the name %j with %s', async (name, code) => {
     const { add, ana, books } = await setUp();
 
     await expect(add(name)).rejects.toMatchObject({ errors: [{ field: 'name', code }] });

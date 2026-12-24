@@ -140,13 +140,21 @@ export function addAccount(user: User, { id, name, openedAt }: NewAccount): User
 /** The match key of a name an Account may have. Any other name fails. */
 function accountNameKey(name: string): string {
   const key = matchKey(name);
-  if (key === '' || Array.from(name).length > MAX_ACCOUNT_NAME_LENGTH) {
+  if (key === '' || Array.from(name).length > MAX_ACCOUNT_NAME_LENGTH || !canBeStoredAsSent(name)) {
     throw new ValidationFailed([{ field: 'name', code: 'name_invalid' }]);
   }
   if (key === matchKey(UNTRACKED_MONEY_NAME)) {
     throw new ValidationFailed([{ field: 'name', code: 'name_reserved' }]);
   }
   return key;
+}
+
+/**
+ * Whether Postgres can store this text unchanged. It refuses a NUL character, and half of a
+ * surrogate pair turns into U+FFFD on the way there. JSON can carry both.
+ */
+function canBeStoredAsSent(text: string): boolean {
+  return !text.includes('\u0000') && text.isWellFormed();
 }
 
 /**
