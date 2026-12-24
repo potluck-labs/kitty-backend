@@ -2,21 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { matchKey } from '../../src/shared/match-key.js';
 import { contract } from '../support/contract.js';
 import {
-  type NameMatchingRow,
+  loadTable,
   readNameMatchingTable,
   readUnicodeVersion,
 } from '../support/contract-sections.js';
 
 // The table in the "Name matching" section of `contracts/channel-api.yaml`. The bot runs the same
 // table, so a row added in `kitty` becomes a case here with the next copy of the contract.
-// A table that can't be read fails the first test below instead of the file's loading.
-let rows: NameMatchingRow[] = [];
-let tableError: Error | undefined;
-try {
-  rows = readNameMatchingTable(contract.description);
-} catch (error) {
-  tableError = error instanceof Error ? error : new Error(String(error));
-}
+const { rows, tableError } = loadTable(() => readNameMatchingTable(contract.description));
 
 describe('matchKey', () => {
   it('reads the table from the contract', () => {

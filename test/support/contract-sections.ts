@@ -41,6 +41,18 @@ export function readDateTable(description: string): DateRow[] {
 }
 
 /**
+ * Reads a table for `it.each`, which needs the rows while the test file loads. A table that can't
+ * be read gives no rows and its error, so that a test can fail instead of the file's loading.
+ */
+export function loadTable<Row>(read: () => Row[]): { rows: Row[]; tableError?: Error } {
+  try {
+    return { rows: read() };
+  } catch (error) {
+    return { rows: [], tableError: error instanceof Error ? error : new Error(String(error)) };
+  }
+}
+
+/**
  * Reads the exact value `process.versions.unicode` must report, from the backticked string after
  * "`process.versions.unicode` (Node) is not " in the "Name matching" section. Throws when the
  * section doesn't name that value.
