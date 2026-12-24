@@ -7,7 +7,6 @@ import { ActorGuard, NeedsUser, NoticeExempt } from '../../src/http/actor.js';
 import { HealthController } from '../../src/health/health.controller.js';
 import { apiKeyCheck } from '../../src/http/api-key.js';
 import { problemResponse } from '../../src/http/problem.filter.js';
-import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { PrivacyNoticeController } from '../../src/users/adapters/http/privacy-notice.controller.js';
 import { UsersController } from '../../src/users/adapters/http/users.controller.js';
 import { NoticeAcceptancesController } from '../../src/users/adapters/http/notice-acceptances.controller.js';
@@ -19,9 +18,8 @@ import { TEST_CHANNEL_API_KEY } from '../support/channel-api-key.js';
 import { contract } from '../support/contract.js';
 import {
   countingRandom,
+  fakeLedger,
   fixedClock,
-  InMemoryBooks,
-  InMemoryCategories,
   InMemoryGroups,
   InMemoryUsers,
   passThroughUnitOfWork,
@@ -38,7 +36,7 @@ async function setUp() {
   await new SignUp(
     users,
     new GroupsFrontDesk(new InMemoryGroups(), clock, random),
-    new LedgerFrontDesk(new InMemoryCategories(), new InMemoryBooks(), clock, random),
+    fakeLedger({ clock, random }),
     passThroughUnitOfWork,
     notices,
     clock,

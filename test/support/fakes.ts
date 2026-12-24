@@ -2,6 +2,7 @@ import type { GroupRepository } from '../../src/groups/application/group-reposit
 import type { Group } from '../../src/groups/domain/group.js';
 import type { BookRepository } from '../../src/ledger/application/book-repository.js';
 import type { CategoryRepository } from '../../src/ledger/application/category-repository.js';
+import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
 import type { Book } from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
@@ -269,4 +270,19 @@ export class InMemoryBooks implements BookRepository {
   allOpenings(): AccountOpening[] {
     return [...this.openings];
   }
+}
+
+/** The ledger's front desk over fakes. Pass the ones the test looks into. */
+export function fakeLedger({
+  clock,
+  random,
+  categories = new InMemoryCategories(),
+  books = new InMemoryBooks(),
+}: {
+  clock: Clock;
+  random: Random;
+  categories?: InMemoryCategories;
+  books?: InMemoryBooks;
+}): LedgerFrontDesk {
+  return new LedgerFrontDesk(categories, books, clock, random);
 }

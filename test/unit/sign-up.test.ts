@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
-import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { type SignUpRequest, SignUp } from '../../src/users/application/sign-up.js';
 import {
   countingRandom,
+  fakeLedger,
   fixedClock,
-  InMemoryBooks,
   InMemoryCategories,
   InMemoryGroups,
   InMemoryUsers,
@@ -25,7 +24,7 @@ function setUp() {
   const signUp = new SignUp(
     users,
     new GroupsFrontDesk(groups, clock, random),
-    new LedgerFrontDesk(categories, new InMemoryBooks(), clock, random),
+    fakeLedger({ clock, random, categories }),
     passThroughUnitOfWork,
     [
       { version: 1, markdown: 'Version 1' },

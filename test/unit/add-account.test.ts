@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { AddAccount } from '../../src/users/application/add-account.js';
 import { type Account, newUser, type User } from '../../src/users/domain/user.js';
 import {
   countingRandom,
+  fakeLedger,
   fixedClock,
   InMemoryBooks,
-  InMemoryCategories,
   InMemoryUsers,
   passThroughUnitOfWork,
 } from '../support/fakes.js';
@@ -22,7 +21,7 @@ async function setUp(accounts: readonly Account[] = []) {
   const books = new InMemoryBooks();
   const clock = fixedClock(NOW);
   const random = countingRandom();
-  const ledger = new LedgerFrontDesk(new InMemoryCategories(), books, clock, random);
+  const ledger = fakeLedger({ clock, random, books });
   const newAna = newUser({
     ids: {
       user: 'ana',
