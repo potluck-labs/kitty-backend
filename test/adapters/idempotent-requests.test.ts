@@ -1,15 +1,10 @@
 import { createHash } from 'node:crypto';
-import { Test, type TestingModule } from '@nestjs/testing';
-import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AppModule } from '../../src/app.module.js';
-import { Contract } from '../../src/contract/contract.js';
 import type { HttpResponse } from '../../src/http/http-response.js';
 import { type IdempotentRequest, IdempotentRequests } from '../../src/http/idempotent-requests.js';
 import { RequestInProgress } from '../../src/http/problems.js';
 import { ValidationFailed } from '../../src/shared/refusals.js';
-import { systemRandom } from '../../src/shared/random.js';
-import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
+import { type Backend, startBackend } from '../support/backend.js';
 
 const START = new Date('2026-12-17T12:00:00Z');
 const SECOND = 1000;
@@ -17,31 +12,17 @@ const HOUR = 60 * 60 * SECOND;
 
 /** The stored-response store, logged in as `kitty_app`, with a clock the tests move. */
 describe('idempotent requests against Postgres', () => {
-  let postgres: StartedPostgreSqlContainer;
-  let moduleRef: TestingModule;
+  let backend: Backend;
   let requests: IdempotentRequests;
   let now = START;
 
   beforeAll(async () => {
-    postgres = await startPostgres();
-    await migrate(postgres);
-    moduleRef = await Test.createTestingModule({
-      imports: [
-        AppModule.forRoot({
-          databaseUrl: await appDatabaseUrl(postgres),
-          contract: new Contract(),
-          clock: { now: () => new Date(now) },
-          random: systemRandom,
-        }),
-      ],
-    }).compile();
-    await moduleRef.init();
-    requests = moduleRef.get(IdempotentRequests, { strict: false });
+    backend = await startBackend({ clock: { now: () => new Date(now) } });
+    requests = backend.get(IdempotentRequests);
   });
 
   afterAll(async () => {
-    await moduleRef.close();
-    await postgres.stop();
+    await backend.stop();
   });
 
   let nextKey = 1;
