@@ -160,6 +160,35 @@ export function findRealAccount(user: User, id: Id): Account {
   return account;
 }
 
+export interface AccountClosing {
+  readonly id: Id;
+  /** The Account balance now, in cents. */
+  readonly balance: number;
+  readonly closedAt: Date;
+}
+
+/**
+ * The User closes one of their Accounts. One that is closed already keeps its first closing time,
+ * whatever its balance is now. Throws a named error for Untracked money, for the Default Account,
+ * and for an Account balance that isn't zero, in this order.
+ */
+export function closeAccount(user: User, { id, balance, closedAt }: AccountClosing): User {
+  const account = findRealAccount(user, id);
+  if (account.closedAt !== null) return user;
+  if (account.id === user.defaultAccountId) {
+    throw new Conflict('default_account', "The Default Account can't be closed.");
+  }
+  if (balance !== 0) {
+    throw new Conflict('account_not_empty', 'The Account balance is not zero.');
+  }
+  return {
+    ...user,
+    accounts: user.accounts.map((candidate) =>
+      candidate === account ? { ...account, closedAt } : candidate,
+    ),
+  };
+}
+
 /** The match key of a name an Account may have. Any other name fails. */
 function accountNameKey(name: string): string {
   const key = matchKey(name);

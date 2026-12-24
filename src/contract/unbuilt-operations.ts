@@ -30,7 +30,6 @@ export const UNBUILT_OPERATIONS: readonly string[] = [
   'deleteCategory',
   'updateAccount',
   'deleteAccount',
-  'closeAccount',
   'reopenAccount',
   'setDefaultAccount',
   'createTransaction',
