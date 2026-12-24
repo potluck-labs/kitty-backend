@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  readDateTable,
   readNameMatchingTable,
   readTimeZoneDataVersion,
   readUnicodeVersion,
@@ -92,5 +93,43 @@ describe('readNameMatchingTable', () => {
   it('fails when the table has no rows', () => {
     const description = '## Name matching\n\n| Input | Key | Note |\n|---|---|---|\n\nText.\n';
     expect(() => readNameMatchingTable(description)).toThrow(/no rows/);
+  });
+});
+
+describe('readDateTable', () => {
+  const table = [
+    '| Time zone | Local date and time | Moment (UTC) | Transaction date | Note |',
+    '|---|---|---|---|---|',
+    '| `Europe/Berlin` | `2026-12-01 00:30` | `2026-11-30T23:30:00Z` | `2026-12-01` | A note. |',
+    '| `Europe/Berlin` | `2026-11-02` | `2026-11-02T11:00:00Z` | `2026-11-02` | |',
+  ].join('\n');
+
+  it('reads the time zone, the moment, and the Transaction date of each row', () => {
+    const description = `## Name matching\n\nText.\n\n## Dates\n\nSome text.\n\n${table}\n\n## Errors\n`;
+    expect(readDateTable(description)).toEqual([
+      { timeZone: 'Europe/Berlin', moment: '2026-11-30T23:30:00Z', transactionDate: '2026-12-01' },
+      { timeZone: 'Europe/Berlin', moment: '2026-11-02T11:00:00Z', transactionDate: '2026-11-02' },
+    ]);
+  });
+
+  it('ignores a table in another section', () => {
+    const description = `## Dates\n\nNo table yet.\n\n## Errors\n\n${table}\n`;
+    expect(() => readDateTable(description)).toThrow(/"## Dates" section has no table/);
+  });
+
+  it('fails when a column is missing', () => {
+    const description =
+      '## Dates\n\n| Time zone | Transaction date |\n|---|---|\n| `UTC` | `x` |\n';
+    expect(() => readDateTable(description)).toThrow(/Moment \(UTC\)/);
+  });
+
+  it('fails when a row is missing a cell', () => {
+    const description = `## Dates\n\n${table}\n| \`Europe/Berlin\` |\n`;
+    expect(() => readDateTable(description)).toThrow(/"## Dates" table is missing a cell/);
+  });
+
+  it('fails when the table has no rows', () => {
+    const header = table.split('\n').slice(0, 2).join('\n');
+    expect(() => readDateTable(`## Dates\n\n${header}\n\nText.\n`)).toThrow(/no rows/);
   });
 });
