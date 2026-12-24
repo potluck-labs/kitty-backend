@@ -14,7 +14,11 @@ _Avoid_: Platform, client, frontend, messenger
 
 **Channel identity**:
 A User's account in one Channel, such as a Telegram account. A User can have several, one per Channel.
-_Avoid_: Telegram user, login, handle
+_Avoid_: Telegram user, login
+
+**Username**:
+A Channel identity's public name in its Channel, such as a Telegram @username. Kitty keeps only the latest one, without the @. A Channel identity may have none, and one Username names at most one Channel identity in a Channel at a time, ignoring case.
+_Avoid_: Handle, nickname
 
 **Group**:
 A set of one or more people who record shared Transactions together.
@@ -171,3 +175,9 @@ _Avoid_: Category spend, category sum
 **Merchant**:
 The store or business an Expense was paid to.
 _Avoid_: Shop, vendor, store name
+
+## Data protection
+
+**Log rule**:
+Logs and crash reports name a User or a Placeholder Member only by their internal id, never by their name, their id in a Channel, their Username, or an amount.
+_Avoid_: PII filter, privacy rule
