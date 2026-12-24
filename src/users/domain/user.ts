@@ -109,6 +109,11 @@ export function acceptNotice(user: User, version: number, acceptedAt: Date): Use
   return { ...user, noticeAcceptances: [...user.noticeAcceptances, { version, acceptedAt }] };
 }
 
+/** The User is in this time zone now. Transaction dates that are already stored stay (ADR 0014). */
+export function changeTimeZone(user: User, timeZone: string): User {
+  return { ...user, timeZone };
+}
+
 /**
  * The privacy notice version the User must accept before they act, or undefined when their
  * latest accepted version is the one in force. A User with no accepted notice must accept it.
