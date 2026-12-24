@@ -1,6 +1,9 @@
 import type { GroupRepository } from '../../src/groups/application/group-repository.js';
 import type { Group } from '../../src/groups/domain/group.js';
-import type { AccountBalances } from '../../src/ledger/application/account-balances.js';
+import type {
+  AccountBalances,
+  AccountSums,
+} from '../../src/ledger/application/account-balances.js';
 import type { BookRepository } from '../../src/ledger/application/book-repository.js';
 import type { CategoryRepository } from '../../src/ledger/application/category-repository.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
@@ -245,21 +248,17 @@ export class InMemoryBooks implements BookRepository {
 export class InMemoryAccountBalances implements AccountBalances {
   constructor(private readonly books: InMemoryBooks) {}
 
-  balancesOf(accountIds: readonly Id[]): Promise<Map<Id, number>> {
-    const openings = this.books.allOpenings();
-    const postings = openings.flatMap((opening) => opening.postings);
-    return Promise.resolve(
-      new Map(
-        openings
-          .filter(({ accountId }) => accountIds.includes(accountId))
-          .map(({ accountId, ledgerAccountId }) => [
-            accountId,
-            postings
-              .filter((posting) => posting.ledgerAccountId === ledgerAccountId)
-              .reduce((sum, { amount }) => sum + amount, 0),
-          ]),
-      ),
-    );
+  balancesOf(accountIds: readonly Id[]): Promise<Map<Id, AccountSums>> {
+    const sums = new Map<Id, AccountSums>();
+    for (const { accountId, ledgerAccountId, postings } of this.books.allOpenings()) {
+      if (!accountIds.includes(accountId)) continue;
+      // The fake Books hold only openings, so an Account's balance is its opening balance.
+      const openingBalance = postings
+        .filter((posting) => posting.ledgerAccountId === ledgerAccountId)
+        .reduce((sum, { amount }) => sum + amount, 0);
+      sums.set(accountId, { balance: openingBalance, openingBalance });
+    }
+    return Promise.resolve(sums);
   }
 }
 
