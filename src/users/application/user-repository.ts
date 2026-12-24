@@ -14,14 +14,15 @@ export interface UserRepository {
    */
   add(user: User): Promise<void>;
   /**
-   * Saves the changes to a User that `add` saved before: their Channel identities' usernames,
-   * their new accepted notice records, their new Accounts, and their first Default Account. The
-   * change that lets a User change something else saves that here too.
+   * Saves the changes to a User that `add` saved before: their time zone, their Channel
+   * identities' usernames, their new accepted notice records, their new Accounts, and their
+   * first Default Account. The change that lets a User change something else saves that here too.
    *
-   * Only a username that changed since `findById` loaded the User is written, so saving a User
-   * loaded before someone else took one of their usernames does not take it back. For the same
-   * reason, an Account that is already saved and a Default Account that is already set stay as
-   * they are.
+   * Only a time zone or a username that changed since `findById` loaded the User is written. So
+   * saving a User loaded before another request set their time zone does not set it back, and
+   * saving one loaded before someone else took one of their usernames does not take it back. For
+   * the same reason, an Account that is already saved and a Default Account that is already set
+   * stay as they are.
    */
   save(user: User): Promise<void>;
   findById(id: Id): Promise<User | undefined>;

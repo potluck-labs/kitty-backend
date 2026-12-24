@@ -5,7 +5,12 @@ import { CurrentDatabase } from '../../database/transactions.js';
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { UserRepository } from '../application/user-repository.js';
-import { AlreadyRegistered, type ChannelIdentity, type User } from '../domain/user.js';
+import {
+  AlreadyRegistered,
+  type ChannelIdentity,
+  type NoticeAcceptance,
+  type User,
+} from '../domain/user.js';
 
 /** Users in `users`, `channel_identities`, `notice_acceptances`, and `accounts`. */
 @Injectable()
@@ -15,6 +20,12 @@ export class KyselyUserRepository implements UserRepository {
    * loaded identity in place, so `save` writes only the usernames that are not in here.
    */
   private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
+  /**
+   * The time zone each User had when `findById` loaded them, by each of their accepted notice
+   * records. The domain makes a new `User` for every change, but never replaces one of those
+   * records, and every User has one. So `save` finds what was loaded after any change.
+   */
+  private readonly timeZonesAsLoaded = new WeakMap<NoticeAcceptance, string>();
 
   constructor(private readonly database: CurrentDatabase) {}
 
@@ -60,6 +71,19 @@ export class KyselyUserRepository implements UserRepository {
   }
 
   async save(user: User): Promise<void> {
+    // Another request may have changed the time zone since this User was loaded. Writing the
+    // loaded one again would undo that, so only a change is written.
+    const timeZoneChanged = user.noticeAcceptances.every(
+      (acceptance) => this.timeZonesAsLoaded.get(acceptance) !== user.timeZone,
+    );
+    if (timeZoneChanged) {
+      await this.database
+        .get()
+        .updateTable('users')
+        .set({ time_zone: user.timeZone })
+        .where('id', '=', user.id)
+        .execute();
+    }
     for (const identity of user.channelIdentities) {
       // Another User may have taken this username since this one was loaded, which removed it
       // from this identity. Writing it again would take it back, so only a change is written.
@@ -197,6 +221,13 @@ export class KyselyUserRepository implements UserRepository {
     for (const identity of channelIdentities) {
       this.usernamesAsLoaded.set(identity, identity.username);
     }
+    const noticeAcceptances = acceptances.map((acceptance): NoticeAcceptance => ({
+      version: acceptance.version,
+      acceptedAt: acceptance.accepted_at,
+    }));
+    for (const acceptance of noticeAcceptances) {
+      this.timeZonesAsLoaded.set(acceptance, row.time_zone);
+    }
 
     return {
       id: row.id,
@@ -205,10 +236,7 @@ export class KyselyUserRepository implements UserRepository {
       untrackedMoneyId: row.untracked_money_id,
       defaultAccountId: row.default_account_id,
       channelIdentities,
-      noticeAcceptances: acceptances.map((acceptance) => ({
-        version: acceptance.version,
-        acceptedAt: acceptance.accepted_at,
-      })),
+      noticeAcceptances,
       accounts: accounts.map((account) => ({
         id: account.id,
         name: account.name,

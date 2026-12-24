@@ -11,7 +11,12 @@ import type { Id } from '../../src/shared/ids.js';
 import type { Random } from '../../src/shared/random.js';
 import type { UnitOfWork } from '../../src/shared/unit-of-work.js';
 import type { UserRepository } from '../../src/users/application/user-repository.js';
-import { AlreadyRegistered, type ChannelIdentity, type User } from '../../src/users/domain/user.js';
+import {
+  AlreadyRegistered,
+  type ChannelIdentity,
+  type NoticeAcceptance,
+  type User,
+} from '../../src/users/domain/user.js';
 
 // In-memory fakes for use-case tests (ADR 0007). Each behaves as its database adapter does.
 
@@ -46,6 +51,7 @@ export class InMemoryUsers implements UserRepository {
   private readonly users = new Map<Id, User>();
   private readonly deletedAccounts = new Set<Id>();
   private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
+  private readonly timeZonesAsLoaded = new WeakMap<NoticeAcceptance, string>();
 
   add(user: User): Promise<void> {
     for (const identity of user.channelIdentities) {
@@ -60,7 +66,12 @@ export class InMemoryUsers implements UserRepository {
   save(user: User): Promise<void> {
     const stored = this.users.get(user.id);
     if (stored === undefined) return Promise.reject(new Error('The User was never added.'));
-    // Like the adapter, a username that did not change since `findById` is not written again.
+    // Like the adapter, a time zone or a username that did not change since `findById` is not
+    // written again.
+    const timeZoneChanged = user.noticeAcceptances.every(
+      (acceptance) => this.timeZonesAsLoaded.get(acceptance) !== user.timeZone,
+    );
+    const timeZone = timeZoneChanged ? user.timeZone : stored.timeZone;
     const channelIdentities = user.channelIdentities.map((identity) =>
       this.usernamesAsLoaded.get(identity) === identity.username
         ? (stored.channelIdentities.find((candidate) => candidate.id === identity.id) ?? identity)
@@ -71,6 +82,7 @@ export class InMemoryUsers implements UserRepository {
     );
     this.store({
       ...user,
+      timeZone,
       channelIdentities,
       defaultAccountId: stored.defaultAccountId ?? user.defaultAccountId,
       accounts: [...stored.accounts, ...newAccounts],
@@ -108,6 +120,9 @@ export class InMemoryUsers implements UserRepository {
     };
     for (const identity of loaded.channelIdentities) {
       this.usernamesAsLoaded.set(identity, identity.username);
+    }
+    for (const acceptance of loaded.noticeAcceptances) {
+      this.timeZonesAsLoaded.set(acceptance, loaded.timeZone);
     }
     return Promise.resolve(loaded);
   }
