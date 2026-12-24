@@ -2,6 +2,10 @@ import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
 import {
+  ACCOUNT_BALANCES,
+  type AccountBalances,
+} from '../../src/ledger/application/account-balances.js';
+import {
   BOOK_REPOSITORY,
   type BookRepository,
 } from '../../src/ledger/application/book-repository.js';
@@ -166,13 +170,13 @@ describe('adding an Account against Postgres', () => {
         await books.addOpening(opening);
         throw new Error('The step failed after writing its rows.');
       },
-      balancesOf: (accountIds) => books.balancesOf(accountIds),
     };
     const addAccount = new AddAccount(
       users,
       new LedgerFrontDesk(
         backend.get<CategoryRepository>(CATEGORY_REPOSITORY),
         failingBooks,
+        backend.get<AccountBalances>(ACCOUNT_BALANCES),
         systemClock,
         systemRandom,
       ),

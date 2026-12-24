@@ -1,5 +1,6 @@
 import type { GroupRepository } from '../../src/groups/application/group-repository.js';
 import type { Group } from '../../src/groups/domain/group.js';
+import type { AccountBalances } from '../../src/ledger/application/account-balances.js';
 import type { BookRepository } from '../../src/ledger/application/book-repository.js';
 import type { CategoryRepository } from '../../src/ledger/application/category-repository.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
@@ -245,11 +246,27 @@ export class InMemoryBooks implements BookRepository {
     return Promise.resolve();
   }
 
+  /** A User's Book, so a test can check what is on its Ledger accounts. */
+  bookOf(userId: Id): Book | undefined {
+    return this.books.get(userId);
+  }
+
+  /** Every Account's opening, the oldest first. */
+  allOpenings(): AccountOpening[] {
+    return [...this.openings];
+  }
+}
+
+/** Sums the Postings in the fake Books, as the adapter sums the rows that `BookRepository` saved. */
+export class InMemoryAccountBalances implements AccountBalances {
+  constructor(private readonly books: InMemoryBooks) {}
+
   balancesOf(accountIds: readonly Id[]): Promise<Map<Id, number>> {
-    const postings = this.openings.flatMap((opening) => opening.postings);
+    const openings = this.books.allOpenings();
+    const postings = openings.flatMap((opening) => opening.postings);
     return Promise.resolve(
       new Map(
-        this.openings
+        openings
           .filter(({ accountId }) => accountIds.includes(accountId))
           .map(({ accountId, ledgerAccountId }) => [
             accountId,
@@ -259,16 +276,6 @@ export class InMemoryBooks implements BookRepository {
           ]),
       ),
     );
-  }
-
-  /** A User's Book, so a test can check what is on its Ledger accounts. */
-  bookOf(userId: Id): Book | undefined {
-    return this.books.get(userId);
-  }
-
-  /** Every Account's opening, the oldest first. */
-  allOpenings(): AccountOpening[] {
-    return [...this.openings];
   }
 }
 
@@ -284,5 +291,5 @@ export function fakeLedger({
   categories?: InMemoryCategories;
   books?: InMemoryBooks;
 }): LedgerFrontDesk {
-  return new LedgerFrontDesk(categories, books, clock, random);
+  return new LedgerFrontDesk(categories, books, new InMemoryAccountBalances(books), clock, random);
 }
