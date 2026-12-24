@@ -23,6 +23,12 @@ export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface AccountOpenings {
+  account_id: string;
+  id: string;
+  opened_on: Timestamp;
+}
+
 export interface Accounts {
   closed_at: Timestamp | null;
   deleted_at: Timestamp | null;
@@ -97,11 +103,12 @@ export interface NoticeAcceptances {
 }
 
 export interface Postings {
+  account_opening_id: string | null;
   amount: number;
   id: string;
   ledger_account_id: string;
-  revision_number: number;
-  transaction_id: string;
+  revision_number: number | null;
+  transaction_id: string | null;
 }
 
 export interface TransactionRevisions {
@@ -135,6 +142,7 @@ export interface Users {
 }
 
 export interface DB {
+  account_openings: AccountOpenings;
   accounts: Accounts;
   books: Books;
   categories: Categories;

@@ -27,16 +27,29 @@ DECLARE
   total bigint;
 BEGIN
   SELECT book_id INTO book FROM ledger_accounts WHERE id = NEW.ledger_account_id;
-  SELECT sum(p.amount) INTO total
-    FROM postings p
-    JOIN ledger_accounts la ON la.id = p.ledger_account_id
-    WHERE p.transaction_id = NEW.transaction_id
-      AND p.revision_number = NEW.revision_number
-      AND la.book_id = book;
-  IF total <> 0 THEN
-    RAISE EXCEPTION 'The Postings of Book % on revision % of Transaction % sum to %, not 0.',
-        book, NEW.revision_number, NEW.transaction_id, total
-      USING ERRCODE = 'check_violation', CONSTRAINT = 'postings_sum_to_zero_per_book';
+  IF NEW.account_opening_id IS NULL THEN
+    SELECT sum(p.amount) INTO total
+      FROM postings p
+      JOIN ledger_accounts la ON la.id = p.ledger_account_id
+      WHERE p.transaction_id = NEW.transaction_id
+        AND p.revision_number = NEW.revision_number
+        AND la.book_id = book;
+    IF total <> 0 THEN
+      RAISE EXCEPTION 'The Postings of Book % on revision % of Transaction % sum to %, not 0.',
+          book, NEW.revision_number, NEW.transaction_id, total
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'postings_sum_to_zero_per_book';
+    END IF;
+  ELSE
+    SELECT sum(p.amount) INTO total
+      FROM postings p
+      JOIN ledger_accounts la ON la.id = p.ledger_account_id
+      WHERE p.account_opening_id = NEW.account_opening_id
+        AND la.book_id = book;
+    IF total <> 0 THEN
+      RAISE EXCEPTION 'The Postings of Book % on Account opening % sum to %, not 0.',
+          book, NEW.account_opening_id, total
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'postings_sum_to_zero_per_book';
+    END IF;
   END IF;
   RETURN NULL;
 END
@@ -46,6 +59,18 @@ $$;
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: account_openings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_openings (
+    id uuid NOT NULL,
+    account_id uuid NOT NULL,
+    opened_on date NOT NULL,
+    CONSTRAINT account_openings_id_check CHECK ((uuid_extract_version(id) = 7))
+);
+
 
 --
 -- Name: accounts; Type: TABLE; Schema: public; Owner: -
@@ -204,12 +229,14 @@ CREATE TABLE public.notice_acceptances (
 
 CREATE TABLE public.postings (
     id uuid NOT NULL,
-    transaction_id uuid NOT NULL,
-    revision_number integer NOT NULL,
+    transaction_id uuid,
+    revision_number integer,
+    account_opening_id uuid,
     ledger_account_id uuid NOT NULL,
     amount bigint NOT NULL,
     CONSTRAINT postings_amount_check CHECK ((amount <> 0)),
-    CONSTRAINT postings_id_check CHECK ((uuid_extract_version(id) = 7))
+    CONSTRAINT postings_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT postings_one_parent CHECK ((((transaction_id IS NOT NULL) AND (revision_number IS NOT NULL) AND (account_opening_id IS NULL)) OR ((transaction_id IS NULL) AND (revision_number IS NULL) AND (account_opening_id IS NOT NULL))))
 );
 
 
@@ -255,7 +282,7 @@ CREATE TABLE public.transactions (
     recorded_at timestamp with time zone NOT NULL,
     deleted_at timestamp with time zone,
     CONSTRAINT transactions_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT transactions_kind_check CHECK ((kind = ANY (ARRAY['expense'::text, 'transfer'::text, 'income'::text, 'loan'::text, 'settlement'::text, 'opening_balance'::text])))
+    CONSTRAINT transactions_kind_check CHECK ((kind = ANY (ARRAY['expense'::text, 'transfer'::text, 'income'::text, 'loan'::text, 'settlement'::text])))
 );
 
 
@@ -273,6 +300,22 @@ CREATE TABLE public.users (
     CONSTRAINT users_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT users_time_zone_check CHECK ((time_zone <> ''::text))
 );
+
+
+--
+-- Name: account_openings account_openings_account_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_openings
+    ADD CONSTRAINT account_openings_account_id_key UNIQUE (account_id);
+
+
+--
+-- Name: account_openings account_openings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_openings
+    ADD CONSTRAINT account_openings_pkey PRIMARY KEY (id);
 
 
 --
@@ -511,6 +554,13 @@ CREATE UNIQUE INDEX members_name_key ON public.members USING btree (group_id, na
 
 
 --
+-- Name: postings_account_opening_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX postings_account_opening_id_idx ON public.postings USING btree (account_opening_id);
+
+
+--
 -- Name: postings_ledger_account_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -536,6 +586,14 @@ CREATE INDEX transaction_revisions_happened_on_idx ON public.transaction_revisio
 --
 
 CREATE CONSTRAINT TRIGGER postings_sum_to_zero_per_book AFTER INSERT ON public.postings DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.postings_sum_to_zero_per_book();
+
+
+--
+-- Name: account_openings account_openings_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_openings
+    ADD CONSTRAINT account_openings_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.accounts(id);
 
 
 --
@@ -640,6 +698,14 @@ ALTER TABLE ONLY public.members
 
 ALTER TABLE ONLY public.notice_acceptances
     ADD CONSTRAINT notice_acceptances_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: postings postings_account_opening_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.postings
+    ADD CONSTRAINT postings_account_opening_id_fkey FOREIGN KEY (account_opening_id) REFERENCES public.account_openings(id);
 
 
 --
