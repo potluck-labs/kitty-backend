@@ -37,19 +37,24 @@ export function readNameMatchingTable(description: string): NameMatchingRow[] {
   return rows;
 }
 
+const NODE_VERSION_CLAUSE = '`process.versions.unicode` (Node) is not ';
+
 /**
- * Reads the Unicode version both services use from the sentence "Both services use Unicode X.Y."
- * in the "Name matching" section. Throws when the sentence isn't there.
+ * Reads the exact value `process.versions.unicode` must report, from the backticked string after
+ * "`process.versions.unicode` (Node) is not " in the "Name matching" section. Throws when the
+ * section doesn't name that value.
  */
 export function readUnicodeVersion(description: string): string {
-  const text = nameMatchingSection(description).join('\n');
-  const version = /Both services use Unicode (\d+\.\d+)\./.exec(text)?.[1];
-  if (version === undefined) {
+  const text = nameMatchingSection(description).join(' ');
+  const start = text.indexOf(NODE_VERSION_CLAUSE);
+  const version =
+    start === -1 ? undefined : /^`([^`]+)`/.exec(text.slice(start + NODE_VERSION_CLAUSE.length));
+  if (version?.[1] === undefined) {
     throw new Error(
-      `The "${SECTION_HEADING}" section has no sentence "Both services use Unicode X.Y."`,
+      `The "${SECTION_HEADING}" section names no value after "${NODE_VERSION_CLAUSE}".`,
     );
   }
-  return version;
+  return version[1];
 }
 
 /** The trimmed lines of the "Name matching" section, without its heading. */

@@ -20,22 +20,30 @@ describe('the Unicode version', () => {
 });
 
 describe('readUnicodeVersion', () => {
-  it('reads the version from the "Name matching" section', () => {
-    const description =
-      "## Name matching\n\nBoth services use Unicode 17.0. Each service's CI fails.\n\n## Errors\n";
+  const sentence =
+    'Both services use Unicode 17.0: Node 26 in the backend and Python 3.15 in the bot. ' +
+    "Each service's CI fails when `process.versions.unicode` (Node) is not `17.0`, or " +
+    '`unicodedata.unidata_version` (Python) is not `17.0.0`.';
+
+  it('reads the Node value from the "Name matching" section', () => {
+    const description = `## Name matching\n\n${sentence}\n\n## Errors\n`;
     expect(readUnicodeVersion(description)).toBe('17.0');
   });
 
-  it('ignores the sentence in another section', () => {
+  it('ignores the value in another section', () => {
+    const description = `## Name matching\n\nNo version.\n\n## Errors\n\n${sentence}\n`;
+    expect(() => readUnicodeVersion(description)).toThrow(/process\.versions\.unicode/);
+  });
+
+  it('fails when the section names no Node value', () => {
     const description =
-      '## Name matching\n\nNo version.\n\n## Errors\n\nBoth services use Unicode 16.0.\n';
-    expect(() => readUnicodeVersion(description)).toThrow(/no sentence/);
+      '## Name matching\n\nBoth services use Unicode 17.0. ' +
+      "Each service's CI fails when the version differs.\n";
+    expect(() => readUnicodeVersion(description)).toThrow(/process\.versions\.unicode/);
   });
 
   it('fails when the section is missing', () => {
-    expect(() => readUnicodeVersion('## Errors\n\nBoth services use Unicode 16.0.\n')).toThrow(
-      /Name matching/,
-    );
+    expect(() => readUnicodeVersion(`## Errors\n\n${sentence}\n`)).toThrow(/Name matching/);
   });
 });
 
