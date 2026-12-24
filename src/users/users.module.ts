@@ -3,6 +3,7 @@ import { DirectoryController } from './adapters/http/directory.controller.js';
 import { NoticeAcceptancesController } from './adapters/http/notice-acceptances.controller.js';
 import { UsersController } from './adapters/http/users.controller.js';
 import { PrivacyNoticeController } from './adapters/http/privacy-notice.controller.js';
+import { TimeZoneController } from './adapters/http/time-zone.controller.js';
 import { KyselyUserRepository } from './adapters/kysely-user-repository.js';
 import { readPrivacyNotices } from './adapters/privacy-notice-files.js';
 import { AcceptNotice } from './application/accept-notice.js';
@@ -26,6 +27,7 @@ import { USER_REPOSITORY } from './application/user-repository.js';
     DirectoryController,
     NoticeAcceptancesController,
     PrivacyNoticeController,
+    TimeZoneController,
     UsersController,
   ],
   providers: [
