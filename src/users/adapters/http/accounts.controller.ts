@@ -3,6 +3,7 @@ import { ActingUser, NeedsUser } from '../../../http/actor.js';
 import type { Id } from '../../../shared/ids.js';
 import type { AccountView } from '../../application/account-view.js';
 import { AddAccount } from '../../application/add-account.js';
+import { CloseAccount } from '../../application/close-account.js';
 import { ListAccounts } from '../../application/list-accounts.js';
 import { UpdateAccount } from '../../application/update-account.js';
 
@@ -23,11 +24,12 @@ interface UpdateAccountRequest {
   opening_balance?: number;
 }
 
-/** `/v1/me/accounts`: lists the acting User's Accounts, adds one, and changes one. */
+/** `/v1/me/accounts`: lists the acting User's Accounts, adds one, changes one, and closes one. */
 @Controller('v1/me/accounts')
 export class AccountsController {
   constructor(
     private readonly addAccount: AddAccount,
+    private readonly closeAccount: CloseAccount,
     private readonly listAccounts: ListAccounts,
     private readonly updateAccount: UpdateAccount,
   ) {}
@@ -69,6 +71,13 @@ export class AccountsController {
       openingBalance: body.opening_balance,
     });
     return accountBody(account);
+  }
+
+  @Post(':account_id/close')
+  @HttpCode(200)
+  @NeedsUser()
+  async close(@ActingUser() userId: Id, @Param('account_id') accountId: Id) {
+    return accountBody(await this.closeAccount.execute({ userId, accountId }));
   }
 }
 
