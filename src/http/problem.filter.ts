@@ -15,6 +15,7 @@ import {
   IdempotencyKeyReused,
   InvalidApiKey,
   InvalidRequest,
+  NoticeNotAccepted,
   RequestInProgress,
 } from './problems.js';
 
@@ -25,6 +26,8 @@ export interface Problem {
   status: number;
   code: string;
   detail?: string;
+  /** With `notice_not_accepted`, the privacy notice version in force. */
+  current_version?: number;
   /** With `validation_failed`, one item for each field that failed. */
   errors?: readonly FieldError[];
 }
@@ -77,6 +80,12 @@ function problemFor(error: unknown): Problem {
   }
   if (error instanceof ActorNotRegistered) {
     return problem(403, 'actor_not_registered', error.message);
+  }
+  if (error instanceof NoticeNotAccepted) {
+    return {
+      ...problem(403, 'notice_not_accepted', error.message),
+      current_version: error.currentVersion,
+    };
   }
   if (error instanceof RequestInProgress) {
     return problem(409, 'request_in_progress', error.message);
