@@ -6,6 +6,8 @@ So a Posting belongs to exactly one parent: a revision of a Transaction, or an A
 
 ADR 0012 lets an opening balance's amount change. A change adds cancelling Postings and new ones to the same opening, so Postings stay append-only and `kitty_app` keeps only `SELECT` and `INSERT` on them and on `account_openings`.
 
+Every Account but Untracked money gets an opening balance, even when it is 0, so its opening always has two Postings to read and to cancel. A Posting of 0 is therefore allowed on an opening. On a Transaction it stays refused, because it would move no money. The check `postings_zero_only_on_an_opening` holds both.
+
 ## Considered Options
 
 - A Transaction of kind `opening_balance`, with a revision for each change. It reuses revisions, but it breaks the glossary's five kinds, needs a Group and a recording Member that don't exist for an opening, and every statistics query must filter it out.
