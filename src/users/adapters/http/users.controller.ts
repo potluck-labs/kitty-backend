@@ -1,5 +1,5 @@
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
-import { Actor, type ActingIdentity, NoticeExempt } from '../../../http/actor.js';
+import { Actor, type ActingIdentity } from '../../../http/actor.js';
 import { SignUp } from '../../application/sign-up.js';
 
 /** The body of `POST /v1/users`. The request check has held it to `CreateUserRequest`. */
@@ -15,7 +15,6 @@ export class UsersController {
 
   @Post()
   @HttpCode(201)
-  @NoticeExempt()
   async create(
     @Actor() actor: ActingIdentity,
     @Body() body: CreateUserRequest,

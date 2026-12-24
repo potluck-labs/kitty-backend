@@ -68,7 +68,7 @@ class TrackingController {
 
 /**
  * Stand-ins for exempt operations not built yet. Each one's own ticket adds an HTTP test, and
- * marks its route the same way.
+ * declares its route the same way.
  */
 class ExemptStandInsController {
   /** `GET /v1/me/export` and `POST /v1/me/erasure` act for a User, but are exempt. */
@@ -76,8 +76,7 @@ class ExemptStandInsController {
   @NoticeExempt()
   exportOrErase(): void {}
 
-  /** A Channel call, such as `GET /v1/notifications`, has no `Kitty-Actor`. */
-  @NoticeExempt()
+  /** A Channel call, such as `GET /v1/notifications`, has no `Kitty-Actor`, so needs no User. */
   channelCall(): void {}
 }
 
@@ -133,15 +132,28 @@ describe('the notice check', () => {
     expect(contract.checkProblem(body)).toEqual([]);
   });
 
+  // These routes need a User, so only their NoticeExempt mark lets Ana in.
   it.each([
-    ['acceptNotice', NoticeAcceptancesController, 'accept', ANA],
+    ['acceptNotice', NoticeAcceptancesController, 'accept'],
+    ['the export and Erasure', ExemptStandInsController, 'exportOrErase'],
+  ] as const)(
+    'lets %s in for a User on an older version, by its NoticeExempt mark',
+    async (_name, controller, handler) => {
+      const { guard, shipVersion2 } = await setUp();
+      shipVersion2();
+
+      await expect(guard.canActivate(requestTo(controller, handler, ANA))).resolves.toBe(true);
+    },
+  );
+
+  // These routes need no User, so they never get the notice check and carry no mark.
+  it.each([
     ['getPrivacyNotice', PrivacyNoticeController, 'get', ANA],
     ['createUser', UsersController, 'create', ANA],
     ['getHealth', HealthController, 'getHealth', undefined],
-    ['the export and Erasure', ExemptStandInsController, 'exportOrErase', ANA],
     ['a Channel call', ExemptStandInsController, 'channelCall', undefined],
   ] as const)(
-    'lets %s in for a User on an older version',
+    'lets %s in for a User on an older version, since it needs no User',
     async (_name, controller, handler, actor) => {
       const { guard, shipVersion2 } = await setUp();
       shipVersion2();

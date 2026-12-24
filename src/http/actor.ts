@@ -39,10 +39,11 @@ type ActorRequest = Request & { [USER]?: Id };
 export const NeedsUser = (): MethodDecorator & ClassDecorator => SetMetadata(NEEDS_USER, true);
 
 /**
- * Declares that a route never gets `403 notice_not_accepted`, so a User who hasn't accepted the
- * privacy notice in force can still call it: reading and accepting the notice, signing up, the
- * export, Erasure, and Channel calls. Only a route marked with `NeedsUser` gets the check, so on
- * other routes this states the intent.
+ * Declares that a route that needs a User never gets `403 notice_not_accepted`, so a User who
+ * hasn't accepted the privacy notice in force can still call it: accepting the notice, the
+ * export, and Erasure. It matters only on a route marked with `NeedsUser`, because only those get
+ * the notice check. A route without `NeedsUser`, such as reading the notice, signing up, or a
+ * Channel call, never gets the check, so it doesn't take this mark.
  */
 export const NoticeExempt = (): MethodDecorator & ClassDecorator =>
   SetMetadata(NOTICE_EXEMPT, true);
