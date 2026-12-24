@@ -1,0 +1,95 @@
+name: Release
+
+# Every merge to main releases the version the release PR set in package.json (ADR 0006): the
+# image goes to GHCR, the commit gets the tag vX.Y.Z, and the Deploy version workflow deploys it.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Push the image and tag the release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Checked before the push, so a version that was already released never gets a new image.
+      - name: Read the version from package.json
+        id: version
+        run: |
+          version=$(jq -r .version package.json)
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package.json's version must look like 1.2.3: $version"
+            exit 1
+          fi
+          tagged=$(git ls-remote --tags origin "refs/tags/v$version" | cut -f1)
+          # A rerun of this commit finds its own tag, and goes on.
+          if [[ -n $tagged && $tagged != "$GITHUB_SHA" ]]; then
+            echo "::error::v$version is already released from $tagged. The release PR must set a new version in package.json."
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "tagged=$tagged" >>"$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/potluck-labs/kitty-backend:${{ steps.version.outputs.version }}
+            ghcr.io/potluck-labs/kitty-backend:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Tag the commit v${{ steps.version.outputs.version }}
+        if: steps.version.outputs.tagged == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/git/refs"
+          -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA"
+
+  # Departs from ADR 0006 until production day (kitty-ops#9): with no server yet, the deploy runs
+  # only when the repository variable KITTY_DEPLOY_ENABLED is true (docs/deploy.md).
+  deploy:
+    name: Deploy
+    needs: publish
+    if: vars.KITTY_DEPLOY_ENABLED == 'true'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      version: ${{ needs.publish.outputs.version }}
+    # No secrets passed: the deploy job reads them from the production environment itself.
+
+  deploy-skipped:
+    name: Deploy skipped
+    needs: publish
+    if: vars.KITTY_DEPLOY_ENABLED != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Say that nothing was deployed
+        env:
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          message="v$VERSION is released but not deployed: the repository variable KITTY_DEPLOY_ENABLED is not true. Production day sets it, then deploys with Deploy version (docs/deploy.md)."
+          echo "::notice title=Deploy skipped::$message"
+          echo "$message" >>"$GITHUB_STEP_SUMMARY"

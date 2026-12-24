@@ -1,0 +1,35 @@
+import { Global, Module } from '@nestjs/common';
+import { NoticeAcceptancesController } from './adapters/http/notice-acceptances.controller.js';
+import { UsersController } from './adapters/http/users.controller.js';
+import { PrivacyNoticeController } from './adapters/http/privacy-notice.controller.js';
+import { KyselyUserRepository } from './adapters/kysely-user-repository.js';
+import { readPrivacyNotices } from './adapters/privacy-notice-files.js';
+import { AcceptNotice } from './application/accept-notice.js';
+import { UsersFrontDesk } from './application/front-desk.js';
+import { GetPrivacyNotice } from './application/get-privacy-notice.js';
+import { KeepUsername } from './application/keep-username.js';
+import { PRIVACY_NOTICES } from './application/privacy-notices.js';
+import { SignUp } from './application/sign-up.js';
+import { USER_REPOSITORY } from './application/user-repository.js';
+
+/**
+ * The users module (ADR 0007): User, Channel identity, Account, and Default Account. The privacy
+ * notice lives here too, because a User accepts it at sign-up. Global, so the HTTP edge and the
+ * other modules reach its front desk without importing this module.
+ */
+@Global()
+@Module({
+  controllers: [NoticeAcceptancesController, PrivacyNoticeController, UsersController],
+  providers: [
+    // Read once at startup, so a missing or misnamed notice file stops the backend from starting.
+    { provide: PRIVACY_NOTICES, useFactory: () => readPrivacyNotices() },
+    { provide: USER_REPOSITORY, useClass: KyselyUserRepository },
+    AcceptNotice,
+    GetPrivacyNotice,
+    KeepUsername,
+    SignUp,
+    UsersFrontDesk,
+  ],
+  exports: [UsersFrontDesk],
+})
+export class UsersModule {}

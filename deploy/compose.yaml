@@ -1,0 +1,105 @@
+# The backend and its Postgres on the Kitty server (ADR 0006). The deploy workflow copies this
+# file into the deploy user's ~/kitty-backend and runs deploy/deploy.sh there. docs/deploy.md
+# lists the settings and secrets.
+#
+# No service publishes a port, because Docker-published ports bypass ufw. No service sets a
+# logging driver, so the server's 30-day log retention applies.
+#
+# deploy.sh writes .env next to this file with the settings below. Restarts after an unlock come
+# from the restart policies, so nothing reads this file then.
+
+# kitty-ops' backup and alive jobs find the containers by this project name (KITTY_BACKEND_PROJECT).
+name: kitty-backend
+
+x-backend-image: &backend-image ghcr.io/potluck-labs/kitty-backend:${KITTY_BACKEND_VERSION:?}
+
+# Each secret is a file only the deploy user can read, so the backend and migrate run as the
+# deploy user's ids. A bind-mounted file keeps its owner and mode inside the container.
+x-deploy-user: &deploy-user ${KITTY_DEPLOY_UID:?}:${KITTY_DEPLOY_GID:?}
+
+services:
+  postgres:
+    # The same Postgres as db/Dockerfile, pinned by digest.
+    image: postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    restart: unless-stopped
+    environment:
+      # kitty_owner is the first user, a superuser, so migrations can log in before any has run
+      # (local ADR 0001). kitty-ops' backups dump the database as kitty_owner too.
+      POSTGRES_USER: kitty_owner
+      POSTGRES_DB: kitty
+      # Read once, when Postgres starts on an empty data directory. deploy.sh sets the passwords
+      # again on every deploy, which is how a rotation reaches the database.
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_owner_password
+    secrets:
+      - postgres_owner_password
+      - postgres_app_password
+    volumes:
+      # A bind mount on the LUKS volume, never a named volume, which would live on the root disk
+      # (ADR 0010). deploy.sh checks that the path is off the root disk.
+      - type: bind
+        source: ${KITTY_POSTGRES_DATA_DIR:?}
+        target: /var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Only the backend reaches Postgres, so it stays off the shared kitty network.
+    networks: [default]
+
+  # One-off: `docker compose run --rm migrate` before the new backend starts (ADR 0013). The profile
+  # keeps `docker compose up` from starting it.
+  migrate:
+    image: *backend-image
+    user: *deploy-user
+    profiles: [migrate]
+    secrets: [owner_database_url]
+    # dbmate reads DATABASE_URL, and has no setting that reads it from a file.
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - >-
+        DATABASE_URL="$$(cat /run/secrets/owner_database_url)"
+        exec dbmate --no-dump-schema --migrations-dir=/app/db/migrations up
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [default]
+
+  backend:
+    image: *backend-image
+    user: *deploy-user
+    restart: unless-stopped
+    # The image's health check calls GET /health, and `docker compose up --wait` waits for it.
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      TELEGRAM_CHANNEL_API_KEY_FILE: /run/secrets/telegram_channel_api_key
+      SENTRY_DSN_FILE: /run/secrets/sentry_dsn
+    secrets:
+      - database_url
+      - telegram_channel_api_key
+      - sentry_dsn
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # The bot reaches it at http://backend:3000 on kitty.
+    networks: [default, kitty]
+
+networks:
+  # Made by kitty-ops' server setup. The bot's stack joins it too.
+  kitty:
+    external: true
+
+# Written by the deploy workflow from the production environment's secrets.
+secrets:
+  postgres_owner_password:
+    file: ./secrets/postgres_owner_password
+  postgres_app_password:
+    file: ./secrets/postgres_app_password
+  owner_database_url:
+    file: ./secrets/owner_database_url
+  database_url:
+    file: ./secrets/database_url
+  telegram_channel_api_key:
+    file: ./secrets/telegram_channel_api_key
+  sentry_dsn:
+    file: ./secrets/sentry_dsn

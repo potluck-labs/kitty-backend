@@ -1,0 +1,6 @@
+{
+  "dialect": "postgres",
+  "outFile": "src/database/tables.ts",
+  "excludePattern": "public.schema_migrations",
+  "typeMapping": { "int8": "number" }
+}
