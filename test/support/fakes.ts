@@ -5,7 +5,7 @@ import type { BookRepository } from '../../src/ledger/application/book-repositor
 import type { CategoryRepository } from '../../src/ledger/application/category-repository.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
-import type { Book } from '../../src/ledger/domain/book.js';
+import type { Book, NewBook } from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Channel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
@@ -234,7 +234,7 @@ export class InMemoryBooks implements BookRepository {
   private readonly books = new Map<Id, Book>();
   private readonly openings: AccountOpening[] = [];
 
-  addIfMissing(book: Book): Promise<Book> {
+  addIfMissing(book: NewBook): Promise<Book> {
     const existing = this.books.get(book.userId);
     if (existing !== undefined) return Promise.resolve(structuredClone(existing));
     this.books.set(book.userId, structuredClone(book));

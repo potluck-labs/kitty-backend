@@ -5,14 +5,14 @@ import { CurrentDatabase } from '../../database/transactions.js';
 import type { Id } from '../../shared/ids.js';
 import type { BookRepository } from '../application/book-repository.js';
 import type { AccountOpening } from '../domain/account-opening.js';
-import type { Book } from '../domain/book.js';
+import type { Book, NewBook } from '../domain/book.js';
 
 /** Books in `books`, `ledger_accounts`, `account_openings`, and `postings`. */
 @Injectable()
 export class KyselyBookRepository implements BookRepository {
   constructor(private readonly database: CurrentDatabase) {}
 
-  async addIfMissing(book: Book): Promise<Book> {
+  async addIfMissing(book: NewBook): Promise<Book> {
     const db = this.database.get();
     // When another transaction is adding the User's Book, this waits for it to commit, then
     // finds the row and adds nothing.
@@ -26,36 +26,27 @@ export class KyselyBookRepository implements BookRepository {
     await db
       .insertInto('ledger_accounts')
       .values([
-        { id: book.openingBalanceId, book_id: book.id, kind: 'opening_balance' },
-        { id: book.incomeId, book_id: book.id, kind: 'income' },
-        { id: book.correctionId, book_id: book.id, kind: 'correction' },
+        { id: book.openingBalanceLedgerAccountId, book_id: book.id, kind: 'opening_balance' },
+        { id: book.incomeLedgerAccountId, book_id: book.id, kind: 'income' },
+        { id: book.correctionLedgerAccountId, book_id: book.id, kind: 'correction' },
       ])
       .execute();
     return book;
   }
 
   /** The Book of a User who has one. */
-  private async bookOf(db: Kysely<Database>, userId: Id): Promise<Book> {
-    const row = await db
+  private bookOf(db: Kysely<Database>, userId: Id): Promise<Book> {
+    return db
       .selectFrom('books')
-      .innerJoin('ledger_accounts as opening', (join) =>
-        join.onRef('opening.book_id', '=', 'books.id').on('opening.kind', '=', 'opening_balance'),
-      )
-      .innerJoin('ledger_accounts as income', (join) =>
-        join.onRef('income.book_id', '=', 'books.id').on('income.kind', '=', 'income'),
-      )
-      .innerJoin('ledger_accounts as correction', (join) =>
-        join.onRef('correction.book_id', '=', 'books.id').on('correction.kind', '=', 'correction'),
-      )
+      .innerJoin('ledger_accounts', 'ledger_accounts.book_id', 'books.id')
+      .where('books.user_id', '=', userId)
+      .where('ledger_accounts.kind', '=', 'opening_balance')
       .select([
         'books.id',
-        'opening.id as openingBalanceId',
-        'income.id as incomeId',
-        'correction.id as correctionId',
+        'books.user_id as userId',
+        'ledger_accounts.id as openingBalanceLedgerAccountId',
       ])
-      .where('books.user_id', '=', userId)
       .executeTakeFirstOrThrow();
-    return { ...row, userId };
   }
 
   async addOpening(opening: AccountOpening): Promise<void> {

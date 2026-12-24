@@ -96,7 +96,7 @@ describe('adding an Account', () => {
         opening?.postings.map(({ ledgerAccountId, amount }) => ({ ledgerAccountId, amount })),
       ).toEqual([
         { ledgerAccountId: opening?.ledgerAccountId, amount: openingBalance },
-        { ledgerAccountId: books.bookOf('ana')?.openingBalanceId, amount: opposite },
+        { ledgerAccountId: books.bookOf('ana')?.openingBalanceLedgerAccountId, amount: opposite },
       ]);
     },
   );
@@ -108,10 +108,10 @@ describe('adding an Account', () => {
     await add('Cash', 2000);
 
     const opposites = books.allOpenings().map(({ postings }) => postings[1]);
-    const openingBalanceId = books.bookOf('ana')?.openingBalanceId;
+    const openingBalanceLedgerAccountId = books.bookOf('ana')?.openingBalanceLedgerAccountId;
     expect(opposites).toMatchObject([
-      { ledgerAccountId: openingBalanceId, amount: -15000 },
-      { ledgerAccountId: openingBalanceId, amount: -2000 },
+      { ledgerAccountId: openingBalanceLedgerAccountId, amount: -15000 },
+      { ledgerAccountId: openingBalanceLedgerAccountId, amount: -2000 },
     ]);
   });
 
