@@ -15,9 +15,62 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
+--
+-- Name: postings_sum_to_zero_per_book(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.postings_sum_to_zero_per_book() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  book uuid;
+  total bigint;
+BEGIN
+  SELECT book_id INTO book FROM ledger_accounts WHERE id = NEW.ledger_account_id;
+  IF NEW.account_opening_id IS NULL THEN
+    SELECT sum(p.amount) INTO total
+      FROM postings p
+      JOIN ledger_accounts la ON la.id = p.ledger_account_id
+      WHERE p.transaction_id = NEW.transaction_id
+        AND p.revision_number = NEW.revision_number
+        AND la.book_id = book;
+    IF total <> 0 THEN
+      RAISE EXCEPTION 'The Postings of Book % on revision % of Transaction % sum to %, not 0.',
+          book, NEW.revision_number, NEW.transaction_id, total
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'postings_sum_to_zero_per_book';
+    END IF;
+  ELSE
+    SELECT sum(p.amount) INTO total
+      FROM postings p
+      JOIN ledger_accounts la ON la.id = p.ledger_account_id
+      WHERE p.account_opening_id = NEW.account_opening_id
+        AND la.book_id = book;
+    IF total <> 0 THEN
+      RAISE EXCEPTION 'The Postings of Book % on Account opening % sum to %, not 0.',
+          book, NEW.account_opening_id, total
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'postings_sum_to_zero_per_book';
+    END IF;
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: account_openings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_openings (
+    id uuid NOT NULL,
+    account_id uuid NOT NULL,
+    opened_on date NOT NULL,
+    CONSTRAINT account_openings_id_check CHECK ((uuid_extract_version(id) = 7))
+);
+
 
 --
 -- Name: accounts; Type: TABLE; Schema: public; Owner: -
@@ -30,9 +83,21 @@ CREATE TABLE public.accounts (
     name_key text NOT NULL,
     closed_at timestamp with time zone,
     deleted_at timestamp with time zone,
+    opened_at timestamp with time zone,
     CONSTRAINT accounts_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT accounts_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 64))),
     CONSTRAINT accounts_name_key_check CHECK ((name_key <> ''::text))
+);
+
+
+--
+-- Name: books; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.books (
+    id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    CONSTRAINT books_id_check CHECK ((uuid_extract_version(id) = 7))
 );
 
 
@@ -114,6 +179,22 @@ END),
 
 
 --
+-- Name: ledger_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ledger_accounts (
+    id uuid NOT NULL,
+    book_id uuid NOT NULL,
+    kind text NOT NULL,
+    account_id uuid,
+    category_id uuid,
+    CONSTRAINT ledger_accounts_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT ledger_accounts_kind_check CHECK ((kind = ANY (ARRAY['account'::text, 'category'::text, 'opening_balance'::text, 'income'::text, 'correction'::text]))),
+    CONSTRAINT ledger_accounts_names_only_what_its_kind_needs CHECK ((((account_id IS NOT NULL) = (kind = 'account'::text)) AND ((category_id IS NOT NULL) = (kind = 'category'::text))))
+);
+
+
+--
 -- Name: members; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -143,11 +224,65 @@ CREATE TABLE public.notice_acceptances (
 
 
 --
+-- Name: postings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.postings (
+    id uuid NOT NULL,
+    transaction_id uuid,
+    revision_number integer,
+    account_opening_id uuid,
+    ledger_account_id uuid NOT NULL,
+    amount bigint NOT NULL,
+    CONSTRAINT postings_amount_check CHECK ((amount <> 0)),
+    CONSTRAINT postings_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT postings_one_parent CHECK ((((transaction_id IS NOT NULL) AND (revision_number IS NOT NULL) AND (account_opening_id IS NULL)) OR ((transaction_id IS NULL) AND (revision_number IS NULL) AND (account_opening_id IS NOT NULL))))
+);
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public.schema_migrations (
     version character varying NOT NULL
+);
+
+
+--
+-- Name: transaction_revisions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.transaction_revisions (
+    transaction_id uuid NOT NULL,
+    number integer NOT NULL,
+    author_member_id uuid NOT NULL,
+    recorded_at timestamp with time zone NOT NULL,
+    happened_at timestamp with time zone NOT NULL,
+    happened_on date NOT NULL,
+    category_id uuid,
+    merchant text,
+    note text,
+    split jsonb,
+    CONSTRAINT transaction_revisions_note_check CHECK ((char_length(note) <= 200)),
+    CONSTRAINT transaction_revisions_number_check CHECK ((number >= 1)),
+    CONSTRAINT transaction_revisions_split_check CHECK ((jsonb_typeof(split) = 'object'::text))
+);
+
+
+--
+-- Name: transactions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.transactions (
+    id uuid NOT NULL,
+    kind text NOT NULL,
+    group_id uuid NOT NULL,
+    recorded_by_member_id uuid NOT NULL,
+    recorded_at timestamp with time zone NOT NULL,
+    deleted_at timestamp with time zone,
+    CONSTRAINT transactions_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT transactions_kind_check CHECK ((kind = ANY (ARRAY['expense'::text, 'transfer'::text, 'income'::text, 'loan'::text, 'settlement'::text])))
 );
 
 
@@ -168,6 +303,22 @@ CREATE TABLE public.users (
 
 
 --
+-- Name: account_openings account_openings_account_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_openings
+    ADD CONSTRAINT account_openings_account_id_key UNIQUE (account_id);
+
+
+--
+-- Name: account_openings account_openings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_openings
+    ADD CONSTRAINT account_openings_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: accounts accounts_id_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -181,6 +332,22 @@ ALTER TABLE ONLY public.accounts
 
 ALTER TABLE ONLY public.accounts
     ADD CONSTRAINT accounts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: books books_one_per_user; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.books
+    ADD CONSTRAINT books_one_per_user UNIQUE (user_id);
+
+
+--
+-- Name: books books_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.books
+    ADD CONSTRAINT books_pkey PRIMARY KEY (id);
 
 
 --
@@ -264,6 +431,30 @@ ALTER TABLE ONLY public.idempotent_responses
 
 
 --
+-- Name: ledger_accounts ledger_accounts_account_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_accounts
+    ADD CONSTRAINT ledger_accounts_account_id_key UNIQUE (account_id);
+
+
+--
+-- Name: ledger_accounts ledger_accounts_category_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_accounts
+    ADD CONSTRAINT ledger_accounts_category_id_key UNIQUE (book_id, category_id);
+
+
+--
+-- Name: ledger_accounts ledger_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_accounts
+    ADD CONSTRAINT ledger_accounts_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: members members_one_per_user_and_group; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -288,11 +479,35 @@ ALTER TABLE ONLY public.notice_acceptances
 
 
 --
+-- Name: postings postings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.postings
+    ADD CONSTRAINT postings_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
+
+
+--
+-- Name: transaction_revisions transaction_revisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.transaction_revisions
+    ADD CONSTRAINT transaction_revisions_pkey PRIMARY KEY (transaction_id, number);
+
+
+--
+-- Name: transactions transactions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.transactions
+    ADD CONSTRAINT transactions_pkey PRIMARY KEY (id);
 
 
 --
@@ -325,10 +540,60 @@ CREATE INDEX idempotent_responses_created_at_idx ON public.idempotent_responses 
 
 
 --
+-- Name: ledger_accounts_one_of_each_kind_per_book; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ledger_accounts_one_of_each_kind_per_book ON public.ledger_accounts USING btree (book_id, kind) WHERE (kind = ANY (ARRAY['opening_balance'::text, 'income'::text, 'correction'::text]));
+
+
+--
 -- Name: members_name_key; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX members_name_key ON public.members USING btree (group_id, name_key) WHERE (left_at IS NULL);
+
+
+--
+-- Name: postings_account_opening_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX postings_account_opening_id_idx ON public.postings USING btree (account_opening_id);
+
+
+--
+-- Name: postings_ledger_account_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX postings_ledger_account_id_idx ON public.postings USING btree (ledger_account_id);
+
+
+--
+-- Name: postings_revision_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX postings_revision_idx ON public.postings USING btree (transaction_id, revision_number);
+
+
+--
+-- Name: transaction_revisions_happened_on_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX transaction_revisions_happened_on_idx ON public.transaction_revisions USING btree (happened_on);
+
+
+--
+-- Name: postings postings_sum_to_zero_per_book; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER postings_sum_to_zero_per_book AFTER INSERT ON public.postings DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.postings_sum_to_zero_per_book();
+
+
+--
+-- Name: account_openings account_openings_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_openings
+    ADD CONSTRAINT account_openings_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.accounts(id);
 
 
 --
@@ -337,6 +602,14 @@ CREATE UNIQUE INDEX members_name_key ON public.members USING btree (group_id, na
 
 ALTER TABLE ONLY public.accounts
     ADD CONSTRAINT accounts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: books books_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.books
+    ADD CONSTRAINT books_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
 
 
 --
@@ -380,6 +653,30 @@ ALTER TABLE ONLY public.groups
 
 
 --
+-- Name: ledger_accounts ledger_accounts_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_accounts
+    ADD CONSTRAINT ledger_accounts_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.accounts(id);
+
+
+--
+-- Name: ledger_accounts ledger_accounts_book_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_accounts
+    ADD CONSTRAINT ledger_accounts_book_id_fkey FOREIGN KEY (book_id) REFERENCES public.books(id);
+
+
+--
+-- Name: ledger_accounts ledger_accounts_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_accounts
+    ADD CONSTRAINT ledger_accounts_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(id);
+
+
+--
 -- Name: members members_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -401,6 +698,70 @@ ALTER TABLE ONLY public.members
 
 ALTER TABLE ONLY public.notice_acceptances
     ADD CONSTRAINT notice_acceptances_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: postings postings_account_opening_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.postings
+    ADD CONSTRAINT postings_account_opening_id_fkey FOREIGN KEY (account_opening_id) REFERENCES public.account_openings(id);
+
+
+--
+-- Name: postings postings_ledger_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.postings
+    ADD CONSTRAINT postings_ledger_account_id_fkey FOREIGN KEY (ledger_account_id) REFERENCES public.ledger_accounts(id);
+
+
+--
+-- Name: postings postings_revision_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.postings
+    ADD CONSTRAINT postings_revision_fkey FOREIGN KEY (transaction_id, revision_number) REFERENCES public.transaction_revisions(transaction_id, number);
+
+
+--
+-- Name: transaction_revisions transaction_revisions_author_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.transaction_revisions
+    ADD CONSTRAINT transaction_revisions_author_member_id_fkey FOREIGN KEY (author_member_id) REFERENCES public.members(id);
+
+
+--
+-- Name: transaction_revisions transaction_revisions_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.transaction_revisions
+    ADD CONSTRAINT transaction_revisions_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.categories(id);
+
+
+--
+-- Name: transaction_revisions transaction_revisions_transaction_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.transaction_revisions
+    ADD CONSTRAINT transaction_revisions_transaction_id_fkey FOREIGN KEY (transaction_id) REFERENCES public.transactions(id);
+
+
+--
+-- Name: transactions transactions_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.transactions
+    ADD CONSTRAINT transactions_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id);
+
+
+--
+-- Name: transactions transactions_recorded_by_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.transactions
+    ADD CONSTRAINT transactions_recorded_by_member_id_fkey FOREIGN KEY (recorded_by_member_id) REFERENCES public.members(id);
 
 
 --
@@ -439,4 +800,5 @@ ALTER TABLE ONLY public.users
 --
 
 INSERT INTO public.schema_migrations (version) VALUES
-    ('20261215120000');
+    ('20261215120000'),
+    ('20261224120000');

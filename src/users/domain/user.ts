@@ -2,6 +2,7 @@ import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
 import { Conflict } from '../../shared/refusals.js';
+import { currentNotice, type PrivacyNotice } from './privacy-notice.js';
 
 /** Every User starts in this time zone until they set their own. */
 export const DEFAULT_TIME_ZONE = 'Europe/Berlin';
@@ -102,6 +103,18 @@ export function newUser({
 export function acceptNotice(user: User, version: number, acceptedAt: Date): User {
   if (user.noticeAcceptances.some((acceptance) => acceptance.version === version)) return user;
   return { ...user, noticeAcceptances: [...user.noticeAcceptances, { version, acceptedAt }] };
+}
+
+/**
+ * The privacy notice version the User must accept before they act, or undefined when their
+ * latest accepted version is the one in force. A User with no accepted notice must accept it.
+ */
+export function noticeToAccept(user: User, notices: readonly PrivacyNotice[]): number | undefined {
+  const current = currentNotice(notices).version;
+  const accepted = user.noticeAcceptances.map(({ version }) => version);
+  // Math.max of no versions is -Infinity, so a User with none is handled first.
+  const latestAccepted = accepted.length === 0 ? undefined : Math.max(...accepted);
+  return latestAccepted === current ? undefined : current;
 }
 
 /**
