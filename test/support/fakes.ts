@@ -355,6 +355,12 @@ export class InMemoryAccountBalances implements AccountBalances {
     }
     return Promise.resolve(sums);
   }
+
+  hasTransactions(accountId: Id): Promise<boolean> {
+    const ledgerAccountId = this.books.allLedgerAccounts().get(accountId);
+    const recorded = this.transactions.all().flatMap(({ revision }) => revision.postings);
+    return Promise.resolve(recorded.some((posting) => posting.ledgerAccountId === ledgerAccountId));
+  }
 }
 
 /** The ledger's front desk over fakes. Pass the ones the test looks into. */

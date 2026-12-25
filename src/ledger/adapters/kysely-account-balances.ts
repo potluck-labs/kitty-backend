@@ -37,4 +37,18 @@ export class KyselyAccountBalances implements AccountBalances {
       ]),
     );
   }
+
+  async hasTransactions(accountId: Id): Promise<boolean> {
+    const posting = await this.database
+      .get()
+      .selectFrom('postings')
+      .innerJoin('ledger_accounts', 'ledger_accounts.id', 'postings.ledger_account_id')
+      .where('ledger_accounts.account_id', '=', accountId)
+      // A Posting belongs to a Transaction or to an Account opening, never to both.
+      .where('postings.transaction_id', 'is not', null)
+      .select('postings.id')
+      .limit(1)
+      .executeTakeFirst();
+    return posting !== undefined;
+  }
 }
