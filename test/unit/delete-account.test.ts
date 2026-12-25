@@ -80,7 +80,13 @@ async function setUp() {
   await transactions.add(
     newIncome(
       { amount: 1000, accountId: undefined, note: null, happenedAt: undefined },
-      { ledgerAccountId, incomeLedgerAccountId: 'income', timeZone: 'UTC', now: NOW },
+      {
+        to: { ledgerAccountId, openedAt: null },
+        incomeLedgerAccountId: 'income',
+        correctionLedgerAccountId: 'correction',
+        timeZone: 'UTC',
+        now: NOW,
+      },
       newId,
     ),
   );
