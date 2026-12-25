@@ -112,7 +112,7 @@ export interface Postings {
 }
 
 export interface TransactionRevisions {
-  author_member_id: string;
+  author_member_id: string | null;
   category_id: string | null;
   happened_at: Timestamp;
   happened_on: Timestamp;
@@ -126,11 +126,11 @@ export interface TransactionRevisions {
 
 export interface Transactions {
   deleted_at: Timestamp | null;
-  group_id: string;
+  group_id: string | null;
   id: string;
   kind: string;
   recorded_at: Timestamp;
-  recorded_by_member_id: string;
+  recorded_by_member_id: string | null;
 }
 
 export interface Users {

@@ -256,7 +256,7 @@ CREATE TABLE public.schema_migrations (
 CREATE TABLE public.transaction_revisions (
     transaction_id uuid NOT NULL,
     number integer NOT NULL,
-    author_member_id uuid NOT NULL,
+    author_member_id uuid,
     recorded_at timestamp with time zone NOT NULL,
     happened_at timestamp with time zone NOT NULL,
     happened_on date NOT NULL,
@@ -277,12 +277,13 @@ CREATE TABLE public.transaction_revisions (
 CREATE TABLE public.transactions (
     id uuid NOT NULL,
     kind text NOT NULL,
-    group_id uuid NOT NULL,
-    recorded_by_member_id uuid NOT NULL,
+    group_id uuid,
+    recorded_by_member_id uuid,
     recorded_at timestamp with time zone NOT NULL,
     deleted_at timestamp with time zone,
     CONSTRAINT transactions_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT transactions_kind_check CHECK ((kind = ANY (ARRAY['expense'::text, 'transfer'::text, 'income'::text, 'loan'::text, 'settlement'::text])))
+    CONSTRAINT transactions_kind_check CHECK ((kind = ANY (ARRAY['expense'::text, 'transfer'::text, 'income'::text, 'loan'::text, 'settlement'::text]))),
+    CONSTRAINT transactions_no_group_only_on_transfers_and_income CHECK ((((group_id IS NULL) = (kind = ANY (ARRAY['transfer'::text, 'income'::text]))) AND ((recorded_by_member_id IS NULL) = (kind = ANY (ARRAY['transfer'::text, 'income'::text])))))
 );
 
 
@@ -802,4 +803,5 @@ ALTER TABLE ONLY public.users
 INSERT INTO public.schema_migrations (version) VALUES
     ('20261215120000'),
     ('20261224120000'),
-    ('20261225120000');
+    ('20261225120000'),
+    ('20261225130000');
