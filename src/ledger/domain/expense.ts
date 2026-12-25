@@ -2,13 +2,13 @@ import type { Id } from '../../shared/ids.js';
 import type { Random } from '../../shared/random.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../shared/refusals.js';
 import type { Category } from './category.js';
-import { bothSides } from './posting.js';
 import type { GroupMember, Sender, SenderAccount, SenderGroup } from './sender.js';
 import { computeShares, type Share, type Split, splitErrorCode } from './split.js';
 import {
   fieldErrors,
-  firstRevision,
+  newTransaction,
   ownAccount,
+  type RecordingTime,
   refuseInvalid,
   type Transaction,
   type TransactionFields,
@@ -29,8 +29,8 @@ export interface ExpenseFields extends TransactionFields {
   readonly merchant: string | null;
 }
 
-/** Whom and what an Expense names. */
-export interface ExpenseParties {
+/** What `checkExpense` found: who records the Expense, and whom and what it names. */
+export interface CheckedExpense {
   readonly group: SenderGroup;
   readonly category: Category;
   /** The sender's own Member in the Group. */
@@ -41,9 +41,9 @@ export interface ExpenseParties {
 }
 
 /**
- * Checks every rule on an Expense, and gives whom and what it names. Throws a named error for a
- * Group, a Category, or an Account that the sender can't see, for fields that break a rule, and
- * for a Closed Account, in this order.
+ * Checks every rule on an Expense, and gives what it found. Throws a named error for a Group, a
+ * Category, or an Account that the sender can't see, for fields that break a rule, and for a
+ * Closed Account, in this order.
  *
  * @param seen The sender's User id, the Groups where they are a current Member, and the Category
  *   with the id that the Expense names, whichever Group it belongs to.
@@ -53,7 +53,7 @@ export function checkExpense(
   sender: Sender,
   seen: { userId: Id; groups: readonly SenderGroup[]; category: Category | undefined },
   now: Date,
-): ExpenseParties {
+): CheckedExpense {
   const group = seen.groups.find(({ id }) => id === groupId);
   const recordedBy = group?.members.find(({ userId }) => userId === seen.userId);
   if (group === undefined || recordedBy === undefined) throw new NotFound();
@@ -88,7 +88,7 @@ export function checkExpense(
 /** The Shares of an Expense that `checkExpense` has checked. */
 export function sharesOf(
   { amount, split }: ExpenseFields,
-  { group }: ExpenseParties,
+  { group }: CheckedExpense,
   random: Random,
 ): Share[] {
   return computeShares({ amount, split, groupMemberIds: memberIdsOf(group), random });
@@ -113,35 +113,35 @@ function sendersSide(sender: Sender, accountId: Id | undefined): SenderAccount {
 /**
  * An Expense at revision 1 that the sender paid and has the only Share of: the amount on their
  * Category total, and its opposite on the Account it left (ADR 0004). `checkExpense` has checked
- * the fields, and gave the parties.
- *
- * One from before an Account's opening gets no correction Posting yet (ADR 0012). Ticket #44
- * adds it.
+ * the fields.
  */
 export function newExpense(
   fields: ExpenseFields,
-  { group, category, recordedBy }: ExpenseParties,
+  { group, category, recordedBy }: CheckedExpense,
   {
-    paidFrom,
-    categoryTotal,
+    categoryTotalLedgerAccountId,
+    paidFromLedgerAccountId,
     timeZone,
     now,
-  }: { paidFrom: Id; categoryTotal: Id; timeZone: string; now: Date },
+  }: { categoryTotalLedgerAccountId: Id; paidFromLedgerAccountId: Id } & RecordingTime,
   newId: () => Id,
 ): Transaction {
-  return {
-    id: newId(),
-    kind: 'expense',
-    groupId: group.id,
-    recordedByMemberId: recordedBy.id,
-    recordedAt: now,
-    revision: {
-      ...firstRevision(fields, { timeZone, now }),
-      authorMemberId: recordedBy.id,
+  return newTransaction(
+    {
+      kind: 'expense',
+      groupId: group.id,
+      recordedByMemberId: recordedBy.id,
       categoryId: category.id,
       merchant: fields.merchant,
       split: fields.split,
-      postings: bothSides({ to: categoryTotal, from: paidFrom, amount: fields.amount }, newId),
     },
-  };
+    fields,
+    {
+      toLedgerAccountId: categoryTotalLedgerAccountId,
+      fromLedgerAccountId: paidFromLedgerAccountId,
+      timeZone,
+      now,
+    },
+    newId,
+  );
 }

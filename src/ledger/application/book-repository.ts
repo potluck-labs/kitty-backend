@@ -36,12 +36,13 @@ export interface BookRepository {
    * it at the same time. No opening makes this one, so call it before money moves on Untracked
    * money. For every other Account, use `ledgerAccountOf`.
    */
-  addUntrackedMoneyIfMissing(ledgerAccount: UntrackedMoneyLedgerAccount): Promise<Id>;
+  addUntrackedMoneyLedgerAccountIfMissing(ledgerAccount: UntrackedMoneyLedgerAccount): Promise<Id>;
   /**
    * Saves the Ledger account of a User's Category total for one Category, unless their Book has it
-   * already. Returns the id of the one it has now, as `addUntrackedMoneyIfMissing` does.
+   * already. Returns the id of the one it has now, as `addUntrackedMoneyLedgerAccountIfMissing`
+   * does.
    */
-  addCategoryTotalIfMissing(ledgerAccount: CategoryLedgerAccount): Promise<Id>;
+  addCategoryTotalLedgerAccountIfMissing(ledgerAccount: CategoryLedgerAccount): Promise<Id>;
 }
 
 export const BOOK_REPOSITORY = Symbol('BookRepository');

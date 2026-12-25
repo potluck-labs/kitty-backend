@@ -131,7 +131,7 @@ export class KyselyBookRepository implements BookRepository {
     return id;
   }
 
-  async addUntrackedMoneyIfMissing({
+  async addUntrackedMoneyLedgerAccountIfMissing({
     id,
     bookId,
     accountId,
@@ -148,7 +148,11 @@ export class KyselyBookRepository implements BookRepository {
     return added === undefined ? this.ledgerAccountOf(accountId) : id;
   }
 
-  async addCategoryTotalIfMissing({ id, bookId, categoryId }: CategoryLedgerAccount): Promise<Id> {
+  async addCategoryTotalLedgerAccountIfMissing({
+    id,
+    bookId,
+    categoryId,
+  }: CategoryLedgerAccount): Promise<Id> {
     const db = this.database.get();
     // Waits for another transaction that is adding the same one, as above.
     const added = await db

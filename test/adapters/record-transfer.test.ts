@@ -17,6 +17,7 @@ import { CloseAccount } from '../../src/users/application/close-account.js';
 import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
+import { balancesOfBankAndCash } from '../support/balances.js';
 import { overlap, overlapRecording } from '../support/overlap.js';
 import { transactionPostingsOf } from '../support/postings.js';
 
@@ -74,11 +75,6 @@ describe('recording a Transfer against Postgres', () => {
     };
   }
 
-  async function balancesOfBankAndCash() {
-    const sums = await backend.get(LedgerFrontDesk).balancesOf([bank, cash]);
-    return { bank: sums.get(bank)?.balance, cash: sums.get(cash)?.balance };
-  }
-
   it('stores it with no Group and no Member, and with two Postings that sum to zero', async () => {
     const { id } = await backend.get(RecordTransfer).execute(transfer());
 
@@ -117,7 +113,10 @@ describe('recording a Transfer against Postgres', () => {
       { ...onRevision, amount: -4000, account_id: bank },
     ]);
     expect(postings.reduce((sum, { amount }) => sum + amount, 0)).toBe(0);
-    expect(await balancesOfBankAndCash()).toEqual({ bank: 11000, cash: 4000 });
+    expect(await balancesOfBankAndCash(backend, { bank, cash })).toEqual({
+      bank: 11000,
+      cash: 4000,
+    });
   });
 
   it('keeps its Account from closing while it is being recorded', async () => {
@@ -166,6 +165,6 @@ describe('recording a Transfer against Postgres', () => {
     expect(closed.closedAt).toEqual(NOW);
     expect(refusal).toBeInstanceOf(AccountClosed);
     expect(await transactionPostingsOf(database, userId)).toEqual([]);
-    expect(await balancesOfBankAndCash()).toEqual({ bank: 15000, cash: 0 });
+    expect(await balancesOfBankAndCash(backend, { bank, cash })).toEqual({ bank: 15000, cash: 0 });
   });
 });

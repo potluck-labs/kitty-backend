@@ -32,15 +32,15 @@ export class RecordTransfer {
       const accounts = checkTransfer(fields, sender, now);
 
       // Both Accounts got their Ledger account, and the sender their Book, when they opened.
-      const from = await this.books.ledgerAccountOf(accounts.from.id);
-      const to = await this.books.ledgerAccountOf(accounts.to.id);
+      const fromLedgerAccountId = await this.books.ledgerAccountOf(accounts.from.id);
+      const toLedgerAccountId = await this.books.ledgerAccountOf(accounts.to.id);
       const transfer = newTransfer(
         fields,
-        { from, to, timeZone: sender.timeZone, now },
+        { fromLedgerAccountId, toLedgerAccountId, timeZone: sender.timeZone, now },
         this.newId,
       );
       await this.transactions.add(transfer);
-      return transferView(transfer, accounts, to);
+      return transferView(transfer, accounts, toLedgerAccountId);
     });
   }
 

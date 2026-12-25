@@ -134,7 +134,11 @@ describe('Account balances against Postgres', () => {
     const untrackedMoneyId = ana?.untrackedMoneyId ?? '';
     const ledgerAccountId = await backend
       .get<BookRepository>(BOOK_REPOSITORY)
-      .addUntrackedMoneyIfMissing({ id: newId(), bookId: book.id, accountId: untrackedMoneyId });
+      .addUntrackedMoneyLedgerAccountIfMissing({
+        id: newId(),
+        bookId: book.id,
+        accountId: untrackedMoneyId,
+      });
 
     expect(await balances.balancesOf([untrackedMoneyId])).toEqual(new Map());
 

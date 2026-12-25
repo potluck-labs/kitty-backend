@@ -3,8 +3,10 @@ import { AccountClosed } from '../../shared/refusals.js';
 import type { Sender, SenderAccount } from './sender.js';
 import {
   fieldErrors,
+  type LedgerSides,
   newTransactionWithNoGroup,
   ownAccount,
+  type RecordingTime,
   refuseInvalid,
   type Transaction,
   type TransactionFields,
@@ -55,7 +57,7 @@ export function checkTransfer(
  */
 export function newTransfer(
   fields: TransferFields,
-  recorded: { from: Id; to: Id; timeZone: string; now: Date },
+  recorded: LedgerSides & RecordingTime,
   newId: () => Id,
 ): Transaction {
   return newTransactionWithNoGroup('transfer', fields, recorded, newId);

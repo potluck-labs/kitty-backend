@@ -66,19 +66,19 @@ describe('the fake book repository', () => {
     const books = new InMemoryBooks();
     const untrackedMoney = { bookId: 'anas-book', accountId: 'untracked' };
 
-    expect(await books.addUntrackedMoneyIfMissing({ ...untrackedMoney, id: 'first' })).toBe(
-      'first',
-    );
-    expect(await books.addUntrackedMoneyIfMissing({ ...untrackedMoney, id: 'later' })).toBe(
-      'first',
-    );
+    expect(
+      await books.addUntrackedMoneyLedgerAccountIfMissing({ ...untrackedMoney, id: 'first' }),
+    ).toBe('first');
+    expect(
+      await books.addUntrackedMoneyLedgerAccountIfMissing({ ...untrackedMoney, id: 'later' }),
+    ).toBe('first');
     expect(await books.ledgerAccountOf('untracked')).toBe('first');
   });
 
   it('keeps one Ledger account for each Category in each Book', async () => {
     const books = new InMemoryBooks();
     const add = (id: string, bookId: string, categoryId: string) =>
-      books.addCategoryTotalIfMissing({ id, bookId, categoryId });
+      books.addCategoryTotalLedgerAccountIfMissing({ id, bookId, categoryId });
 
     expect(await add('1', 'anas-book', 'groceries')).toBe('1');
     expect(await add('2', 'anas-book', 'rent')).toBe('2');
@@ -99,7 +99,7 @@ describe('the fake Account balances', () => {
     const balances = new InMemoryAccountBalances(books, transactions);
     const ledgerAccountId = 'untracked-ledger-account';
     let nextId = 1;
-    await books.addUntrackedMoneyIfMissing({
+    await books.addUntrackedMoneyLedgerAccountIfMissing({
       id: ledgerAccountId,
       bookId: 'anas-book',
       accountId: 'untracked',

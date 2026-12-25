@@ -103,8 +103,8 @@ describe('Ledger accounts against Postgres', () => {
     it('is added the first time, and is the same one from then on', async () => {
       const added = untrackedMoney();
 
-      expect(await books.addUntrackedMoneyIfMissing(added)).toBe(added.id);
-      expect(await books.addUntrackedMoneyIfMissing(untrackedMoney())).toBe(added.id);
+      expect(await books.addUntrackedMoneyLedgerAccountIfMissing(added)).toBe(added.id);
+      expect(await books.addUntrackedMoneyLedgerAccountIfMissing(untrackedMoney())).toBe(added.id);
       expect(await books.ledgerAccountOf(ana.untrackedMoneyId)).toBe(added.id);
     });
 
@@ -112,8 +112,8 @@ describe('Ledger accounts against Postgres', () => {
       const added = untrackedMoney();
 
       const ids = await atTheSameTime(
-        () => books.addUntrackedMoneyIfMissing(added),
-        () => books.addUntrackedMoneyIfMissing(untrackedMoney()),
+        () => books.addUntrackedMoneyLedgerAccountIfMissing(added),
+        () => books.addUntrackedMoneyLedgerAccountIfMissing(untrackedMoney()),
       );
 
       expect(ids).toEqual([added.id, added.id]);
@@ -146,8 +146,10 @@ describe('Ledger accounts against Postgres', () => {
     it('is added the first time, and is the same one from then on', async () => {
       const added = categoryTotal(groceries);
 
-      expect(await books.addCategoryTotalIfMissing(added)).toBe(added.id);
-      expect(await books.addCategoryTotalIfMissing(categoryTotal(groceries))).toBe(added.id);
+      expect(await books.addCategoryTotalLedgerAccountIfMissing(added)).toBe(added.id);
+      expect(await books.addCategoryTotalLedgerAccountIfMissing(categoryTotal(groceries))).toBe(
+        added.id,
+      );
     });
 
     it('is another one for another Category, and for the same Category in another Book', async () => {
@@ -159,7 +161,7 @@ describe('Ledger accounts against Postgres', () => {
       ];
 
       for (const added of all) {
-        expect(await books.addCategoryTotalIfMissing(added)).toBe(added.id);
+        expect(await books.addCategoryTotalLedgerAccountIfMissing(added)).toBe(added.id);
       }
     });
 
@@ -167,8 +169,8 @@ describe('Ledger accounts against Postgres', () => {
       const added = categoryTotal(groceries);
 
       const ids = await atTheSameTime(
-        () => books.addCategoryTotalIfMissing(added),
-        () => books.addCategoryTotalIfMissing(categoryTotal(groceries)),
+        () => books.addCategoryTotalLedgerAccountIfMissing(added),
+        () => books.addCategoryTotalLedgerAccountIfMissing(categoryTotal(groceries)),
       );
 
       expect(ids).toEqual([added.id, added.id]);
