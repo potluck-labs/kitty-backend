@@ -274,14 +274,17 @@ export class InMemoryBooks implements BookRepository {
     return Promise.resolve(id);
   }
 
-  addUntrackedMoneyIfMissing({ id, accountId }: UntrackedMoneyLedgerAccount): Promise<Id> {
+  addUntrackedMoneyLedgerAccountIfMissing({
+    id,
+    accountId,
+  }: UntrackedMoneyLedgerAccount): Promise<Id> {
     const existing = this.ledgerAccounts.get(accountId);
     if (existing !== undefined) return Promise.resolve(existing);
     this.ledgerAccounts.set(accountId, id);
     return Promise.resolve(id);
   }
 
-  addCategoryTotalIfMissing(ledgerAccount: CategoryLedgerAccount): Promise<Id> {
+  addCategoryTotalLedgerAccountIfMissing(ledgerAccount: CategoryLedgerAccount): Promise<Id> {
     const existing = this.categoryLedgerAccounts.find(
       ({ bookId, categoryId }) =>
         bookId === ledgerAccount.bookId && categoryId === ledgerAccount.categoryId,

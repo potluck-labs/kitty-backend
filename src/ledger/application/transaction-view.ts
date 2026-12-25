@@ -1,6 +1,6 @@
 import type { Id } from '../../shared/ids.js';
 import type { Category } from '../domain/category.js';
-import type { ExpenseParties } from '../domain/expense.js';
+import type { CheckedExpense } from '../domain/expense.js';
 import type { GroupMember, SenderAccount, SenderGroup } from '../domain/sender.js';
 import type { Share, Split } from '../domain/split.js';
 import type { Transaction } from '../domain/transaction.js';
@@ -68,18 +68,18 @@ export function incomeView(
   };
 }
 
-/** The view of a Transfer. `to` is the Ledger account of the Account the money entered. */
+/** The view of a Transfer. `toLedgerAccountId` is that of the Account the money entered. */
 export function transferView(
   transfer: Transaction,
   accounts: TransferAccounts,
-  to: Id,
+  toLedgerAccountId: Id,
 ): TransferView {
   return {
     kind: 'transfer',
     // Both sides are the sender's own, and the contract doesn't say which one `my_account` is.
     // It is the one the money left, as on an Expense, where a sender who paid sees the Account
     // they paid from.
-    ...transactionView(transfer, amountOn(to, transfer), accounts.from),
+    ...transactionView(transfer, amountOn(toLedgerAccountId, transfer), accounts.from),
     recordedBy: null,
     fromAccount: accounts.from,
     toAccount: accounts.to,
@@ -87,18 +87,22 @@ export function transferView(
 }
 
 /**
- * The view of an Expense that the sender paid. `paidFrom` is the Ledger account of the Account it
+ * The view of an Expense that the sender paid. `paidFromLedgerAccountId` is that of the Account it
  * left. The Shares are the ones its Split gives.
  */
 export function expenseView(
   expense: Transaction,
-  { group, category, recordedBy, payer, account }: ExpenseParties,
-  { split, shares, paidFrom }: { split: Split; shares: readonly Share[]; paidFrom: Id },
+  { group, category, recordedBy, payer, account }: CheckedExpense,
+  {
+    split,
+    shares,
+    paidFromLedgerAccountId,
+  }: { split: Split; shares: readonly Share[]; paidFromLedgerAccountId: Id },
 ): ExpenseView {
   return {
     kind: 'expense',
     // The Payer's Account gives the whole amount, whoever has a Share.
-    ...transactionView(expense, -amountOn(paidFrom, expense), account),
+    ...transactionView(expense, -amountOn(paidFromLedgerAccountId, expense), account),
     group,
     recordedBy,
     category,

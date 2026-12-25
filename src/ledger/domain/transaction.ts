@@ -117,7 +117,12 @@ export function firstRevision(
 export function newTransactionWithNoGroup(
   kind: 'income' | 'transfer',
   fields: TransactionFields,
-  { to, from, timeZone, now }: { to: Id; from: Id; timeZone: string; now: Date },
+  {
+    toLedgerAccountId,
+    fromLedgerAccountId,
+    timeZone,
+    now,
+  }: { toLedgerAccountId: Id; fromLedgerAccountId: Id; timeZone: string; now: Date },
   newId: () => Id,
 ): Transaction {
   return {
@@ -132,7 +137,10 @@ export function newTransactionWithNoGroup(
       categoryId: null,
       merchant: null,
       split: null,
-      postings: bothSides({ to, from, amount: fields.amount }, newId),
+      postings: bothSides(
+        { to: toLedgerAccountId, from: fromLedgerAccountId, amount: fields.amount },
+        newId,
+      ),
     },
   };
 }

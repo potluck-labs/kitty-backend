@@ -36,7 +36,7 @@ export class RecordExpense {
     return this.unitOfWork.allOrNothing(async () => {
       const sender = await this.users.lockSender(userId);
       const now = this.clock.now();
-      const parties = checkExpense(
+      const checked = checkExpense(
         fields,
         sender,
         {
@@ -46,34 +46,43 @@ export class RecordExpense {
         },
         now,
       );
-      const shares = sharesOf(fields, parties, this.random);
+      const shares = sharesOf(fields, checked, this.random);
       // What one Member owes another needs Postings that nothing makes yet. No Group has a second
       // Member before milestone 4, so no request gets here.
-      const involved = [parties.payer.id, ...shares.map(({ memberId }) => memberId)];
-      if (involved.some((id) => id !== parties.recordedBy.id)) throw new NotBuilt();
+      const partyIds = [checked.payer.id, ...shares.map(({ memberId }) => memberId)];
+      if (partyIds.some((id) => id !== checked.recordedBy.id)) throw new NotBuilt();
 
       const book = await this.books.addIfMissing(newBook(userId, this.newId));
-      const paidFrom = await this.ledgerAccountOf(parties.account, book.id);
-      const categoryTotal = await this.books.addCategoryTotalIfMissing({
+      const paidFromLedgerAccountId = await this.ledgerAccountOf(checked.account, book.id);
+      const categoryTotalLedgerAccountId = await this.books.addCategoryTotalLedgerAccountIfMissing({
         id: this.newId(),
         bookId: book.id,
-        categoryId: parties.category.id,
+        categoryId: checked.category.id,
       });
       const expense = newExpense(
         fields,
-        parties,
-        { paidFrom, categoryTotal, timeZone: sender.timeZone, now },
+        checked,
+        {
+          categoryTotalLedgerAccountId,
+          paidFromLedgerAccountId,
+          timeZone: sender.timeZone,
+          now,
+        },
         this.newId,
       );
       await this.transactions.add(expense);
-      return expenseView(expense, parties, { split: fields.split, shares, paidFrom });
+      return expenseView(expense, checked, {
+        split: fields.split,
+        shares,
+        paidFromLedgerAccountId,
+      });
     });
   }
 
   /** Only Untracked money can have none yet, because every other Account gets it on opening. */
   private ledgerAccountOf({ id: accountId, isUntracked }: SenderAccount, bookId: Id): Promise<Id> {
     return isUntracked
-      ? this.books.addUntrackedMoneyIfMissing({ id: this.newId(), bookId, accountId })
+      ? this.books.addUntrackedMoneyLedgerAccountIfMissing({ id: this.newId(), bookId, accountId })
       : this.books.ledgerAccountOf(accountId);
   }
 

@@ -54,7 +54,12 @@ export function newIncome(
   return newTransactionWithNoGroup(
     'income',
     fields,
-    { to: ledgerAccountId, from: incomeLedgerAccountId, timeZone, now },
+    {
+      toLedgerAccountId: ledgerAccountId,
+      fromLedgerAccountId: incomeLedgerAccountId,
+      timeZone,
+      now,
+    },
     newId,
   );
 }

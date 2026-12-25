@@ -55,7 +55,12 @@ export function checkTransfer(
  */
 export function newTransfer(
   fields: TransferFields,
-  recorded: { from: Id; to: Id; timeZone: string; now: Date },
+  recorded: {
+    toLedgerAccountId: Id;
+    fromLedgerAccountId: Id;
+    timeZone: string;
+    now: Date;
+  },
   newId: () => Id,
 ): Transaction {
   return newTransactionWithNoGroup('transfer', fields, recorded, newId);
