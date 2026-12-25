@@ -17,7 +17,10 @@ import {
   passThroughUnitOfWork,
 } from './fakes.js';
 
-const OPENED_AT = new Date('2026-11-01T09:00:00.000Z');
+/** When every Account opened but Untracked money, which has no opening, and Cash. */
+export const OPENED_AT = new Date('2026-11-01T09:00:00.000Z');
+/** When Cash opened, before every other Account. */
+export const CASH_OPENED_AT = new Date('2026-10-15T09:00:00.000Z');
 /** When a unit test records its Transactions. */
 export const NOW = new Date('2026-12-25T09:00:00.000Z');
 
@@ -25,11 +28,13 @@ export const NOW = new Date('2026-12-25T09:00:00.000Z');
  * Users who can record Transactions, over fakes, with what a use case that records one needs.
  *
  * Ana's Default Account is Bank. Her Book holds 15000 on it and 2000 on Cash. Her Account Old is
- * Closed, and she deleted Gone. Ben has Savings. Cleo has only Untracked money.
+ * Closed, and she deleted Gone. Ben has Savings. Cleo and Dan have only Untracked money, which has
+ * no opening. Cash opened on 15 October, and every other Account but Untracked money on 1 November.
  *
  * Each has a Personal Group, such as `ana-personal`, with the Member `ana-member` and the Category
  * `ana-eating-out`. Ana and Ben also share the Group `flat`, with the Members `ana-in-flat` and
- * `ben-in-flat` and the Category `flat-rent`.
+ * `ben-in-flat` and the Category `flat-rent`. Ana, Ben, and Dan share the Group `trip`, with the
+ * Members `ana-in-trip`, `ben-in-trip`, and `dan-in-trip`.
  */
 export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
   const users = new InMemoryUsers();
@@ -48,7 +53,7 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
     accounts: [
       ...ana.accounts,
       account('bank', 'Bank'),
-      account('cash', 'Cash'),
+      { ...account('cash', 'Cash'), openedAt: CASH_OPENED_AT },
       account('old', 'Old', OPENED_AT),
       account('gone', 'Gone'),
     ],
@@ -61,13 +66,18 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
     accounts: [...ben.accounts, account('savings', 'Savings')],
   });
   await users.add(user('cleo', '1003'));
-  for (const [accountId, openingBalance] of [['bank', 15000] as const, ['cash', 2000] as const]) {
-    await ledger.openAccount({ userId: 'ana', accountId, openedOn: '2026-11-01', openingBalance });
+  await users.add(user('dan', '1004'));
+  for (const [accountId, openedOn, openingBalance] of [
+    ['bank', '2026-11-01', 15000],
+    ['cash', '2026-10-15', 2000],
+  ] as const) {
+    await ledger.openAccount({ userId: 'ana', accountId, openedOn, openingBalance });
   }
   for (const [userId, firstName] of [
     ['ana', 'Ana'],
     ['ben', 'Ben'],
     ['cleo', 'Cleo'],
+    ['dan', 'Dan'],
   ] as const) {
     const ids = { group: `${userId}-personal`, member: `${userId}-member` };
     await groups.add(newPersonalGroup({ ids, userId, firstName }));
@@ -84,6 +94,17 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
     ],
   });
   await categories.add([category('flat-rent', 'Rent', 'flat')]);
+  await groups.add({
+    id: 'trip',
+    name: 'Trip',
+    ownerUserId: 'ana',
+    personalUserId: null,
+    members: [
+      { id: 'ana-in-trip', userId: 'ana', name: 'Ana', nameKey: 'ana' },
+      { id: 'ben-in-trip', userId: 'ben', name: 'Ben', nameKey: 'ben' },
+      { id: 'dan-in-trip', userId: 'dan', name: 'Dan', nameKey: 'dan' },
+    ],
+  });
   return {
     users: new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []),
     groups: new GroupsFrontDesk(groups, clock, random),
@@ -110,7 +131,7 @@ function user(id: string, channelUserId: string): User {
     channelUserId,
     username: id,
     noticeVersion: 1,
-    acceptedAt: OPENED_AT,
+    acceptedAt: CASH_OPENED_AT,
   });
 }
 

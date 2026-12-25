@@ -6,7 +6,7 @@ import {
   type LedgerSides,
   newTransactionWithNoGroup,
   ownAccount,
-  type RecordingTime,
+  type RecordingContext,
   refuseInvalid,
   type Transaction,
   type TransactionFields,
@@ -57,7 +57,7 @@ export function checkTransfer(
  */
 export function newTransfer(
   fields: TransferFields,
-  recorded: LedgerSides & RecordingTime,
+  recorded: LedgerSides & RecordingContext,
   newId: () => Id,
 ): Transaction {
   return newTransactionWithNoGroup('transfer', fields, recorded, newId);

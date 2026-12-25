@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../src/shared/refusals.js';
-import { NOW, usersWhoRecord } from '../support/users-who-record.js';
+import { CASH_OPENED_AT, NOW, OPENED_AT, usersWhoRecord } from '../support/users-who-record.js';
 
 /** The Users of `usersWhoRecord`, with `record` for a Transfer of Ana's. */
 async function setUp({ timeZone }: { timeZone?: string } = {}) {
@@ -34,7 +34,8 @@ describe('recording a Transfer', () => {
 
     const transfer = await record({ note: 'for the market', happenedAt });
 
-    const bank = { id: 'bank', name: 'Bank', isUntracked: false, isClosed: false };
+    const open = { isUntracked: false, isClosed: false };
+    const bank = { id: 'bank', name: 'Bank', ...open, openedAt: OPENED_AT };
     expect(transfer).toEqual({
       id: transactions.all()[0]?.id,
       kind: 'transfer',
@@ -46,7 +47,7 @@ describe('recording a Transfer', () => {
       amount: 4000,
       note: 'for the market',
       fromAccount: bank,
-      toAccount: { id: 'cash', name: 'Cash', isUntracked: false, isClosed: false },
+      toAccount: { id: 'cash', name: 'Cash', ...open, openedAt: CASH_OPENED_AT },
       myAccount: bank,
       canChange: true,
       deletedAt: null,
@@ -71,6 +72,88 @@ describe('recording a Transfer', () => {
         ['bank', { balance: 11000, openingBalance: 15000 }],
         ['cash', { balance: 6000, openingBalance: 2000 }],
       ]),
+    );
+  });
+
+  // Cash opened on 15 October, and Bank on 1 November.
+  describe('from Cash to Bank, dated around their openings', () => {
+    const cashToBank = { fromAccountId: 'cash', toAccountId: 'bank' };
+
+    it('leaves both as they were when it happened before both', async () => {
+      const { record, transactions, books, ledger } = await setUp();
+      const happenedAt = new Date('2026-10-15T08:59:59.999Z');
+
+      await expect(record({ ...cashToBank, happenedAt })).resolves.toMatchObject({ amount: 4000 });
+
+      const bank = await books.ledgerAccountOf('bank');
+      const cash = await books.ledgerAccountOf('cash');
+      const correction = books.bookOf('ana')?.correctionLedgerAccountId;
+      expect(transactions.all()).toMatchObject([
+        {
+          revision: {
+            postings: [
+              { ledgerAccountId: bank, amount: 4000, isCorrection: false },
+              { ledgerAccountId: cash, amount: -4000, isCorrection: false },
+              { ledgerAccountId: bank, amount: -4000, isCorrection: true },
+              { ledgerAccountId: correction, amount: 4000, isCorrection: true },
+              { ledgerAccountId: cash, amount: 4000, isCorrection: true },
+              { ledgerAccountId: correction, amount: -4000, isCorrection: true },
+            ],
+          },
+        },
+      ]);
+      await expect(ledger.balancesOf(['bank', 'cash'])).resolves.toEqual(
+        new Map([
+          ['bank', { balance: 15000, openingBalance: 15000 }],
+          ['cash', { balance: 2000, openingBalance: 2000 }],
+        ]),
+      );
+    });
+
+    it.each(['2026-10-15T09:00:00.000Z', '2026-11-01T08:59:59.999Z'])(
+      'leaves only Bank as it was when it happened between the two, at %s',
+      async (happenedAt) => {
+        const { record, transactions, books, ledger } = await setUp();
+
+        await record({ ...cashToBank, happenedAt: new Date(happenedAt) });
+
+        const bank = await books.ledgerAccountOf('bank');
+        expect(transactions.all()).toMatchObject([
+          {
+            revision: {
+              postings: [
+                { ledgerAccountId: bank, amount: 4000 },
+                { ledgerAccountId: await books.ledgerAccountOf('cash'), amount: -4000 },
+                { ledgerAccountId: bank, amount: -4000 },
+                { ledgerAccountId: books.bookOf('ana')?.correctionLedgerAccountId, amount: 4000 },
+              ],
+            },
+          },
+        ]);
+        await expect(ledger.balancesOf(['bank', 'cash'])).resolves.toEqual(
+          new Map([
+            ['bank', { balance: 15000, openingBalance: 15000 }],
+            ['cash', { balance: -2000, openingBalance: 2000 }],
+          ]),
+        );
+      },
+    );
+
+    it.each(['2026-11-01T09:00:00.000Z', '2026-11-01T09:00:00.001Z'])(
+      'has no correction when it happened at the later opening or after it, at %s',
+      async (happenedAt) => {
+        const { record, transactions, ledger } = await setUp();
+
+        await record({ ...cashToBank, happenedAt: new Date(happenedAt) });
+
+        expect(transactions.all()[0]?.revision.postings).toHaveLength(2);
+        await expect(ledger.balancesOf(['bank', 'cash'])).resolves.toEqual(
+          new Map([
+            ['bank', { balance: 19000, openingBalance: 15000 }],
+            ['cash', { balance: -2000, openingBalance: 2000 }],
+          ]),
+        );
+      },
     );
   });
 

@@ -1,6 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { headersFor, newActor, signedUpActor } from '../support/actors.js';
 import { callOperation } from '../support/api.js';
 import { startApp } from '../support/app.js';
@@ -21,11 +21,20 @@ const newUntrackedMoney = {
 describe('write then read', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: NestExpressApplication;
+  /** What the backend's clock says, for a test that sets it. Undefined for the real time. */
+  let now: string | undefined;
 
   beforeAll(async () => {
     postgres = await startPostgres();
     await migrate(postgres);
-    app = await startApp({ databaseUrl: await appDatabaseUrl(postgres) });
+    app = await startApp({
+      databaseUrl: await appDatabaseUrl(postgres),
+      clock: { now: () => (now === undefined ? new Date() : new Date(now)) },
+    });
+  });
+
+  afterEach(() => {
+    now = undefined;
   });
 
   afterAll(async () => {
@@ -178,6 +187,44 @@ describe('write then read', () => {
     expect(afterwards.body).toEqual(before.body);
   });
 
+  it('GET /v1/me/accounts and GET /v1/me/directory leave out Cash for good once DELETE /v1/me/accounts/{account_id} deleted it', async () => {
+    const { actor } = await signedUpActor(app);
+    const add = async (name: string, key: string) => {
+      const created = await callOperation(app, 'createAccount', {
+        headers: headersFor(actor, `tg:${actor}:${key}`),
+        body: { name, opening_balance: 4000 },
+      });
+      return { status: created.status, id: (created.body as { id: string }).id };
+    };
+    const bank = await add('Bank', 'bank');
+    const cash = await add('Cash', 'cash');
+    const params = { account_id: cash.id };
+
+    const deleted = await callOperation(app, 'deleteAccount', {
+      params,
+      headers: headersFor(actor, `tg:${actor}:delete`),
+    });
+    const accounts = await callOperation(app, 'listAccounts', {
+      query: { include_closed: 'true' },
+      headers: headersFor(actor),
+    });
+    const directory = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
+    const closed = await callOperation(app, 'closeAccount', {
+      params,
+      headers: headersFor(actor, `tg:${actor}:close`),
+    });
+    const newCash = await add('Cash', 'new-cash');
+
+    expect(deleted.status).toBe(204);
+    const left = [{ name: 'Untracked' }, { id: bank.id, name: 'Bank' }];
+    expect(accounts.body).toMatchObject(left);
+    expect(directory.body).toMatchObject({ accounts: left });
+    expect(closed.status).toBe(404);
+    expect(closed.body).toMatchObject({ code: 'not_found' });
+    expect(newCash.status).toBe(201);
+    expect(newCash.id).not.toBe(cash.id);
+  });
+
   it('GET /v1/me/accounts counts the Income that POST /v1/transactions recorded, once with a retry', async () => {
     const { actor } = await signedUpActor(app);
     const bank = await callOperation(app, 'createAccount', {
@@ -249,8 +296,14 @@ describe('write then read', () => {
   });
 
   describe('GET /v1/me/accounts and an Expense that POST /v1/transactions recorded', () => {
-    /** Records an Expense of 450 in the actor's Personal Group, with the same key each time. */
-    async function recordExpense(actor: string) {
+    /**
+     * Records an Expense of 450 in the actor's Personal Group, with these fields in place of the
+     * usual ones. Calls with the same `happened_at` have the same key, so the second is a retry.
+     */
+    async function recordExpense(
+      actor: string,
+      fields: { amount?: number; happened_at?: string } = {},
+    ) {
       const directory = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
       const { groups } = directory.body as {
         groups: { id: string; members: { id: string }[]; categories: { id: string }[] }[];
@@ -258,8 +311,8 @@ describe('write then read', () => {
       const [group] = groups;
       const me = group?.members[0]?.id;
       return callOperation(app, 'createTransaction', {
-        headers: headersFor(actor, `tg:${actor}:expense`),
-        // With no `happened_at`, so the Expense is never older than the Account.
+        headers: headersFor(actor, `tg:${actor}:expense:${fields.happened_at ?? 'now'}`),
+        // With no `happened_at` of its own, so the Expense is never older than the Account.
         body: {
           kind: 'expense',
           amount: 450,
@@ -267,6 +320,7 @@ describe('write then read', () => {
           category_id: group?.categories[0]?.id,
           payer_member_id: me,
           split: { kind: 'equal', member_ids: [me] },
+          ...fields,
         },
       });
     }
@@ -294,6 +348,42 @@ describe('write then read', () => {
       expect(retried.text).toBe(recorded.text);
       expect(retried.headers.etag).toBe(recorded.headers.etag);
       expect(afterRetry.text).toBe(afterFirst.text);
+    });
+
+    it('take it from Bank only when it happened after Bank opened', async () => {
+      now = '2026-11-20T10:00:00+01:00';
+      const { actor } = await signedUpActor(app);
+      now = '2026-11-20T15:00:00+01:00';
+      const bank = await callOperation(app, 'createAccount', {
+        headers: headersFor(actor, `tg:${actor}:bank`),
+        body: { name: 'Bank', opening_balance: 15000 },
+      });
+      now = '2026-11-22T09:00:00+01:00';
+
+      const before = await recordExpense(actor, {
+        amount: 1200,
+        happened_at: '2026-11-18T12:00:00+01:00',
+      });
+      const afterBefore = await listAccounts(actor);
+      const after = await recordExpense(actor, {
+        amount: 1200,
+        happened_at: '2026-11-21T12:00:00+01:00',
+      });
+      const afterBoth = await listAccounts(actor);
+
+      expect(bank.status).toBe(201);
+      expect(before.status).toBe(201);
+      expect(before.body).toMatchObject({ amount: 1200, my_account: { name: 'Bank' } });
+      expect(afterBefore.body).toEqual([
+        newUntrackedMoney,
+        { ...(bank.body as object), balance: 15000, opening_balance: 15000 },
+      ]);
+      expect(after.status).toBe(201);
+      expect(after.body).toMatchObject({ amount: 1200, my_account: { name: 'Bank' } });
+      expect(afterBoth.body).toEqual([
+        newUntrackedMoney,
+        { ...(bank.body as object), balance: 13800, opening_balance: 15000 },
+      ]);
     });
 
     it('take it from Untracked money when the User has no Account', async () => {

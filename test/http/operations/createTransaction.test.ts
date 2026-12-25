@@ -1,24 +1,31 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  GROUP_REPOSITORY,
+  type GroupRepository,
+} from '../../../src/groups/application/group-repository.js';
+import { UNIT_OF_WORK, type UnitOfWork } from '../../../src/shared/unit-of-work.js';
 import { AddAccount } from '../../../src/users/application/add-account.js';
 import { CloseAccount } from '../../../src/users/application/close-account.js';
 import { GetDirectory } from '../../../src/users/application/get-directory.js';
 import { headersFor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
-import { fixedClock } from '../../support/fakes.js';
+import { uuidv7 } from '../../support/ids.js';
 import { withNoticeVersion2 } from '../../support/notices.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
 
 const NOW = '2026-11-20T14:00:07.000Z';
+/** When Ana opens her Accounts, so a Transaction of 20 November needs no correction (ADR 0012). */
+const OPENED_AT = '2026-11-01T09:00:00.000Z';
 /** An id that nothing has. */
 const NO_ID = '019aa0b5-7c00-7000-8000-000000000000';
 
 describe('POST /v1/transactions', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: NestExpressApplication;
+  let now = NOW;
   let nextKey = 1;
 
   beforeAll(async () => {
@@ -26,7 +33,7 @@ describe('POST /v1/transactions', () => {
     await migrate(postgres);
     app = await startApp({
       databaseUrl: await appDatabaseUrl(postgres),
-      clock: fixedClock(new Date(NOW)),
+      clock: { now: () => new Date(now) },
     });
   });
 
@@ -39,8 +46,10 @@ describe('POST /v1/transactions', () => {
   async function ana() {
     const { actor, userId } = await signedUpActor(app);
     const addAccount = app.get(AddAccount, { strict: false });
+    now = OPENED_AT;
     const { id: bank } = await addAccount.execute({ userId, name: 'Bank', openingBalance: 15000 });
     const { id: cash } = await addAccount.execute({ userId, name: 'Cash', openingBalance: 0 });
+    now = NOW;
     return { actor, userId, bank, cash };
   }
 
@@ -68,6 +77,24 @@ describe('POST /v1/transactions', () => {
         split: { kind: 'equal', member_ids: [me] },
       },
     };
+  }
+
+  /** A Group of these Users. No endpoint makes one yet, so this writes its rows. */
+  async function sharedGroup(...userIds: [string, ...string[]]) {
+    const id = uuidv7();
+    const members = userIds.map((userId, index) => {
+      const name = `Member ${String(index + 1)}`;
+      return { id: uuidv7(), userId, name, nameKey: name.toLowerCase() };
+    });
+    // The key that says the Group owner is a Member is checked at commit.
+    await app
+      .get<UnitOfWork>(UNIT_OF_WORK, { strict: false })
+      .allOrNothing(() =>
+        app
+          .get<GroupRepository>(GROUP_REPOSITORY, { strict: false })
+          .add({ id, name: 'Trip', ownerUserId: userIds[0], personalUserId: null, members }),
+      );
+    return { id, memberOf: (userId: string) => members.find((m) => m.userId === userId)?.id };
   }
 
   /** Sends the actor's request, with an `Idempotency-Key` of its own unless one is given. */
@@ -447,26 +474,67 @@ describe('POST /v1/transactions', () => {
     });
   });
 
-  // Each kind goes from this list with the ticket that builds it. Not through `callOperation`,
-  // because the contract has no 500 for this operation.
-  it.each([
-    { kind: 'loan', group_id: NO_ID, lender_member_id: NO_ID, borrower_member_id: NO_ID },
+  describe.each([
     {
-      kind: 'settlement',
-      group_id: NO_ID,
-      payer_member_id: NO_ID,
-      payee_member_id: NO_ID,
-      balance: 'shared',
+      fields: { kind: 'loan', amount: 450 },
+      from: 'lender_member_id',
+      to: 'borrower_member_id',
     },
-  ])('answers the kind $kind, which is not built yet, with 500', async (transaction) => {
-    const { actor } = await signedUpActor(app);
+    {
+      fields: { kind: 'settlement', amount: 450, balance: 'shared' },
+      from: 'payer_member_id',
+      to: 'payee_member_id',
+    },
+  ])('with the kind $fields.kind', ({ fields, from, to }) => {
+    it('refuses the sender on both sides with 422 validation_failed', async () => {
+      const { actor, userId } = await ana();
+      const { me, group } = await personalExpense(userId);
 
-    const response = await request(app.getHttpServer())
-      .post('/v1/transactions')
-      .set(headersFor(actor, `tg:${actor}:${nextKey++}`))
-      .send({ ...transaction, amount: 240000 });
+      const response = await createTransaction(actor, {
+        ...fields,
+        group_id: group,
+        [from]: me,
+        [to]: me,
+      });
 
-    expect(response.status).toBe(500);
-    expect(response.body).toMatchObject({ status: 500, code: 'internal_error' });
+      expect(response.status).toBe(422);
+      expect(response.body).toMatchObject({
+        code: 'validation_failed',
+        errors: [{ field: to, code: 'same_member' }],
+      });
+    });
+
+    it('refuses a Member who is not in the Group with 422 validation_failed', async () => {
+      const { actor, userId } = await ana();
+      const { me, group } = await personalExpense(userId);
+
+      const response = await createTransaction(actor, {
+        ...fields,
+        group_id: group,
+        [from]: NO_ID,
+        [to]: me,
+      });
+
+      expect(response.status).toBe(422);
+      expect(response.body).toMatchObject({
+        code: 'validation_failed',
+        errors: [{ field: from, code: 'member_not_in_group' }],
+      });
+    });
+
+    it('refuses a sender who is on neither side with 403 not_permitted', async () => {
+      const [{ actor, userId }, ben, dan] = [await ana(), await ana(), await ana()];
+      const trip = await sharedGroup(userId, ben.userId, dan.userId);
+
+      const response = await createTransaction(actor, {
+        ...fields,
+        group_id: trip.id,
+        [from]: trip.memberOf(ben.userId),
+        [to]: trip.memberOf(dan.userId),
+      });
+
+      expect(response.status).toBe(403);
+      expect(response.body).toMatchObject({ status: 403, code: 'not_permitted' });
+    });
   });
 });

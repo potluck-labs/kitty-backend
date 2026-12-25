@@ -78,6 +78,15 @@ export class KyselyUserRepository implements UserRepository {
     await this.insertNoticeAcceptances(user)
       .onConflict((conflict) => conflict.columns(['user_id', 'version']).doNothing())
       .execute();
+    // Before the other Accounts are written, because one of them may take a deleted one's name.
+    for (const { id, deletedAt } of user.newlyDeletedAccounts) {
+      await this.database
+        .get()
+        .updateTable('accounts')
+        .set({ deleted_at: deletedAt })
+        .where('id', '=', id)
+        .execute();
+    }
     await this.insertAccounts(user)
       // `opened_at` is left out, because it never changes.
       .onConflict((conflict) =>
@@ -218,6 +227,7 @@ export class KyselyUserRepository implements UserRepository {
         openedAt: account.opened_at,
         closedAt: account.closed_at,
       })),
+      newlyDeletedAccounts: [],
     };
   }
 

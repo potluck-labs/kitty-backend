@@ -59,6 +59,19 @@ describe('the fake user repository', () => {
       { ...changed, openedAt: SIGNED_UP_AT },
     ]);
   });
+
+  // The adapter writes `deleted_at` for the newly deleted ones, and never for one that is missing.
+  it('takes out a newly deleted Account, but not one that is only missing', async () => {
+    const users = new InMemoryUsers();
+    const open = { openedAt: SIGNED_UP_AT, closedAt: null };
+    const bank = { id: '1-bank', name: 'Bank', nameKey: 'bank', ...open };
+    const cash = { id: '2-cash', name: 'Cash', nameKey: 'cash', ...open };
+    await users.add({ ...ANA, accounts: [...ANA.accounts, bank, cash] });
+
+    await users.save({ ...ANA, newlyDeletedAccounts: [{ id: cash.id, deletedAt: LATER }] });
+
+    expect(await users.findById('ana')).toEqual({ ...ANA, accounts: [...ANA.accounts, bank] });
+  });
 });
 
 describe('the fake book repository', () => {
@@ -110,7 +123,13 @@ describe('the fake Account balances', () => {
     for (const amount of [1250, 300]) {
       const income = newIncome(
         { amount, accountId: undefined, note: null, happenedAt: undefined },
-        { ledgerAccountId, incomeLedgerAccountId: 'income', timeZone: 'UTC', now: LATER },
+        {
+          to: { ledgerAccountId, openedAt: null },
+          incomeLedgerAccountId: 'income',
+          correctionLedgerAccountId: 'correction',
+          timeZone: 'UTC',
+          now: LATER,
+        },
         () => `id-${String(nextId++)}`,
       );
       await transactions.add(income);

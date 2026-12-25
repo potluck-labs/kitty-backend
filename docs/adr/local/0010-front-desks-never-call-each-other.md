@@ -4,7 +4,7 @@ The ledger records every kind of Transaction (ADR 0007), and its rules need fact
 
 That stays safe under one rule: a front desk never calls or imports another module's front desk. Only a use case does. So no import, no provider, and no call can go around in a circle.
 
-`lockSender` holds the User until the unit of work ends (local ADR 0008), so an Account can't close between the check and the Transaction. It returns plain facts. The ledger's domain decides what they mean.
+`lockSender` holds the User until the unit of work ends (local ADR 0008), so an Account can't close or be deleted between the check and the Transaction. It returns plain facts. The ledger's domain decides what they mean.
 
 ## Considered Options
 

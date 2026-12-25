@@ -43,6 +43,17 @@ export class NotFound extends Error {
   }
 }
 
+/**
+ * The User sees everything the request names, but a rule doesn't let them do this with it. Becomes
+ * `403 not_permitted`.
+ */
+export class NotPermitted extends Error {
+  constructor() {
+    super("The User isn't allowed to do this.");
+    this.name = 'NotPermitted';
+  }
+}
+
 /** One request field that failed, with the contract's name for the field and its code. */
 export interface FieldError {
   readonly field: string;

@@ -76,6 +76,7 @@ describe('sign-up', () => {
           closedAt: null,
         },
       ],
+      newlyDeletedAccounts: [],
     });
   });
 

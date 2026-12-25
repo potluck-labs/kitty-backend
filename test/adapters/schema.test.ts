@@ -528,6 +528,24 @@ describe('the schema', () => {
       ).rejects.toMatchObject({ constraint: 'postings_one_parent' });
     });
 
+    it('refuses a Posting on an opening that says it is part of a correction', async () => {
+      const book = await openBook(await signUp());
+      const { openingId } = await recordOpeningBalance(book, 15000);
+
+      await expect(
+        app
+          .insertInto('postings')
+          .values({
+            id: uuidv7(),
+            account_opening_id: openingId,
+            ledger_account_id: book.bankLedgerAccountId,
+            amount: 1,
+            is_correction: true,
+          })
+          .execute(),
+      ).rejects.toMatchObject({ constraint: 'postings_correction_only_on_a_transaction' });
+    });
+
     it("refuses a revision whose Postings in one Book don't sum to zero, at commit", async () => {
       const book = await openBook(await signUp());
 

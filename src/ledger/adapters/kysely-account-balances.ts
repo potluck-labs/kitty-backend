@@ -4,7 +4,10 @@ import { CurrentDatabase } from '../../database/transactions.js';
 import type { Id } from '../../shared/ids.js';
 import type { AccountBalances, AccountSums } from '../application/account-balances.js';
 
-/** Account balances, summed in Postgres from `postings` and never stored (ADR 0004). */
+/**
+ * Account balances, summed in Postgres from `postings` and never stored (ADR 0004), and whether an
+ * Account has Transactions, read from the same rows.
+ */
 @Injectable()
 export class KyselyAccountBalances implements AccountBalances {
   constructor(private readonly database: CurrentDatabase) {}
@@ -36,5 +39,19 @@ export class KyselyAccountBalances implements AccountBalances {
         { balance: row.balance, openingBalance: row.opening_balance },
       ]),
     );
+  }
+
+  async hasTransactions(accountId: Id): Promise<boolean> {
+    const posting = await this.database
+      .get()
+      .selectFrom('postings')
+      .innerJoin('ledger_accounts', 'ledger_accounts.id', 'postings.ledger_account_id')
+      .where('ledger_accounts.account_id', '=', accountId)
+      // A Posting belongs to a Transaction or to an Account opening, never to both.
+      .where('postings.transaction_id', 'is not', null)
+      .select('postings.id')
+      .limit(1)
+      .executeTakeFirst();
+    return posting !== undefined;
   }
 }

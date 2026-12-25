@@ -9,7 +9,7 @@ import {
   BOOK_REPOSITORY,
   type BookRepository,
 } from '../../src/ledger/application/book-repository.js';
-import { type NewBook, newBook } from '../../src/ledger/domain/book.js';
+import { type Book, newBook } from '../../src/ledger/domain/book.js';
 import { systemClock } from '../../src/shared/clock.js';
 import { type Id, newId as newIdFrom } from '../../src/shared/ids.js';
 import { systemRandom } from '../../src/shared/random.js';
@@ -83,7 +83,7 @@ describe('Account balances against Postgres', () => {
 
   /** Records an Income of this amount on the Account. */
   async function recordIncome(
-    { ledgerAccountId, book }: { ledgerAccountId: Id; book: NewBook },
+    { ledgerAccountId, book }: { ledgerAccountId: Id; book: Book },
     amount: number,
   ): Promise<void> {
     const transactionId = newId();
@@ -148,6 +148,21 @@ describe('Account balances against Postgres', () => {
     const sums = await balances.balancesOf([untrackedMoneyId]);
 
     expect(sums).toEqual(new Map([[untrackedMoneyId, { balance: 1550, openingBalance: null }]]));
+  });
+
+  it("can't tell that an Account has Transactions that cancel out, so that is its own read", async () => {
+    // The opening balance was 150.00, and Ana changed it to 200.00.
+    const bank = await openAccount(15000, -15000, 20000);
+    const untouched = await openAccount(15000);
+    const before = await balances.balancesOf([bank.accountId]);
+    expect(await balances.hasTransactions(bank.accountId)).toBe(false);
+
+    await recordIncome(bank, 1250);
+    await recordIncome(bank, -1250);
+
+    expect(await balances.balancesOf([bank.accountId])).toEqual(before);
+    expect(await balances.hasTransactions(bank.accountId)).toBe(true);
+    expect(await balances.hasTransactions(untouched.accountId)).toBe(false);
   });
 
   it('throw when the sum is not a safe integer', async () => {

@@ -106,6 +106,7 @@ export interface Postings {
   account_opening_id: string | null;
   amount: number;
   id: string;
+  is_correction: Generated<boolean>;
   ledger_account_id: string;
   revision_number: number | null;
   transaction_id: string | null;

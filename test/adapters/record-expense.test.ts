@@ -132,7 +132,7 @@ describe('recording an Expense against Postgres', () => {
     const { id } = await backend.get(RecordExpense).execute(expense());
 
     const postings = await transactionPostingsOf(database, userId);
-    const onRevision = { transaction_id: id, revision_number: 1 };
+    const onRevision = { transaction_id: id, revision_number: 1, is_correction: false };
     expect(postings).toEqual([
       { ...onRevision, amount: 450, kind: 'category', account_id: null, category_id: categoryId },
       { ...onRevision, amount: -450, kind: 'account', account_id: cash, category_id: null },
@@ -142,6 +142,23 @@ describe('recording an Expense against Postgres', () => {
       bank: 15000,
       cash: -450,
     });
+  });
+
+  it('stores its correction next to its Category total when it happened before Cash opened', async () => {
+    const happenedAt = new Date('2026-10-31T12:00:00.000Z');
+
+    const { id } = await backend.get(RecordExpense).execute({ ...expense(), happenedAt });
+
+    const onRevision = { transaction_id: id, revision_number: 1, is_correction: false };
+    const corrected = { ...onRevision, is_correction: true };
+    const onCash = { kind: 'account', account_id: cash, category_id: null };
+    expect(await transactionPostingsOf(database, userId)).toEqual([
+      { ...corrected, ...onCash, amount: 450 },
+      { ...onRevision, amount: 450, kind: 'category', account_id: null, category_id: categoryId },
+      { ...onRevision, ...onCash, amount: -450 },
+      { ...corrected, amount: -450, kind: 'correction', account_id: null, category_id: null },
+    ]);
+    expect(await balancesOfBankAndCash(backend, { bank, cash })).toEqual({ bank: 15000, cash: 0 });
   });
 
   it('keeps its Account from closing while it is being recorded', async () => {

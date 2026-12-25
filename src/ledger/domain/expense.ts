@@ -8,8 +8,10 @@ import {
   fieldErrors,
   newTransaction,
   ownAccount,
-  type RecordingTime,
+  ownGroup,
+  type RecordingContext,
   refuseInvalid,
+  type Seen,
   type Transaction,
   type TransactionFields,
 } from './transaction.js';
@@ -45,18 +47,16 @@ export interface CheckedExpense {
  * Category, or an Account that the sender can't see, for fields that break a rule, and for a
  * Closed Account, in this order.
  *
- * @param seen The sender's User id, the Groups where they are a current Member, and the Category
- *   with the id that the Expense names, whichever Group it belongs to.
+ * @param seen Its Category is the one with the id that the Expense names, whichever Group it
+ *   belongs to.
  */
 export function checkExpense(
   { groupId, payerMemberId, accountId, ...fields }: ExpenseFields,
   sender: Sender,
-  seen: { userId: Id; groups: readonly SenderGroup[]; category: Category | undefined },
+  seen: Seen & { readonly category: Category | undefined },
   now: Date,
 ): CheckedExpense {
-  const group = seen.groups.find(({ id }) => id === groupId);
-  const recordedBy = group?.members.find(({ userId }) => userId === seen.userId);
-  if (group === undefined || recordedBy === undefined) throw new NotFound();
+  const { group, ownMember: recordedBy } = ownGroup(seen, groupId);
   const { category } = seen;
   if (category === undefined || !seen.groups.some(({ id }) => id === category.groupId)) {
     throw new NotFound();
@@ -117,13 +117,12 @@ function sendersSide(sender: Sender, accountId: Id | undefined): SenderAccount {
  */
 export function newExpense(
   fields: ExpenseFields,
-  { group, category, recordedBy }: CheckedExpense,
+  { group, category, recordedBy, account }: CheckedExpense,
   {
     categoryTotalLedgerAccountId,
     paidFromLedgerAccountId,
-    timeZone,
-    now,
-  }: { categoryTotalLedgerAccountId: Id; paidFromLedgerAccountId: Id } & RecordingTime,
+    ...context
+  }: { categoryTotalLedgerAccountId: Id; paidFromLedgerAccountId: Id } & RecordingContext,
   newId: () => Id,
 ): Transaction {
   return newTransaction(
@@ -137,10 +136,9 @@ export function newExpense(
     },
     fields,
     {
-      toLedgerAccountId: categoryTotalLedgerAccountId,
-      fromLedgerAccountId: paidFromLedgerAccountId,
-      timeZone,
-      now,
+      to: { ledgerAccountId: categoryTotalLedgerAccountId, openedAt: null },
+      from: { ledgerAccountId: paidFromLedgerAccountId, openedAt: account.openedAt },
+      ...context,
     },
     newId,
   );

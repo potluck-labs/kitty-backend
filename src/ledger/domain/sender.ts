@@ -18,6 +18,8 @@ export interface SenderAccount {
   readonly name: string;
   readonly isUntracked: boolean;
   readonly isClosed: boolean;
+  /** When it opened, or `null` for Untracked money, which has no opening. */
+  readonly openedAt: Date | null;
 }
 
 /**

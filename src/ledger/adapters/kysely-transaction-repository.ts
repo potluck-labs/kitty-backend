@@ -46,6 +46,7 @@ export class KyselyTransactionRepository implements TransactionRepository {
           revision_number: revision.number,
           ledger_account_id: posting.ledgerAccountId,
           amount: posting.amount,
+          is_correction: posting.isCorrection,
         })),
       )
       .execute();

@@ -12,7 +12,6 @@ import type { AccountOpening } from '../../src/ledger/domain/account-opening.js'
 import type {
   Book,
   CategoryLedgerAccount,
-  NewBook,
   UntrackedMoneyLedgerAccount,
 } from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
@@ -84,7 +83,9 @@ export class InMemoryUsers implements UserRepository {
       ({ version }) =>
         !stored.noticeAcceptances.some((acceptance) => acceptance.version === version),
     );
-    // An Account that is already there keeps its opening time. A deleted one isn't in `user`.
+    for (const { id } of user.newlyDeletedAccounts) this.deleteAccount(id);
+    // An Account that is already there keeps its opening time. One that is missing from `user`
+    // stays too, because only `newlyDeletedAccounts` says which ones are deleted.
     const oldAccounts = stored.accounts.map((account) => {
       const saved = user.accounts.find(({ id }) => id === account.id);
       return saved === undefined ? account : { ...saved, openedAt: account.openedAt };
@@ -97,6 +98,7 @@ export class InMemoryUsers implements UserRepository {
       channelIdentities,
       noticeAcceptances: [...stored.noticeAcceptances, ...newAcceptances],
       accounts: [...oldAccounts, ...newAccounts],
+      newlyDeletedAccounts: [],
     });
     return Promise.resolve();
   }
@@ -241,7 +243,7 @@ export class InMemoryBooks implements BookRepository {
   private readonly ledgerAccounts = new Map<Id, Id>();
   private readonly categoryLedgerAccounts: CategoryLedgerAccount[] = [];
 
-  addIfMissing(book: NewBook): Promise<Book> {
+  addIfMissing(book: Book): Promise<Book> {
     const existing = this.books.get(book.userId);
     if (existing !== undefined) return Promise.resolve(structuredClone(existing));
     this.books.set(book.userId, structuredClone(book));
@@ -332,7 +334,10 @@ export class InMemoryTransactions implements TransactionRepository {
   }
 }
 
-/** Sums the Postings the fake repositories hold, as the adapter sums the rows in Postgres. */
+/**
+ * Sums the Postings the fake repositories hold, and tells whether an Account has any from a
+ * Transaction, as the adapter does with the rows in Postgres.
+ */
 export class InMemoryAccountBalances implements AccountBalances {
   constructor(
     private readonly books: InMemoryBooks,
@@ -354,6 +359,12 @@ export class InMemoryAccountBalances implements AccountBalances {
       if (balance !== null) sums.set(accountId, { balance, openingBalance: sumOf(onOpenings) });
     }
     return Promise.resolve(sums);
+  }
+
+  hasTransactions(accountId: Id): Promise<boolean> {
+    const ledgerAccountId = this.books.allLedgerAccounts().get(accountId);
+    const recorded = this.transactions.all().flatMap(({ revision }) => revision.postings);
+    return Promise.resolve(recorded.some((posting) => posting.ledgerAccountId === ledgerAccountId));
   }
 }
 
