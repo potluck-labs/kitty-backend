@@ -106,7 +106,12 @@ describe('recording a Transfer against Postgres', () => {
       },
     ]);
     const postings = await transactionPostingsOf(database, userId);
-    const onRevision = { transaction_id: id, revision_number: 1, kind: 'account' };
+    const onRevision = {
+      transaction_id: id,
+      revision_number: 1,
+      kind: 'account',
+      category_id: null,
+    };
     expect(postings).toEqual([
       { ...onRevision, amount: 4000, account_id: cash },
       { ...onRevision, amount: -4000, account_id: bank },

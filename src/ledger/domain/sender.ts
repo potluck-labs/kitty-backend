@@ -19,3 +19,19 @@ export interface SenderAccount {
   readonly isUntracked: boolean;
   readonly isClosed: boolean;
 }
+
+/**
+ * A Group where the sender is a current Member, as the groups module's front desk describes it.
+ */
+export interface SenderGroup {
+  readonly id: Id;
+  readonly name: string;
+  /** The current ones. */
+  readonly members: readonly GroupMember[];
+}
+
+export interface GroupMember {
+  readonly id: Id;
+  readonly userId: Id;
+  readonly name: string;
+}

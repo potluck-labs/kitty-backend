@@ -4,6 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AddAccount } from '../../../src/users/application/add-account.js';
 import { CloseAccount } from '../../../src/users/application/close-account.js';
+import { GetDirectory } from '../../../src/users/application/get-directory.js';
 import { headersFor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
@@ -41,6 +42,32 @@ describe('POST /v1/transactions', () => {
     const { id: bank } = await addAccount.execute({ userId, name: 'Bank', openingBalance: 15000 });
     const { id: cash } = await addAccount.execute({ userId, name: 'Cash', openingBalance: 0 });
     return { actor, userId, bank, cash };
+  }
+
+  /**
+   * An Expense of 450 on Eating out in this User's Personal Group, with every field it must have,
+   * and the ids it names.
+   */
+  async function personalExpense(userId: string) {
+    const { groups } = await app
+      .get(GetDirectory, { strict: false })
+      .execute({ userId, channel: 'telegram' });
+    const [group] = groups;
+    const me = group?.members.find(({ isMe }) => isMe)?.id ?? '';
+    const category = group?.categories.find(({ name }) => name === 'Eating out')?.id ?? '';
+    return {
+      me,
+      category,
+      group: group?.id ?? '',
+      expense: {
+        kind: 'expense',
+        amount: 450,
+        group_id: group?.id,
+        category_id: category,
+        payer_member_id: me,
+        split: { kind: 'equal', member_ids: [me] },
+      },
+    };
   }
 
   /** Sends the actor's request, with an `Idempotency-Key` of its own unless one is given. */
@@ -179,6 +206,158 @@ describe('POST /v1/transactions', () => {
     });
   });
 
+  it('records an Expense with 201 and the ETag of revision 1', async () => {
+    const { actor, userId, cash } = await ana();
+    const { me, category, group, expense } = await personalExpense(userId);
+
+    const response = await createTransaction(actor, {
+      ...expense,
+      account_id: cash,
+      merchant: 'lidl',
+      note: 'team lunch',
+      happened_at: '2026-11-20T14:00:00Z',
+      origin_chat_id: '123456',
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.headers.etag).toBe('"1"');
+    const member = { id: me, name: 'Ana' };
+    // The whole body, so it shows nothing of a Member, a Group, or a Category but its id and name.
+    expect(response.body).toEqual({
+      id: expect.any(String) as string,
+      kind: 'expense',
+      revision: 1,
+      group: { id: group, name: 'Personal' },
+      recorded_by: member,
+      recorded_at: NOW,
+      happened_at: '2026-11-20T14:00:00.000Z',
+      happened_on: '2026-11-20',
+      amount: 450,
+      category: { id: category, name: 'Eating out' },
+      payer: member,
+      merchant: 'lidl',
+      note: 'team lunch',
+      split: { kind: 'equal', member_ids: [me] },
+      shares: [{ member, amount: 450 }],
+      my_account: { id: cash, name: 'Cash', is_untracked: false, is_closed: false },
+      can_change: true,
+      deleted_at: null,
+    });
+  });
+
+  it('records an Expense of only the fields it must have, now and from Untracked money', async () => {
+    const { actor, userId } = await signedUpActor(app);
+    const { expense } = await personalExpense(userId);
+
+    const response = await createTransaction(actor, expense);
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({
+      happened_at: NOW,
+      merchant: null,
+      note: null,
+      my_account: { name: 'Untracked', is_untracked: true },
+    });
+  });
+
+  it('returns a Merchant of any length as typed', async () => {
+    const { actor, userId } = await ana();
+    const { expense } = await personalExpense(userId);
+    const merchant = ` Lidl  ${'é'.repeat(300)} `;
+
+    const response = await createTransaction(actor, { ...expense, merchant });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({ merchant });
+  });
+
+  // The contract's schema allows more fields in a Split than the ones it names. Postgres can't
+  // store a NUL character in any of them.
+  it.each([
+    {
+      kind: 'equal',
+      splitOf: (me: string) => ({ member_ids: [me] }),
+      extra: { shares: 'none\u0000' },
+    },
+    {
+      kind: 'exact',
+      splitOf: (me: string, more: object = {}) => ({
+        shares: [{ member_id: me, amount: 450, ...more }],
+      }),
+      extra: { member_ids: 'none\u0000' },
+    },
+    {
+      kind: 'percent',
+      splitOf: (me: string, more: object = {}) => ({
+        shares: [{ member_id: me, percent: 100, ...more }],
+      }),
+      extra: { member_ids: 'none\u0000' },
+    },
+  ])(
+    'returns the $kind Split as sent, with only the fields the contract names',
+    async ({ kind, splitOf, extra }) => {
+      const { actor, userId } = await ana();
+      const { me, expense } = await personalExpense(userId);
+
+      const response = await createTransaction(actor, {
+        ...expense,
+        split: { kind, ...splitOf(me, { name: 'Ana\u0000' }), ...extra },
+      });
+
+      expect(response.status).toBe(201);
+      expect((response.body as { split: unknown }).split).toEqual({ kind, ...splitOf(me) });
+      expect(response.body).toMatchObject({ shares: [{ member: { id: me }, amount: 450 }] });
+    },
+  );
+
+  // The first two are text that Postgres can't store. The last one is no plain UUID.
+  it.each([
+    { what: 'a Merchant with a NUL character', field: { merchant: 'lidl\u0000' } },
+    { what: 'a Merchant with half of a surrogate pair', field: { merchant: 'lidl \ud83d' } },
+    { what: 'a Category id written as a URN', field: { category_id: `urn:uuid:${NO_ID}` } },
+  ])('refuses an Expense with $what with 400 invalid_request', async ({ field }) => {
+    const { actor, userId } = await ana();
+    const { expense } = await personalExpense(userId);
+
+    const response = await createTransaction(actor, { ...expense, ...field });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ status: 400, code: 'invalid_request' });
+  });
+
+  it("refuses an Expense with another User's Category with 404 not_found", async () => {
+    const [{ actor, userId }, ben] = [await ana(), await ana()];
+    const { expense } = await personalExpense(userId);
+    const { category } = await personalExpense(ben.userId);
+
+    const response = await createTransaction(actor, { ...expense, category_id: category });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({ status: 404, code: 'not_found' });
+  });
+
+  it('refuses an Expense with others as its Payer and in its Split with 422 validation_failed', async () => {
+    const { actor, userId } = await ana();
+    const { expense } = await personalExpense(userId);
+
+    const response = await createTransaction(actor, {
+      ...expense,
+      payer_member_id: NO_ID,
+      split: { kind: 'equal', member_ids: [NO_ID] },
+    });
+
+    expect(response.status).toBe(422);
+    const { code, errors } = response.body as { code: string; errors: unknown[] };
+    expect(code).toBe('validation_failed');
+    expect(errors).toHaveLength(2);
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        { field: 'payer_member_id', code: 'member_not_in_group' },
+        { field: 'split', code: 'member_not_in_group' },
+      ]),
+    );
+  });
+
   it('refuses every field that breaks a rule with 422 validation_failed', async () => {
     const { actor } = await signedUpActor(app);
 
@@ -271,13 +450,6 @@ describe('POST /v1/transactions', () => {
   // Each kind goes from this list with the ticket that builds it. Not through `callOperation`,
   // because the contract has no 500 for this operation.
   it.each([
-    {
-      kind: 'expense',
-      group_id: NO_ID,
-      category_id: NO_ID,
-      payer_member_id: NO_ID,
-      split: { kind: 'equal', member_ids: [NO_ID] },
-    },
     { kind: 'loan', group_id: NO_ID, lender_member_id: NO_ID, borrower_member_id: NO_ID },
     {
       kind: 'settlement',

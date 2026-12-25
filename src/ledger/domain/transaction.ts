@@ -3,6 +3,7 @@ import { type FieldError, NotFound, ValidationFailed } from '../../shared/refusa
 import { transactionDate } from '../../shared/transaction-date.js';
 import { bothSides, type Posting } from './posting.js';
 import type { Sender, SenderAccount } from './sender.js';
+import type { Split } from './split.js';
 
 /** The most characters a Note has, counted as code points, as `char_length` does. */
 const MAX_NOTE_LENGTH = 200;
@@ -13,7 +14,7 @@ const MAX_MILLISECONDS_AHEAD = 5 * 60 * 1000;
 /** Any recorded movement of money, at its current revision. An aggregate root of the module. */
 export interface Transaction {
   readonly id: Id;
-  readonly kind: 'income' | 'transfer';
+  readonly kind: 'expense' | 'income' | 'transfer';
   /** `null` on a Transfer or an Income, which touch only one User's money (local ADR 0009). */
   readonly groupId: Id | null;
   /** The Member who recorded it, or `null` when it has no Group. */
@@ -36,6 +37,12 @@ export interface Revision {
   /** The Transaction date, as `YYYY-MM-DD`. Computed once, so it never changes (ADR 0014). */
   readonly happenedOn: string;
   readonly note: string | null;
+  /** The Category of an Expense. `null` on every other kind, as are the next two. */
+  readonly categoryId: Id | null;
+  /** The Merchant of an Expense, as typed, or `null` when it names none. */
+  readonly merchant: string | null;
+  /** How an Expense is split, in the form it was sent. */
+  readonly split: Split | null;
   /** Each User's Postings on it sum to zero. */
   readonly postings: readonly Posting[];
 }
@@ -82,6 +89,24 @@ export function ownAccount(sender: Sender, id: Id): SenderAccount {
 }
 
 /**
+ * What revision 1 says on every kind of Transaction. `timeZone` is the sender's, which decides the
+ * Transaction date (ADR 0014).
+ */
+export function firstRevision(
+  fields: TransactionFields,
+  { timeZone, now }: { timeZone: string; now: Date },
+): Pick<Revision, 'number' | 'recordedAt' | 'happenedAt' | 'happenedOn' | 'note'> {
+  const happenedAt = fields.happenedAt ?? now;
+  return {
+    number: 1,
+    recordedAt: now,
+    happenedAt,
+    happenedOn: transactionDate(happenedAt, timeZone),
+    note: fields.note,
+  };
+}
+
+/**
  * A Transaction at revision 1 that touches only one User's money, so it has no Group (local ADR
  * 0009). Its amount goes to one Ledger account and comes from another. The check of its kind has
  * passed on the fields. `newId` gives everything new its id.
@@ -90,12 +115,11 @@ export function ownAccount(sender: Sender, id: Id): SenderAccount {
  * adds it.
  */
 export function newTransactionWithNoGroup(
-  kind: Transaction['kind'],
+  kind: 'income' | 'transfer',
   fields: TransactionFields,
   { to, from, timeZone, now }: { to: Id; from: Id; timeZone: string; now: Date },
   newId: () => Id,
 ): Transaction {
-  const happenedAt = fields.happenedAt ?? now;
   return {
     id: newId(),
     kind,
@@ -103,12 +127,11 @@ export function newTransactionWithNoGroup(
     recordedByMemberId: null,
     recordedAt: now,
     revision: {
-      number: 1,
+      ...firstRevision(fields, { timeZone, now }),
       authorMemberId: null,
-      recordedAt: now,
-      happenedAt,
-      happenedOn: transactionDate(happenedAt, timeZone),
-      note: fields.note,
+      categoryId: null,
+      merchant: null,
+      split: null,
       postings: bothSides({ to, from, amount: fields.amount }, newId),
     },
   };

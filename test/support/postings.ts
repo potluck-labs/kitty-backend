@@ -19,6 +19,7 @@ export function transactionPostingsOf(database: Kysely<Database>, userId: Id) {
       'postings.amount',
       'ledger_accounts.kind',
       'ledger_accounts.account_id',
+      'ledger_accounts.category_id',
     ])
     .execute();
 }

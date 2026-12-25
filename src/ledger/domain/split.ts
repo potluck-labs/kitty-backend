@@ -58,7 +58,7 @@ export function computeShares({ amount, split, groupMemberIds, random }: Expense
  * the field `split`, and the contract has one item for each field that failed. It is `null` and not
  * `undefined` so that a kind with no case below fails the type check.
  */
-function splitErrorCode(
+export function splitErrorCode(
   amount: number,
   split: Split,
   groupMemberIds: readonly Id[],
