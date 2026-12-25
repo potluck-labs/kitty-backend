@@ -21,6 +21,18 @@ export class LimitReached extends Conflict {
 }
 
 /**
+ * The request names a Closed Account where only an open one will do. Becomes
+ * `409 account_closed`. It isn't in the users module, because a Transaction that names a Closed
+ * Account gets it too.
+ */
+export class AccountClosed extends Conflict {
+  constructor() {
+    super('account_closed', 'The Account is closed.');
+    this.name = 'AccountClosed';
+  }
+}
+
+/**
  * Something the request names doesn't exist, or the User can't see it. Becomes `404 not_found`.
  * It doesn't say which of the two, because that would tell the User about someone else's data.
  */

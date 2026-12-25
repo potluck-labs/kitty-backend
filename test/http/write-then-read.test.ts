@@ -86,6 +86,32 @@ describe('write then read', () => {
     ]);
   });
 
+  it('GET /v1/me/accounts shows the Default Account that PUT /v1/me/default-account chose', async () => {
+    const { actor } = await signedUpActor(app);
+    const add = async (name: string) => {
+      const created = await callOperation(app, 'createAccount', {
+        headers: headersFor(actor, `tg:${actor}:${name}`),
+        body: { name },
+      });
+      return (created.body as { id: string }).id;
+    };
+    const bank = await add('Bank');
+    const cash = await add('Cash');
+
+    const chosen = await callOperation(app, 'setDefaultAccount', {
+      headers: headersFor(actor, `tg:${actor}:default-account`),
+      body: { account_id: cash },
+    });
+    const accounts = await callOperation(app, 'listAccounts', { headers: headersFor(actor) });
+
+    expect(chosen.status).toBe(200);
+    expect(accounts.body).toMatchObject([
+      { is_untracked: true, is_default: false },
+      { id: bank, name: 'Bank', is_default: false },
+      { id: cash, name: 'Cash', is_default: true },
+    ]);
+  });
+
   it('GET /v1/me/accounts shows the opening balance that PATCH /v1/me/accounts/{account_id} set', async () => {
     const { actor } = await signedUpActor(app);
 

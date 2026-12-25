@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { AccountsController } from './adapters/http/accounts.controller.js';
+import { DefaultAccountController } from './adapters/http/default-account.controller.js';
 import { DirectoryController } from './adapters/http/directory.controller.js';
 import { NoticeAcceptancesController } from './adapters/http/notice-acceptances.controller.js';
 import { UsersController } from './adapters/http/users.controller.js';
@@ -16,6 +17,7 @@ import { GetPrivacyNotice } from './application/get-privacy-notice.js';
 import { KeepUsername } from './application/keep-username.js';
 import { ListAccounts } from './application/list-accounts.js';
 import { PRIVACY_NOTICES } from './application/privacy-notices.js';
+import { SetDefaultAccount } from './application/set-default-account.js';
 import { SetTimeZone } from './application/set-time-zone.js';
 import { SignUp } from './application/sign-up.js';
 import { UpdateAccount } from './application/update-account.js';
@@ -30,6 +32,7 @@ import { USER_REPOSITORY } from './application/user-repository.js';
 @Module({
   controllers: [
     AccountsController,
+    DefaultAccountController,
     DirectoryController,
     NoticeAcceptancesController,
     PrivacyNoticeController,
@@ -47,6 +50,7 @@ import { USER_REPOSITORY } from './application/user-repository.js';
     GetPrivacyNotice,
     KeepUsername,
     ListAccounts,
+    SetDefaultAccount,
     SetTimeZone,
     SignUp,
     UpdateAccount,
