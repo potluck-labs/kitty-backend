@@ -5,7 +5,7 @@ import { RANDOM, type Random } from '../../shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
 import { newBook } from '../domain/book.js';
-import { checkIncome, type IncomeFields, newIncome } from '../domain/transaction.js';
+import { checkIncome, type IncomeFields, newIncome } from '../domain/income.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
 import { type IncomeView, incomeView } from './transaction-view.js';

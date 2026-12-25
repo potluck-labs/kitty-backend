@@ -145,6 +145,40 @@ describe('POST /v1/transactions', () => {
     expect(retry.headers.etag).toBe('"1"');
   });
 
+  it('records a Transfer with 201 and the ETag of revision 1', async () => {
+    const { actor, bank, cash } = await ana();
+
+    const response = await createTransaction(actor, {
+      kind: 'transfer',
+      amount: 4000,
+      from_account_id: bank,
+      to_account_id: cash,
+      note: 'for the market',
+      happened_at: '2026-11-20T14:00:00Z',
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.headers.etag).toBe('"1"');
+    const fromAccount = { id: bank, name: 'Bank', is_untracked: false, is_closed: false };
+    // The whole body, because the contract lets a Transfer through with a `group` it must not have.
+    expect(response.body).toEqual({
+      id: expect.any(String) as string,
+      kind: 'transfer',
+      revision: 1,
+      recorded_by: null,
+      recorded_at: NOW,
+      happened_at: '2026-11-20T14:00:00.000Z',
+      happened_on: '2026-11-20',
+      amount: 4000,
+      note: 'for the market',
+      from_account: fromAccount,
+      to_account: { id: cash, name: 'Cash', is_untracked: false, is_closed: false },
+      my_account: fromAccount,
+      can_change: true,
+      deleted_at: null,
+    });
+  });
+
   it('refuses every field that breaks a rule with 422 validation_failed', async () => {
     const { actor } = await signedUpActor(app);
 
@@ -252,7 +286,6 @@ describe('POST /v1/transactions', () => {
       payee_member_id: NO_ID,
       balance: 'shared',
     },
-    { kind: 'transfer', from_account_id: NO_ID, to_account_id: NO_ID },
   ])('answers the kind $kind, which is not built yet, with 500', async (transaction) => {
     const { actor } = await signedUpActor(app);
 

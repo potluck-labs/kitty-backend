@@ -7,8 +7,14 @@ import { canBeStoredAsSent } from '../../../shared/stored-text.js';
 import { isTooEarlyForTransactionDate } from '../../../shared/transaction-date.js';
 import { NotBuilt } from '../../application/not-built.js';
 import { RecordIncome } from '../../application/record-income.js';
-import type { IncomeView } from '../../application/transaction-view.js';
+import { RecordTransfer } from '../../application/record-transfer.js';
+import type {
+  IncomeView,
+  TransactionView,
+  TransferView,
+} from '../../application/transaction-view.js';
 import type { SenderAccount } from '../../domain/sender.js';
+import type { TransactionFields } from '../../domain/transaction.js';
 
 /** The fields that every kind has in the body of `POST /v1/transactions`. */
 interface TransactionFieldsRequest {
@@ -24,18 +30,27 @@ interface IncomeRequest extends TransactionFieldsRequest {
   account_id?: Id;
 }
 
+interface TransferRequest extends TransactionFieldsRequest {
+  kind: 'transfer';
+  from_account_id: Id;
+  to_account_id: Id;
+}
+
 /** A kind that has no use case yet. */
 interface UnbuiltRequest {
-  kind: 'expense' | 'loan' | 'settlement' | 'transfer';
+  kind: 'expense' | 'loan' | 'settlement';
 }
 
 /** The body of `POST /v1/transactions`. The request check has held it to `TransactionRequest`. */
-type TransactionRequest = IncomeRequest | UnbuiltRequest;
+type TransactionRequest = IncomeRequest | TransferRequest | UnbuiltRequest;
 
 /** `/v1/transactions`: records a Transaction for the acting User. */
 @Controller('v1/transactions')
 export class TransactionsController {
-  constructor(private readonly recordIncome: RecordIncome) {}
+  constructor(
+    private readonly recordIncome: RecordIncome,
+    private readonly recordTransfer: RecordTransfer,
+  ) {}
 
   @Post()
   @HttpCode(201)
@@ -45,17 +60,40 @@ export class TransactionsController {
     @Body() body: TransactionRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
-    if (body.kind !== 'income') throw new NotBuilt();
-    const income = await this.recordIncome.execute({
-      userId,
-      amount: body.amount,
-      accountId: body.account_id,
-      note: noteOf(body),
-      happenedAt: happenedAtOf(body),
-    });
-    response.setHeader('ETag', `"${String(income.revision)}"`);
-    return incomeBody(income);
+    const transaction = await this.record(userId, body);
+    response.setHeader('ETag', `"${String(transaction.revision)}"`);
+    return transaction;
   }
+
+  /** Records it with the use case of its kind, and gives the contract's `Transaction`. */
+  private async record(userId: Id, body: TransactionRequest) {
+    switch (body.kind) {
+      case 'income':
+        return incomeBody(
+          await this.recordIncome.execute({
+            userId,
+            ...fieldsOf(body),
+            accountId: body.account_id,
+          }),
+        );
+      case 'transfer':
+        return transferBody(
+          await this.recordTransfer.execute({
+            userId,
+            ...fieldsOf(body),
+            fromAccountId: body.from_account_id,
+            toAccountId: body.to_account_id,
+          }),
+        );
+      default:
+        throw new NotBuilt();
+    }
+  }
+}
+
+/** The fields that every kind has, as the use cases take them. */
+function fieldsOf(body: TransactionFieldsRequest): TransactionFields {
+  return { amount: body.amount, note: noteOf(body), happenedAt: happenedAtOf(body) };
 }
 
 /**
@@ -87,20 +125,33 @@ function happenedAtOf({ happened_at }: TransactionFieldsRequest): Date | undefin
 
 /** The contract's `IncomeTransaction`. */
 function incomeBody(income: IncomeView) {
+  return { kind: income.kind, ...transactionBody(income), account: accountBody(income.account) };
+}
+
+/** The contract's `TransferTransaction`. */
+function transferBody(transfer: TransferView) {
   return {
-    id: income.id,
-    kind: income.kind,
-    revision: income.revision,
-    recorded_by: income.recordedBy,
-    recorded_at: income.recordedAt,
-    happened_at: income.happenedAt,
-    happened_on: income.happenedOn,
-    amount: income.amount,
-    note: income.note,
-    account: accountBody(income.account),
-    my_account: accountBody(income.myAccount),
-    can_change: income.canChange,
-    deleted_at: income.deletedAt,
+    kind: transfer.kind,
+    ...transactionBody(transfer),
+    from_account: accountBody(transfer.fromAccount),
+    to_account: accountBody(transfer.toAccount),
+  };
+}
+
+/** The fields that every kind has in the contract's `Transaction`. */
+function transactionBody(transaction: TransactionView) {
+  return {
+    id: transaction.id,
+    revision: transaction.revision,
+    recorded_by: transaction.recordedBy,
+    recorded_at: transaction.recordedAt,
+    happened_at: transaction.happenedAt,
+    happened_on: transaction.happenedOn,
+    amount: transaction.amount,
+    note: transaction.note,
+    my_account: accountBody(transaction.myAccount),
+    can_change: transaction.canChange,
+    deleted_at: transaction.deletedAt,
   };
 }
 
