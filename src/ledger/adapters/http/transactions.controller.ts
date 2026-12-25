@@ -6,9 +6,18 @@ import type { Id } from '../../../shared/ids.js';
 import { canBeStoredAsSent } from '../../../shared/stored-text.js';
 import { isTooEarlyForTransactionDate } from '../../../shared/transaction-date.js';
 import { NotBuilt } from '../../application/not-built.js';
+import { RecordExpense } from '../../application/record-expense.js';
 import { RecordIncome } from '../../application/record-income.js';
-import type { IncomeView } from '../../application/transaction-view.js';
+import { RecordTransfer } from '../../application/record-transfer.js';
+import type {
+  ExpenseView,
+  IncomeView,
+  TransactionView,
+  TransferView,
+} from '../../application/transaction-view.js';
 import type { SenderAccount } from '../../domain/sender.js';
+import type { Split } from '../../domain/split.js';
+import type { TransactionFields } from '../../domain/transaction.js';
 
 /** The fields that every kind has in the body of `POST /v1/transactions`. */
 interface TransactionFieldsRequest {
@@ -19,23 +28,46 @@ interface TransactionFieldsRequest {
   happened_at?: string;
 }
 
+interface ExpenseRequest extends TransactionFieldsRequest {
+  kind: 'expense';
+  group_id: Id;
+  category_id: Id;
+  payer_member_id: Id;
+  account_id?: Id;
+  /** It can hold fields that the contract doesn't name. */
+  split: Split;
+  merchant?: string | null;
+  /** Only for Notifications, which nothing writes yet. */
+  origin_chat_id?: string;
+}
+
 interface IncomeRequest extends TransactionFieldsRequest {
   kind: 'income';
   account_id?: Id;
 }
 
+interface TransferRequest extends TransactionFieldsRequest {
+  kind: 'transfer';
+  from_account_id: Id;
+  to_account_id: Id;
+}
+
 /** A kind that has no use case yet. */
 interface UnbuiltRequest {
-  kind: 'expense' | 'loan' | 'settlement' | 'transfer';
+  kind: 'loan' | 'settlement';
 }
 
 /** The body of `POST /v1/transactions`. The request check has held it to `TransactionRequest`. */
-type TransactionRequest = IncomeRequest | UnbuiltRequest;
+type TransactionRequest = ExpenseRequest | IncomeRequest | TransferRequest | UnbuiltRequest;
 
 /** `/v1/transactions`: records a Transaction for the acting User. */
 @Controller('v1/transactions')
 export class TransactionsController {
-  constructor(private readonly recordIncome: RecordIncome) {}
+  constructor(
+    private readonly recordExpense: RecordExpense,
+    private readonly recordIncome: RecordIncome,
+    private readonly recordTransfer: RecordTransfer,
+  ) {}
 
   @Post()
   @HttpCode(201)
@@ -45,28 +77,89 @@ export class TransactionsController {
     @Body() body: TransactionRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
-    if (body.kind !== 'income') throw new NotBuilt();
-    const income = await this.recordIncome.execute({
-      userId,
-      amount: body.amount,
-      accountId: body.account_id,
-      note: noteOf(body),
-      happenedAt: happenedAtOf(body),
-    });
-    response.setHeader('ETag', `"${String(income.revision)}"`);
-    return incomeBody(income);
+    const transaction = await this.record(userId, body);
+    response.setHeader('ETag', `"${String(transaction.revision)}"`);
+    return transaction;
+  }
+
+  /** Records it with the use case of its kind, and gives the contract's `Transaction`. */
+  private async record(userId: Id, body: TransactionRequest) {
+    switch (body.kind) {
+      case 'expense':
+        return expenseBody(
+          await this.recordExpense.execute({
+            userId,
+            ...fieldsOf(body),
+            groupId: body.group_id,
+            categoryId: body.category_id,
+            payerMemberId: body.payer_member_id,
+            accountId: body.account_id,
+            split: splitOf(body.split),
+            merchant: storableText('merchant', body.merchant),
+          }),
+        );
+      case 'income':
+        return incomeBody(
+          await this.recordIncome.execute({
+            userId,
+            ...fieldsOf(body),
+            accountId: body.account_id,
+          }),
+        );
+      case 'transfer':
+        return transferBody(
+          await this.recordTransfer.execute({
+            userId,
+            ...fieldsOf(body),
+            fromAccountId: body.from_account_id,
+            toAccountId: body.to_account_id,
+          }),
+        );
+      default:
+        throw new NotBuilt();
+    }
   }
 }
 
+/** The fields that every kind has, as the use cases take them. */
+function fieldsOf(body: TransactionFieldsRequest): TransactionFields {
+  return {
+    amount: body.amount,
+    note: storableText('note', body.note),
+    happenedAt: happenedAtOf(body),
+  };
+}
+
 /**
- * The Note as sent, or `null` for none. The schema can't say that Postgres refuses some text, and
- * the contract has no code for such a Note. Only a broken Channel sends one.
+ * The free text of this field as sent, or `null` for none. The schema can't say that Postgres
+ * refuses some text, and the contract has no code for it. Only a broken Channel sends such text.
  */
-function noteOf({ note = null }: TransactionFieldsRequest): string | null {
-  if (note !== null && !canBeStoredAsSent(note)) {
-    throw new InvalidRequest('/note holds a NUL character or half of a surrogate pair.');
+function storableText(field: 'note' | 'merchant', text: string | null = null): string | null {
+  if (text !== null && !canBeStoredAsSent(text)) {
+    throw new InvalidRequest(`/${field} holds a NUL character or half of a surrogate pair.`);
   }
-  return note;
+  return text;
+}
+
+/**
+ * The Split with only the fields the contract names. The schema lets others through, and they
+ * would be stored and sent back with it.
+ */
+function splitOf(split: Split): Split {
+  switch (split.kind) {
+    case 'equal':
+      return { kind: split.kind, member_ids: split.member_ids };
+    case 'exact':
+      return {
+        kind: split.kind,
+        shares: split.shares.map(({ member_id, amount }) => ({ member_id, amount })),
+      };
+    case 'percent':
+      return {
+        kind: split.kind,
+        shares: split.shares.map(({ member_id, percent }) => ({ member_id, percent })),
+      };
+  }
 }
 
 /**
@@ -85,23 +178,55 @@ function happenedAtOf({ happened_at }: TransactionFieldsRequest): Date | undefin
   return happenedAt;
 }
 
+/** The contract's `ExpenseTransaction`. */
+function expenseBody(expense: ExpenseView) {
+  return {
+    kind: expense.kind,
+    ...transactionBody(expense),
+    group: refBody(expense.group),
+    category: refBody(expense.category),
+    payer: refBody(expense.payer),
+    merchant: expense.merchant,
+    split: expense.split,
+    shares: expense.shares.map(({ member, amount }) => ({ member: refBody(member), amount })),
+  };
+}
+
 /** The contract's `IncomeTransaction`. */
 function incomeBody(income: IncomeView) {
+  return { kind: income.kind, ...transactionBody(income), account: accountBody(income.account) };
+}
+
+/** The contract's `TransferTransaction`. */
+function transferBody(transfer: TransferView) {
   return {
-    id: income.id,
-    kind: income.kind,
-    revision: income.revision,
-    recorded_by: income.recordedBy,
-    recorded_at: income.recordedAt,
-    happened_at: income.happenedAt,
-    happened_on: income.happenedOn,
-    amount: income.amount,
-    note: income.note,
-    account: accountBody(income.account),
-    my_account: accountBody(income.myAccount),
-    can_change: income.canChange,
-    deleted_at: income.deletedAt,
+    kind: transfer.kind,
+    ...transactionBody(transfer),
+    from_account: accountBody(transfer.fromAccount),
+    to_account: accountBody(transfer.toAccount),
   };
+}
+
+/** The fields that every kind has in the contract's `Transaction`. */
+function transactionBody(transaction: TransactionView) {
+  return {
+    id: transaction.id,
+    revision: transaction.revision,
+    recorded_by: transaction.recordedBy && refBody(transaction.recordedBy),
+    recorded_at: transaction.recordedAt,
+    happened_at: transaction.happenedAt,
+    happened_on: transaction.happenedOn,
+    amount: transaction.amount,
+    note: transaction.note,
+    my_account: accountBody(transaction.myAccount),
+    can_change: transaction.canChange,
+    deleted_at: transaction.deletedAt,
+  };
+}
+
+/** The contract's `GroupRef`, `MemberRef`, or `Category`. All three are an id and a name. */
+function refBody({ id, name }: { id: Id; name: string }) {
+  return { id, name };
 }
 
 /** The contract's `TransactionAccount`. */

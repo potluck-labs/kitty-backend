@@ -5,7 +5,12 @@ import { CurrentDatabase } from '../../database/transactions.js';
 import type { Id } from '../../shared/ids.js';
 import type { BookRepository } from '../application/book-repository.js';
 import type { AccountOpening } from '../domain/account-opening.js';
-import type { Book, NewBook } from '../domain/book.js';
+import type {
+  Book,
+  CategoryLedgerAccount,
+  NewBook,
+  UntrackedMoneyLedgerAccount,
+} from '../domain/book.js';
 import type { Posting } from '../domain/posting.js';
 
 /** Books in `books`, `ledger_accounts`, `account_openings`, and `postings`. */
@@ -124,5 +129,45 @@ export class KyselyBookRepository implements BookRepository {
       .select('id')
       .executeTakeFirstOrThrow();
     return id;
+  }
+
+  async addUntrackedMoneyLedgerAccountIfMissing({
+    id,
+    bookId,
+    accountId,
+  }: UntrackedMoneyLedgerAccount): Promise<Id> {
+    // When another transaction is adding the same one, this waits for it to commit, then finds
+    // the row and adds nothing.
+    const added = await this.database
+      .get()
+      .insertInto('ledger_accounts')
+      .values({ id, book_id: bookId, kind: 'account', account_id: accountId })
+      .onConflict((conflict) => conflict.column('account_id').doNothing())
+      .returning('id')
+      .executeTakeFirst();
+    return added === undefined ? this.ledgerAccountOf(accountId) : id;
+  }
+
+  async addCategoryTotalLedgerAccountIfMissing({
+    id,
+    bookId,
+    categoryId,
+  }: CategoryLedgerAccount): Promise<Id> {
+    const db = this.database.get();
+    // Waits for another transaction that is adding the same one, as above.
+    const added = await db
+      .insertInto('ledger_accounts')
+      .values({ id, book_id: bookId, kind: 'category', category_id: categoryId })
+      .onConflict((conflict) => conflict.columns(['book_id', 'category_id']).doNothing())
+      .returning('id')
+      .executeTakeFirst();
+    if (added !== undefined) return id;
+    const existing = await db
+      .selectFrom('ledger_accounts')
+      .where('book_id', '=', bookId)
+      .where('category_id', '=', categoryId)
+      .select('id')
+      .executeTakeFirstOrThrow();
+    return existing.id;
   }
 }

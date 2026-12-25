@@ -151,6 +151,10 @@ describe('changing an Account against Postgres', () => {
         throw new Error('The step failed after writing its rows.');
       },
       ledgerAccountOf: (accountId) => books.ledgerAccountOf(accountId),
+      addUntrackedMoneyLedgerAccountIfMissing: (added) =>
+        books.addUntrackedMoneyLedgerAccountIfMissing(added),
+      addCategoryTotalLedgerAccountIfMissing: (added) =>
+        books.addCategoryTotalLedgerAccountIfMissing(added),
     };
     const ledger = new LedgerFrontDesk(
       backend.get<CategoryRepository>(CATEGORY_REPOSITORY),

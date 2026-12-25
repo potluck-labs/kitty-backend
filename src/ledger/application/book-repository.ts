@@ -1,6 +1,11 @@
 import type { Id } from '../../shared/ids.js';
 import type { AccountOpening } from '../domain/account-opening.js';
-import type { Book, NewBook } from '../domain/book.js';
+import type {
+  Book,
+  CategoryLedgerAccount,
+  NewBook,
+  UntrackedMoneyLedgerAccount,
+} from '../domain/book.js';
 import type { Posting } from '../domain/posting.js';
 
 /** Saves Books with their Ledger accounts and Postings. */
@@ -25,6 +30,19 @@ export interface BookRepository {
    * Untracked money gets one when it opens.
    */
   ledgerAccountOf(accountId: Id): Promise<Id>;
+  /**
+   * Saves the Ledger account of a User's Untracked money, unless it has one already. Returns the
+   * id of the one it has now, which is another one when it had it before or another request added
+   * it at the same time. No opening makes this one, so call it before money moves on Untracked
+   * money. For every other Account, use `ledgerAccountOf`.
+   */
+  addUntrackedMoneyLedgerAccountIfMissing(ledgerAccount: UntrackedMoneyLedgerAccount): Promise<Id>;
+  /**
+   * Saves the Ledger account of a User's Category total for one Category, unless their Book has it
+   * already. Returns the id of the one it has now, as `addUntrackedMoneyLedgerAccountIfMissing`
+   * does.
+   */
+  addCategoryTotalLedgerAccountIfMissing(ledgerAccount: CategoryLedgerAccount): Promise<Id>;
 }
 
 export const BOOK_REPOSITORY = Symbol('BookRepository');

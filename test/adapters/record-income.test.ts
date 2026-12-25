@@ -22,6 +22,7 @@ import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { overlap } from '../support/overlap.js';
+import { transactionPostingsOf } from '../support/postings.js';
 
 const OPENED_AT = new Date('2026-11-01T09:00:00.000Z');
 const NOW = new Date('2026-12-25T09:00:00.000Z');
@@ -77,25 +78,6 @@ describe('recording an Income against Postgres', () => {
     return sums.get(accountId)?.balance;
   }
 
-  /** The Postings on the Ledger accounts of Ana's Book that belong to a Transaction. */
-  function transactionPostings() {
-    return database
-      .selectFrom('postings')
-      .innerJoin('ledger_accounts', 'ledger_accounts.id', 'postings.ledger_account_id')
-      .innerJoin('books', 'books.id', 'ledger_accounts.book_id')
-      .where('books.user_id', '=', userId)
-      .where('postings.transaction_id', 'is not', null)
-      .orderBy('postings.amount', 'desc')
-      .select([
-        'postings.transaction_id',
-        'postings.revision_number',
-        'postings.amount',
-        'ledger_accounts.kind',
-        'ledger_accounts.account_id',
-      ])
-      .execute();
-  }
-
   it('stores it with no Group and no Member, its Transaction date, and its two Postings', async () => {
     const happenedAt = new Date('2026-11-30T23:30:00.000Z');
     // An emoji is one character for Postgres too, so the longest Note of them fits.
@@ -143,8 +125,8 @@ describe('recording an Income against Postgres', () => {
         split: null,
       },
     ]);
-    const onRevision = { transaction_id: id, revision_number: 1 };
-    expect(await transactionPostings()).toEqual([
+    const onRevision = { transaction_id: id, revision_number: 1, category_id: null };
+    expect(await transactionPostingsOf(database, userId)).toEqual([
       { ...onRevision, amount: 240000, kind: 'account', account_id: bank },
       { ...onRevision, amount: -240000, kind: 'income', account_id: null },
     ]);
@@ -180,7 +162,7 @@ describe('recording an Income against Postgres', () => {
       .select('id')
       .execute();
     expect(stored).toEqual([]);
-    expect(await transactionPostings()).toEqual([]);
+    expect(await transactionPostingsOf(database, userId)).toEqual([]);
     expect(await balanceOf(bank)).toBe(15000);
   });
 
@@ -203,7 +185,7 @@ describe('recording an Income against Postgres', () => {
 
     expect(closed.closedAt).toEqual(NOW);
     expect(refusal).toBeInstanceOf(AccountClosed);
-    expect(await transactionPostings()).toEqual([]);
+    expect(await transactionPostingsOf(database, userId)).toEqual([]);
     expect(await balanceOf(cash)).toBe(0);
   });
 });

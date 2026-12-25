@@ -132,21 +132,22 @@ describe('Account balances against Postgres', () => {
     const { userId, book } = await openAccount(15000);
     const ana = await backend.get<UserRepository>(USER_REPOSITORY).findById(userId);
     const untrackedMoneyId = ana?.untrackedMoneyId ?? '';
-    const ledgerAccountId = newId();
-    await database
-      .insertInto('ledger_accounts')
-      .values({
-        id: ledgerAccountId,
-        book_id: book.id,
-        kind: 'account',
-        account_id: untrackedMoneyId,
-      })
-      .execute();
+    const ledgerAccountId = await backend
+      .get<BookRepository>(BOOK_REPOSITORY)
+      .addUntrackedMoneyLedgerAccountIfMissing({
+        id: newId(),
+        bookId: book.id,
+        accountId: untrackedMoneyId,
+      });
+
+    expect(await balances.balancesOf([untrackedMoneyId])).toEqual(new Map());
+
     await recordIncome({ ledgerAccountId, book }, 1250);
+    await recordIncome({ ledgerAccountId, book }, 300);
 
     const sums = await balances.balancesOf([untrackedMoneyId]);
 
-    expect(sums).toEqual(new Map([[untrackedMoneyId, { balance: 1250, openingBalance: null }]]));
+    expect(sums).toEqual(new Map([[untrackedMoneyId, { balance: 1550, openingBalance: null }]]));
   });
 
   it('throw when the sum is not a safe integer', async () => {

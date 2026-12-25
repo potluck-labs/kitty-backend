@@ -206,4 +206,104 @@ describe('write then read', () => {
     expect(retried.headers.etag).toBe(recorded.headers.etag);
     expect(afterRetry.text).toBe(afterFirst.text);
   });
+
+  it('GET /v1/me/accounts counts the Transfer that POST /v1/transactions recorded, once with a retry', async () => {
+    const { actor } = await signedUpActor(app);
+    const add = async (name: string, openingBalance: number) => {
+      const created = await callOperation(app, 'createAccount', {
+        headers: headersFor(actor, `tg:${actor}:${name}`),
+        body: { name, opening_balance: openingBalance },
+      });
+      return created.body as { id: string };
+    };
+    const bank = await add('Bank', 15000);
+    const cash = await add('Cash', 0);
+    // With no `happened_at`, so the Transfer is never older than the Accounts.
+    const recordTransfer = () =>
+      callOperation(app, 'createTransaction', {
+        headers: headersFor(actor, `tg:${actor}:transfer`),
+        body: {
+          kind: 'transfer',
+          amount: 4000,
+          from_account_id: bank.id,
+          to_account_id: cash.id,
+        },
+      });
+    const listAccounts = () => callOperation(app, 'listAccounts', { headers: headersFor(actor) });
+
+    const recorded = await recordTransfer();
+    const afterFirst = await listAccounts();
+    const retried = await recordTransfer();
+    const afterRetry = await listAccounts();
+
+    expect(recorded.status).toBe(201);
+    expect(afterFirst.body).toEqual([
+      newUntrackedMoney,
+      { ...bank, balance: 11000, opening_balance: 15000 },
+      { ...cash, balance: 4000, opening_balance: 0 },
+    ]);
+    expect(retried.status).toBe(201);
+    expect(retried.text).toBe(recorded.text);
+    expect(retried.headers.etag).toBe(recorded.headers.etag);
+    expect(afterRetry.text).toBe(afterFirst.text);
+  });
+
+  describe('GET /v1/me/accounts and an Expense that POST /v1/transactions recorded', () => {
+    /** Records an Expense of 450 in the actor's Personal Group, with the same key each time. */
+    async function recordExpense(actor: string) {
+      const directory = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
+      const { groups } = directory.body as {
+        groups: { id: string; members: { id: string }[]; categories: { id: string }[] }[];
+      };
+      const [group] = groups;
+      const me = group?.members[0]?.id;
+      return callOperation(app, 'createTransaction', {
+        headers: headersFor(actor, `tg:${actor}:expense`),
+        // With no `happened_at`, so the Expense is never older than the Account.
+        body: {
+          kind: 'expense',
+          amount: 450,
+          group_id: group?.id,
+          category_id: group?.categories[0]?.id,
+          payer_member_id: me,
+          split: { kind: 'equal', member_ids: [me] },
+        },
+      });
+    }
+    const listAccounts = (actor: string) =>
+      callOperation(app, 'listAccounts', { headers: headersFor(actor) });
+
+    it('take it from the Default Account, once with a retry', async () => {
+      const { actor } = await signedUpActor(app);
+      const cash = await callOperation(app, 'createAccount', {
+        headers: headersFor(actor, `tg:${actor}:cash`),
+        body: { name: 'Cash', opening_balance: 1000 },
+      });
+
+      const recorded = await recordExpense(actor);
+      const afterFirst = await listAccounts(actor);
+      const retried = await recordExpense(actor);
+      const afterRetry = await listAccounts(actor);
+
+      expect(recorded.status).toBe(201);
+      expect(afterFirst.body).toEqual([
+        newUntrackedMoney,
+        { ...(cash.body as object), is_default: true, balance: 550, opening_balance: 1000 },
+      ]);
+      expect(retried.status).toBe(201);
+      expect(retried.text).toBe(recorded.text);
+      expect(retried.headers.etag).toBe(recorded.headers.etag);
+      expect(afterRetry.text).toBe(afterFirst.text);
+    });
+
+    it('take it from Untracked money when the User has no Account', async () => {
+      const { actor } = await signedUpActor(app);
+
+      const recorded = await recordExpense(actor);
+      const accounts = await listAccounts(actor);
+
+      expect(recorded.status).toBe(201);
+      expect(accounts.body).toEqual([{ ...newUntrackedMoney, balance: -450 }]);
+    });
+  });
 });

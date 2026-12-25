@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { newIncome } from '../../src/ledger/domain/income.js';
 import { newUser } from '../../src/users/domain/user.js';
-import { InMemoryUsers } from '../support/fakes.js';
+import {
+  InMemoryAccountBalances,
+  InMemoryBooks,
+  InMemoryTransactions,
+  InMemoryUsers,
+} from '../support/fakes.js';
 
 const SIGNED_UP_AT = new Date('2026-12-21T09:00:00.000Z');
 const LATER = new Date('2026-12-22T09:00:00.000Z');
@@ -52,5 +58,66 @@ describe('the fake user repository', () => {
       ...ANA.accounts,
       { ...changed, openedAt: SIGNED_UP_AT },
     ]);
+  });
+});
+
+describe('the fake book repository', () => {
+  it('keeps the Ledger account that Untracked money already has', async () => {
+    const books = new InMemoryBooks();
+    const untrackedMoney = { bookId: 'anas-book', accountId: 'untracked' };
+
+    expect(
+      await books.addUntrackedMoneyLedgerAccountIfMissing({ ...untrackedMoney, id: 'first' }),
+    ).toBe('first');
+    expect(
+      await books.addUntrackedMoneyLedgerAccountIfMissing({ ...untrackedMoney, id: 'later' }),
+    ).toBe('first');
+    expect(await books.ledgerAccountOf('untracked')).toBe('first');
+  });
+
+  it('keeps one Ledger account for each Category in each Book', async () => {
+    const books = new InMemoryBooks();
+    const add = (id: string, bookId: string, categoryId: string) =>
+      books.addCategoryTotalLedgerAccountIfMissing({ id, bookId, categoryId });
+
+    expect(await add('1', 'anas-book', 'groceries')).toBe('1');
+    expect(await add('2', 'anas-book', 'rent')).toBe('2');
+    expect(await add('3', 'bens-book', 'groceries')).toBe('3');
+    expect(await add('4', 'anas-book', 'groceries')).toBe('1');
+  });
+
+  it('finds no Ledger account for an Account that has none', async () => {
+    await expect(new InMemoryBooks().ledgerAccountOf('untracked')).rejects.toThrow();
+  });
+});
+
+describe('the fake Account balances', () => {
+  // The adapter sums the rows in `postings`, so an Account that has none gives no row.
+  it('sum the Postings on Untracked money, which has no opening balance', async () => {
+    const books = new InMemoryBooks();
+    const transactions = new InMemoryTransactions();
+    const balances = new InMemoryAccountBalances(books, transactions);
+    const ledgerAccountId = 'untracked-ledger-account';
+    let nextId = 1;
+    await books.addUntrackedMoneyLedgerAccountIfMissing({
+      id: ledgerAccountId,
+      bookId: 'anas-book',
+      accountId: 'untracked',
+    });
+
+    expect(await balances.balancesOf(['untracked'])).toEqual(new Map());
+
+    for (const amount of [1250, 300]) {
+      const income = newIncome(
+        { amount, accountId: undefined, note: null, happenedAt: undefined },
+        { ledgerAccountId, incomeLedgerAccountId: 'income', timeZone: 'UTC', now: LATER },
+        () => `id-${String(nextId++)}`,
+      );
+      await transactions.add(income);
+    }
+
+    expect(await balances.balancesOf(['untracked'])).toEqual(
+      new Map([['untracked', { balance: 1550, openingBalance: null }]]),
+    );
   });
 });

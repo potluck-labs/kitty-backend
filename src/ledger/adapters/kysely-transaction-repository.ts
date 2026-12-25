@@ -30,7 +30,11 @@ export class KyselyTransactionRepository implements TransactionRepository {
         happened_at: revision.happenedAt,
         // As text, because `pg` would write a `Date` as its day in the machine's time zone.
         happened_on: revision.happenedOn,
+        category_id: revision.categoryId,
+        merchant: revision.merchant,
         note: revision.note,
+        // As text, because the column's type has no read-only arrays.
+        split: revision.split && JSON.stringify(revision.split),
       })
       .execute();
     await db

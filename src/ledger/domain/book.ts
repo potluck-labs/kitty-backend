@@ -16,6 +16,21 @@ export interface NewBook extends Book {
   readonly correctionLedgerAccountId: Id;
 }
 
+/** The Ledger account of a User's Untracked money, in their Book. */
+export interface UntrackedMoneyLedgerAccount {
+  readonly id: Id;
+  readonly bookId: Id;
+  /** The Account that is the User's Untracked money. */
+  readonly accountId: Id;
+}
+
+/** The Ledger account of a User's Category total for one Category, in their Book. */
+export interface CategoryLedgerAccount {
+  readonly id: Id;
+  readonly bookId: Id;
+  readonly categoryId: Id;
+}
+
 /** A new Book for a User. `newId` gives the Book and each Ledger account its id. */
 export function newBook(userId: Id, newId: () => Id): NewBook {
   return {
