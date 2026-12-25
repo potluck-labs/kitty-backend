@@ -223,6 +223,10 @@ export class InMemoryCategories implements CategoryRepository {
         .sort((a, b) => a.sortOrder - b.sortOrder),
     );
   }
+
+  findById(id: Id): Promise<Category | undefined> {
+    return Promise.resolve(structuredClone(this.categories.find((category) => category.id === id)));
+  }
 }
 
 export class InMemoryBooks implements BookRepository {
