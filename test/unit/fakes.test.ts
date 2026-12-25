@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newIncome } from '../../src/ledger/domain/transaction.js';
+import { newIncome } from '../../src/ledger/domain/income.js';
 import { newUser } from '../../src/users/domain/user.js';
 import {
   InMemoryAccountBalances,
