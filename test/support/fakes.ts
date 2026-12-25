@@ -84,6 +84,7 @@ export class InMemoryUsers implements UserRepository {
       ({ version }) =>
         !stored.noticeAcceptances.some((acceptance) => acceptance.version === version),
     );
+    for (const { id } of user.newlyDeletedAccounts) this.deleteAccount(id);
     // An Account that is already there keeps its opening time. A deleted one isn't in `user`.
     const oldAccounts = stored.accounts.map((account) => {
       const saved = user.accounts.find(({ id }) => id === account.id);
@@ -97,6 +98,7 @@ export class InMemoryUsers implements UserRepository {
       channelIdentities,
       noticeAcceptances: [...stored.noticeAcceptances, ...newAcceptances],
       accounts: [...oldAccounts, ...newAccounts],
+      newlyDeletedAccounts: [],
     });
     return Promise.resolve();
   }

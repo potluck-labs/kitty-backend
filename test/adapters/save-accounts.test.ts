@@ -1,5 +1,8 @@
+import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Id } from '../../src/shared/ids.js';
+import { DATABASE, type Database } from '../../src/database/database.js';
+import { type Id, newId } from '../../src/shared/ids.js';
+import { systemRandom } from '../../src/shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
 import { AddAccount } from '../../src/users/application/add-account.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
@@ -18,6 +21,7 @@ const LATER = new Date('2026-12-26T09:00:00.000Z');
 describe('saving changed Accounts against Postgres', () => {
   let backend: Backend;
   let users: UserRepository;
+  let nextChannelUserId = 1001;
 
   beforeAll(async () => {
     backend = await startBackend({ clock: fixedClock(NOW) });
@@ -28,26 +32,11 @@ describe('saving changed Accounts against Postgres', () => {
     await backend.stop();
   });
 
-  /** Changes one Account of a User as a use case does, and saves the User. */
-  function change(userId: Id, accountId: Id, to: Partial<Account>): Promise<void> {
-    return backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
-      const user = existing(await users.lockById(userId));
-      const accounts = user.accounts.map((account) =>
-        account.id === accountId ? { ...account, ...to } : account,
-      );
-      await users.save({ ...user, accounts });
-    });
-  }
-
-  function existing(user: User | undefined): User {
-    if (user === undefined) throw new Error('The User was not signed up.');
-    return user;
-  }
-
-  it('writes a new name and closing time, and nothing else', async () => {
+  /** Ana, whose Default Account is Bank, and who has Cash. */
+  async function anaWithCash() {
     const { userId } = await backend.get(SignUp).execute({
       channel: 'telegram',
-      channelUserId: '1001',
+      channelUserId: String(nextChannelUserId++),
       username: undefined,
       noticeVersion: 1,
       firstName: 'Ana',
@@ -56,21 +45,85 @@ describe('saving changed Accounts against Postgres', () => {
       backend.get(AddAccount).execute({ userId, name, openingBalance: 0 });
     await add('Bank');
     const cash = await add('Cash');
-    const before = existing(await users.findById(userId));
+    return { userId, cash: cash.id, before: existing(await users.findById(userId)) };
+  }
+
+  /** Changes a User as a use case does, and saves them. */
+  function changeUser(userId: Id, to: (user: User) => Partial<User>): Promise<void> {
+    return backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
+      const user = existing(await users.lockById(userId));
+      await users.save({ ...user, ...to(user) });
+    });
+  }
+
+  /** Changes one Account of a User. */
+  function change(userId: Id, accountId: Id, to: Partial<Account>): Promise<void> {
+    return changeUser(userId, ({ accounts }) => ({
+      accounts: accounts.map((account) =>
+        account.id === accountId ? { ...account, ...to } : account,
+      ),
+    }));
+  }
+
+  function existing(user: User | undefined): User {
+    if (user === undefined) throw new Error('The User was not signed up.');
+    return user;
+  }
+
+  it('writes a new name and closing time, and nothing else', async () => {
+    const { userId, cash, before } = await anaWithCash();
 
     const changed = { name: 'Old wallet', nameKey: 'oldwallet', closedAt: LATER };
-    await change(userId, cash.id, { ...changed, openedAt: LATER });
+    await change(userId, cash, { ...changed, openedAt: LATER });
 
     expect(await users.findById(userId)).toEqual({
       ...before,
       accounts: before.accounts.map((account) =>
-        account.id === cash.id ? { id: cash.id, ...changed, openedAt: NOW } : account,
+        account.id === cash ? { id: cash, ...changed, openedAt: NOW } : account,
       ),
     });
 
-    await change(userId, cash.id, { closedAt: null });
+    await change(userId, cash, { closedAt: null });
 
     const { accounts } = existing(await users.findById(userId));
-    expect(accounts.find(({ id }) => id === cash.id)?.closedAt).toBeNull();
+    expect(accounts.find(({ id }) => id === cash)?.closedAt).toBeNull();
+  });
+
+  it('marks a deleted Account in its row, and gives its name to a new one in the same save', async () => {
+    const { userId, cash, before } = await anaWithCash();
+    const others = before.accounts.filter(({ id }) => id !== cash);
+    const newCash = {
+      id: newId(fixedClock(LATER), systemRandom),
+      name: 'Cash',
+      nameKey: 'cash',
+      openedAt: NOW,
+      closedAt: null,
+    };
+
+    await changeUser(userId, () => ({
+      accounts: [...others, newCash],
+      newlyDeletedAccounts: [{ id: cash, deletedAt: LATER }],
+    }));
+
+    expect(await users.findById(userId)).toEqual({ ...before, accounts: [...others, newCash] });
+    const deleted = await backend
+      .get<Kysely<Database>>(DATABASE)
+      .selectFrom('accounts')
+      .select(['id', 'name', 'deleted_at'])
+      .where('user_id', '=', userId)
+      .where('deleted_at', 'is not', null)
+      .execute();
+    expect(deleted).toEqual([{ id: cash, name: 'Cash', deleted_at: LATER }]);
+  });
+
+  // A User from a stale load can miss an Account that was added since.
+  it('keeps an Account that is missing from the User but not marked as deleted', async () => {
+    const { userId, cash, before } = await anaWithCash();
+
+    await changeUser(userId, ({ accounts }) => ({
+      accounts: accounts.filter(({ id }) => id !== cash),
+    }));
+
+    expect(await users.findById(userId)).toEqual(before);
   });
 });

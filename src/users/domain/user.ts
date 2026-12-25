@@ -54,6 +54,12 @@ export interface Account {
   readonly closedAt: Date | null;
 }
 
+/** An Account that its User deleted. Its row stays, because its Postings do (ADR 0004). */
+export interface DeletedAccount {
+  readonly id: Id;
+  readonly deletedAt: Date;
+}
+
 /** A person in Kitty, independent of any Channel (ADR 0001). The aggregate root of the module. */
 export interface User {
   readonly id: Id;
@@ -68,6 +74,11 @@ export interface User {
   readonly noticeAcceptances: readonly NoticeAcceptance[];
   /** Open and Closed, the oldest first. An Account the User deleted is not in here. */
   readonly accounts: readonly Account[];
+  /**
+   * The Accounts deleted since the User was loaded, which a save marks as deleted. A User who was
+   * just loaded has none, whatever they deleted before.
+   */
+  readonly newlyDeletedAccounts: readonly DeletedAccount[];
 }
 
 export interface NewUser {
@@ -117,6 +128,7 @@ export function newUser({
         closedAt: null,
       },
     ],
+    newlyDeletedAccounts: [],
   };
 }
 
