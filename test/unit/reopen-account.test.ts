@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NotFound } from '../../src/shared/refusals.js';
 import { ReopenAccount } from '../../src/users/application/reopen-account.js';
-import { type Account, newUser } from '../../src/users/domain/user.js';
+import { type Account, newUser, type User } from '../../src/users/domain/user.js';
 import {
   countingRandom,
   fakeLedger,
@@ -17,6 +17,24 @@ const CLOSED_AT = new Date('2026-12-23T09:00:00.000Z');
 const BANK = account('bank', 'Bank');
 const CASH = account('cash', 'Cash', CLOSED_AT);
 const OLD_CARD = account('old-card', 'Old card', CLOSED_AT);
+const BEAS_CASH = account('bea-cash', 'Cash', CLOSED_AT);
+
+/** A User as sign-up creates them, so with only Untracked money. */
+function user(id: string, channelUserId: string): User {
+  return newUser({
+    ids: {
+      user: id,
+      channelIdentity: `${id}-telegram`,
+      untrackedMoney: `${id}-untracked`,
+      personalGroup: `${id}-personal`,
+    },
+    channel: 'telegram',
+    channelUserId,
+    username: id,
+    noticeVersion: 1,
+    acceptedAt: OPENED_AT,
+  });
+}
 
 function account(id: string, name: string, closedAt: Date | null = null): Account {
   const nameKey = name.toLowerCase().replaceAll(' ', '');
@@ -25,36 +43,28 @@ function account(id: string, name: string, closedAt: Date | null = null): Accoun
 
 /**
  * Ana, whose Default Account is Bank, at 15000. Cash at 0 and Old card at -32000 are Closed.
- * The opening balance of a Closed Account can change, so its balance is not always zero.
+ * The opening balance of a Closed Account can change, so its balance is not always zero. Bea's
+ * Cash at 0 is Closed too.
  */
 async function setUp() {
   const users = new InMemoryUsers();
   const books = new InMemoryBooks();
   const ledger = fakeLedger({ clock: fixedClock(OPENED_AT), random: countingRandom(), books });
-  const ana = newUser({
-    ids: {
-      user: 'ana',
-      channelIdentity: 'ana-telegram',
-      untrackedMoney: 'untracked',
-      personalGroup: 'personal',
-    },
-    channel: 'telegram',
-    channelUserId: '1001',
-    username: 'ana',
-    noticeVersion: 1,
-    acceptedAt: OPENED_AT,
-  });
+  const ana = user('ana', '1001');
   await users.add({
     ...ana,
     defaultAccountId: BANK.id,
     accounts: [...ana.accounts, BANK, CASH, OLD_CARD],
   });
-  for (const [accountId, openingBalance] of [
-    [BANK.id, 15000],
-    [CASH.id, 0],
-    [OLD_CARD.id, -32000],
+  const bea = user('bea', '1002');
+  await users.add({ ...bea, accounts: [...bea.accounts, BEAS_CASH] });
+  for (const [userId, accountId, openingBalance] of [
+    ['ana', BANK.id, 15000],
+    ['ana', CASH.id, 0],
+    ['ana', OLD_CARD.id, -32000],
+    ['bea', BEAS_CASH.id, 0],
   ] as const) {
-    await ledger.openAccount({ userId: 'ana', accountId, openedOn: '2026-12-21', openingBalance });
+    await ledger.openAccount({ userId, accountId, openedOn: '2026-12-21', openingBalance });
   }
   const reopenAccount = new ReopenAccount(users, ledger, passThroughUnitOfWork);
   return {
@@ -106,18 +116,21 @@ describe('reopening an Account', () => {
   // It never closes, so it is always open already.
   it('changes nothing on Untracked money', async () => {
     const { reopen, stored } = await setUp();
-    const before = await stored('untracked');
+    const before = await stored('ana-untracked');
 
-    await expect(reopen('untracked')).resolves.toMatchObject({ isUntracked: true, closedAt: null });
+    await expect(reopen('ana-untracked')).resolves.toMatchObject({
+      isUntracked: true,
+      closedAt: null,
+    });
 
-    expect(await stored('untracked')).toEqual(before);
+    expect(await stored('ana-untracked')).toEqual(before);
   });
 
-  it("refuses a deleted Account, and one that isn't the User's, as not found", async () => {
+  it("refuses a deleted Account, and another User's, as not found", async () => {
     const { reopen, users } = await setUp();
     users.deleteAccount(CASH.id);
 
     await expect(reopen(CASH.id)).rejects.toThrow(NotFound);
-    await expect(reopen('bea-cash')).rejects.toThrow(NotFound);
+    await expect(reopen(BEAS_CASH.id)).rejects.toThrow(NotFound);
   });
 });

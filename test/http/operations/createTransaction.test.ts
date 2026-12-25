@@ -96,8 +96,20 @@ describe('POST /v1/transactions', () => {
     expect(response.body).toMatchObject({ happened_at: NOW, note: null, account: { id: bank } });
   });
 
-  // The contract's schema lets all of these through. Without the T, JavaScript reads the year 49 as
-  // 2049 and the year 50 as 1950.
+  it('records the maximum amount, and refuses one cent more with 400 invalid_request', async () => {
+    const { actor } = await ana();
+
+    const maximum = await createTransaction(actor, { kind: 'income', amount: 99_999_999_999 });
+    const above = await createTransaction(actor, { kind: 'income', amount: 100_000_000_000 });
+
+    expect(maximum.status).toBe(201);
+    expect(maximum.body).toMatchObject({ amount: 99_999_999_999 });
+    expect(above.status).toBe(400);
+    expect(above.body).toMatchObject({ status: 400, code: 'invalid_request' });
+  });
+
+  // The contract's schema lets all of these through. After white space, JavaScript reads the year
+  // 49 as 2049 and the year 50 as 1950.
   it.each([
     { what: 'a space for the T', sent: '0050-06-01 00:00:00Z', year: '0050' },
     { what: 'a tab for the T', sent: '0050-06-01\t00:00:00Z', year: '0050' },
