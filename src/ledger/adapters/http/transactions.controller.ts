@@ -81,7 +81,9 @@ function noteOf({ note = null }: TransactionFieldsRequest): string | null {
  */
 function happenedAtOf({ happened_at }: TransactionFieldsRequest): Date | undefined {
   if (happened_at === undefined) return undefined;
-  const happenedAt = new Date(happened_at);
+  // The schema takes any white space for the T. JavaScript would then read the years 0 to 99 as
+  // 1950 to 2049.
+  const happenedAt = new Date(happened_at.replace(/\s/, 'T'));
   // Every comparison with an Invalid Date is false, so this refuses one too.
   if (!(happenedAt >= EARLIEST_HAPPENED_AT)) {
     throw new InvalidRequest('/happened_at is no moment that a Transaction can have.');
