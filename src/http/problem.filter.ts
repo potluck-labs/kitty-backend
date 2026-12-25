@@ -13,6 +13,7 @@ import {
   type FieldError,
   LimitReached,
   NotFound,
+  NotPermitted,
   ValidationFailed,
 } from '../shared/refusals.js';
 import { type HttpResponse, SendResponse, sendResponse } from './http-response.js';
@@ -103,6 +104,9 @@ function problemFor(error: unknown): Problem {
   }
   if (error instanceof NotFound) {
     return problem(404, 'not_found', error.message);
+  }
+  if (error instanceof NotPermitted) {
+    return problem(403, 'not_permitted', error.message);
   }
   if (error instanceof LimitReached) {
     return { ...problem(409, error.code, error.message), limit: error.limit };
