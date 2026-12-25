@@ -1,12 +1,6 @@
 import type { Id } from '../../shared/ids.js';
 import type { Book } from './book.js';
-
-/** One signed amount in cents on one Ledger account. */
-export interface Posting {
-  readonly id: Id;
-  readonly ledgerAccountId: Id;
-  readonly amount: number;
-}
+import { bothSides, type Posting } from './posting.js';
 
 /** An Account's opening, with its Ledger account and its opening balance (local ADR 0007). */
 export interface AccountOpening {
@@ -50,7 +44,7 @@ export function openAccount(
     accountId,
     ...ledgerAccounts,
     openedOn,
-    postings: bothSides(ledgerAccounts, openingBalance, newId),
+    postings: openingPostings(ledgerAccounts, openingBalance, newId),
   };
 }
 
@@ -69,22 +63,18 @@ export function changeOpeningBalance(
     .filter(({ ledgerAccountId }) => ledgerAccountId === opening.ledgerAccountId)
     .reduce((sum, { amount }) => sum + amount, 0);
   if (current === openingBalance) return [];
-  return [...bothSides(opening, 0 - current, newId), ...bothSides(opening, openingBalance, newId)];
+  return [
+    ...openingPostings(opening, 0 - current, newId),
+    ...openingPostings(opening, openingBalance, newId),
+  ];
 }
 
 /** This amount on the Account's Ledger account, and its opposite on the Opening balance one. */
-function bothSides(
+function openingPostings(
   ledgerAccounts: Pick<AccountOpening, 'ledgerAccountId' | 'openingBalanceLedgerAccountId'>,
   amount: number,
   newId: () => Id,
 ): Posting[] {
-  return [
-    { id: newId(), ledgerAccountId: ledgerAccounts.ledgerAccountId, amount },
-    // Subtracted from 0, because negating 0 gives JavaScript's `-0`.
-    {
-      id: newId(),
-      ledgerAccountId: ledgerAccounts.openingBalanceLedgerAccountId,
-      amount: 0 - amount,
-    },
-  ];
+  const { ledgerAccountId: to, openingBalanceLedgerAccountId: from } = ledgerAccounts;
+  return bothSides({ to, from, amount }, newId);
 }

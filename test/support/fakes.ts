@@ -7,9 +7,12 @@ import type {
 import type { BookRepository } from '../../src/ledger/application/book-repository.js';
 import type { CategoryRepository } from '../../src/ledger/application/category-repository.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
-import type { AccountOpening, Posting } from '../../src/ledger/domain/account-opening.js';
+import type { TransactionRepository } from '../../src/ledger/application/transaction-repository.js';
+import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
 import type { Book, NewBook } from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
+import type { Posting } from '../../src/ledger/domain/posting.js';
+import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type { Channel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
@@ -252,6 +255,10 @@ export class InMemoryBooks implements BookRepository {
     return Promise.resolve();
   }
 
+  async ledgerAccountOf(accountId: Id): Promise<Id> {
+    return (await this.openingOf(accountId)).ledgerAccountId;
+  }
+
   /** A User's Book, so a test can check what is on its Ledger accounts. */
   bookOf(userId: Id): Book | undefined {
     return this.books.get(userId);
@@ -263,19 +270,38 @@ export class InMemoryBooks implements BookRepository {
   }
 }
 
-/** Sums the Postings in the fake Books, as the adapter sums the rows that `BookRepository` saved. */
+export class InMemoryTransactions implements TransactionRepository {
+  private readonly transactions: Transaction[] = [];
+
+  add(transaction: Transaction): Promise<void> {
+    this.transactions.push(structuredClone(transaction));
+    return Promise.resolve();
+  }
+
+  /** Every Transaction, the oldest first, so a test can check what was written. */
+  all(): Transaction[] {
+    return [...this.transactions];
+  }
+}
+
+/** Sums the Postings the fake repositories hold, as the adapter sums the rows in Postgres. */
 export class InMemoryAccountBalances implements AccountBalances {
-  constructor(private readonly books: InMemoryBooks) {}
+  constructor(
+    private readonly books: InMemoryBooks,
+    private readonly transactions: InMemoryTransactions,
+  ) {}
 
   balancesOf(accountIds: readonly Id[]): Promise<Map<Id, AccountSums>> {
     const sums = new Map<Id, AccountSums>();
+    const recorded = this.transactions.all().flatMap(({ revision }) => revision.postings);
     for (const { accountId, ledgerAccountId, postings } of this.books.allOpenings()) {
       if (!accountIds.includes(accountId)) continue;
-      // The fake Books hold only openings, so an Account's balance is its opening balance.
-      const openingBalance = postings
-        .filter((posting) => posting.ledgerAccountId === ledgerAccountId)
-        .reduce((sum, { amount }) => sum + amount, 0);
-      sums.set(accountId, { balance: openingBalance, openingBalance });
+      const sumOf = (all: readonly Posting[]): number =>
+        all
+          .filter((posting) => posting.ledgerAccountId === ledgerAccountId)
+          .reduce((sum, { amount }) => sum + amount, 0);
+      const openingBalance = sumOf(postings);
+      sums.set(accountId, { balance: openingBalance + sumOf(recorded), openingBalance });
     }
     return Promise.resolve(sums);
   }
@@ -287,11 +313,14 @@ export function fakeLedger({
   random,
   categories = new InMemoryCategories(),
   books = new InMemoryBooks(),
+  transactions = new InMemoryTransactions(),
 }: {
   clock: Clock;
   random: Random;
   categories?: InMemoryCategories;
   books?: InMemoryBooks;
+  transactions?: InMemoryTransactions;
 }): LedgerFrontDesk {
-  return new LedgerFrontDesk(categories, books, new InMemoryAccountBalances(books), clock, random);
+  const balances = new InMemoryAccountBalances(books, transactions);
+  return new LedgerFrontDesk(categories, books, balances, clock, random);
 }
