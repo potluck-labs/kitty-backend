@@ -10,6 +10,8 @@ import { CATEGORY_REPOSITORY } from './application/category-repository.js';
 import { LedgerFrontDesk } from './application/front-desk.js';
 import { RecordExpense } from './application/record-expense.js';
 import { RecordIncome } from './application/record-income.js';
+import { RecordLoan } from './application/record-loan.js';
+import { RecordSettlement } from './application/record-settlement.js';
 import { RecordTransfer } from './application/record-transfer.js';
 import { TRANSACTION_REPOSITORY } from './application/transaction-repository.js';
 
@@ -28,6 +30,8 @@ import { TRANSACTION_REPOSITORY } from './application/transaction-repository.js'
     LedgerFrontDesk,
     RecordExpense,
     RecordIncome,
+    RecordLoan,
+    RecordSettlement,
     RecordTransfer,
   ],
   exports: [LedgerFrontDesk],
