@@ -3,7 +3,7 @@ import { type FieldError, NotFound, ValidationFailed } from '../../shared/refusa
 import { transactionDate } from '../../shared/transaction-date.js';
 import { correctionPostings } from './correction.js';
 import { bothSides, type LedgerSide, type TransactionPosting } from './posting.js';
-import type { Sender, SenderAccount } from './sender.js';
+import type { GroupMember, Sender, SenderAccount, SenderGroup } from './sender.js';
 import type { Split } from './split.js';
 
 /** The most characters a Note has, counted as code points, as `char_length` does. */
@@ -87,6 +87,26 @@ export function ownAccount(sender: Sender, id: Id): SenderAccount {
   const account = sender.accounts.find((candidate) => candidate.id === id);
   if (account === undefined) throw new NotFound();
   return account;
+}
+
+/** The sender's User id, and the Groups where they are a current Member. */
+export interface Seen {
+  readonly userId: Id;
+  readonly groups: readonly SenderGroup[];
+}
+
+/**
+ * The sender's Group with this id, and their own Member in it. Throws `NotFound` for any other id:
+ * a Group where they are not a current Member, or one that never existed.
+ */
+export function ownGroup(
+  { userId, groups }: Seen,
+  id: Id,
+): { group: SenderGroup; ownMember: GroupMember } {
+  const group = groups.find((candidate) => candidate.id === id);
+  const ownMember = group?.members.find((member) => member.userId === userId);
+  if (group === undefined || ownMember === undefined) throw new NotFound();
+  return { group, ownMember };
 }
 
 /** When a Transaction is recorded. */
