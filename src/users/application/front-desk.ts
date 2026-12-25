@@ -3,9 +3,27 @@ import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { PrivacyNotice } from '../domain/privacy-notice.js';
 import { noticeToAccept } from '../domain/user.js';
+import { lockActingUser } from './acting-user.js';
 import { KeepUsername, type KeepUsernameRequest } from './keep-username.js';
 import { PRIVACY_NOTICES } from './privacy-notices.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
+
+/** A User who records a Transaction, as other modules see them. */
+export interface Sender {
+  /** An IANA time zone name. */
+  readonly timeZone: string;
+  /** `null` until the User adds an Account. It is never Untracked money. */
+  readonly defaultAccountId: Id | null;
+  /** Open and Closed. An Account the User deleted is not in here. */
+  readonly accounts: readonly SenderAccount[];
+}
+
+export interface SenderAccount {
+  readonly id: Id;
+  readonly name: string;
+  readonly isUntracked: boolean;
+  readonly isClosed: boolean;
+}
 
 /** What other modules and the HTTP edge may ask of the users module (ADR 0007). */
 @Injectable()
@@ -37,5 +55,23 @@ export class UsersFrontDesk {
    */
   keepActorsUsername(request: KeepUsernameRequest): Promise<void> {
     return this.keepUsername.execute(request);
+  }
+
+  /**
+   * The acting User, for a use case that records a Transaction. Holds them until its unit of
+   * work ends (local ADR 0008), so none of their Accounts closes before the Transaction is there.
+   */
+  async lockSender(userId: Id): Promise<Sender> {
+    const user = await lockActingUser(this.users, userId);
+    return {
+      timeZone: user.timeZone,
+      defaultAccountId: user.defaultAccountId,
+      accounts: user.accounts.map(({ id, name, closedAt }) => ({
+        id,
+        name,
+        isUntracked: id === user.untrackedMoneyId,
+        isClosed: closedAt !== null,
+      })),
+    };
   }
 }

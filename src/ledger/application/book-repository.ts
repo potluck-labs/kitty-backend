@@ -1,6 +1,7 @@
 import type { Id } from '../../shared/ids.js';
-import type { AccountOpening, Posting } from '../domain/account-opening.js';
+import type { AccountOpening } from '../domain/account-opening.js';
 import type { Book, NewBook } from '../domain/book.js';
+import type { Posting } from '../domain/posting.js';
 
 /** Saves Books with their Ledger accounts and Postings. */
 export interface BookRepository {
@@ -19,6 +20,11 @@ export interface BookRepository {
   openingOf(accountId: Id): Promise<AccountOpening>;
   /** Adds one or more Postings to an opening that is already saved. */
   addPostings(openingId: Id, postings: readonly Posting[]): Promise<void>;
+  /**
+   * The Account's own Ledger account. Fails for an Account that has none yet. Every Account but
+   * Untracked money gets one when it opens.
+   */
+  ledgerAccountOf(accountId: Id): Promise<Id>;
 }
 
 export const BOOK_REPOSITORY = Symbol('BookRepository');

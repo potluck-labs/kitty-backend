@@ -1,0 +1,49 @@
+import { Injectable } from '@nestjs/common';
+import { CurrentDatabase } from '../../database/transactions.js';
+import type { TransactionRepository } from '../application/transaction-repository.js';
+import type { Transaction } from '../domain/transaction.js';
+
+/** Transactions in `transactions`, `transaction_revisions`, and `postings`. */
+@Injectable()
+export class KyselyTransactionRepository implements TransactionRepository {
+  constructor(private readonly database: CurrentDatabase) {}
+
+  async add({ revision, ...transaction }: Transaction): Promise<void> {
+    const db = this.database.get();
+    await db
+      .insertInto('transactions')
+      .values({
+        id: transaction.id,
+        kind: transaction.kind,
+        group_id: transaction.groupId,
+        recorded_by_member_id: transaction.recordedByMemberId,
+        recorded_at: transaction.recordedAt,
+      })
+      .execute();
+    await db
+      .insertInto('transaction_revisions')
+      .values({
+        transaction_id: transaction.id,
+        number: revision.number,
+        author_member_id: revision.authorMemberId,
+        recorded_at: revision.recordedAt,
+        happened_at: revision.happenedAt,
+        // As text, because `pg` would write a `Date` as its day in the machine's time zone.
+        happened_on: revision.happenedOn,
+        note: revision.note,
+      })
+      .execute();
+    await db
+      .insertInto('postings')
+      .values(
+        revision.postings.map((posting) => ({
+          id: posting.id,
+          transaction_id: transaction.id,
+          revision_number: revision.number,
+          ledger_account_id: posting.ledgerAccountId,
+          amount: posting.amount,
+        })),
+      )
+      .execute();
+  }
+}
