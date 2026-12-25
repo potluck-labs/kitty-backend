@@ -216,6 +216,30 @@ export function reopenAccount(user: User, id: Id): User {
 }
 
 /**
+ * The User deletes one of their Accounts, open or Closed. `hasTransactions` is whether any
+ * Transaction has a Posting on it, which its sums can't tell, because Postings can cancel out.
+ * Throws a named error for Untracked money, for the Default Account, and for an Account that has
+ * Transactions, in this order.
+ */
+export function deleteAccount(
+  user: User,
+  { id, hasTransactions, deletedAt }: { id: Id; hasTransactions: boolean; deletedAt: Date },
+): User {
+  const account = findRealAccount(user, id);
+  if (account.id === user.defaultAccountId) {
+    throw new Conflict('default_account', "The Default Account can't be deleted.");
+  }
+  if (hasTransactions) {
+    throw new Conflict('account_has_postings', 'The Account has Transactions.');
+  }
+  return {
+    ...user,
+    accounts: user.accounts.filter((candidate) => candidate !== account),
+    newlyDeletedAccounts: [...user.newlyDeletedAccounts, { id: account.id, deletedAt }],
+  };
+}
+
+/**
  * The User chooses one of their open Accounts as their Default Account, and the old one becomes
  * an ordinary Account. Throws a named error for Untracked money and for a Closed Account.
  */

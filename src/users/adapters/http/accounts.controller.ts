@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ActingUser, NeedsUser } from '../../../http/actor.js';
 import type { Id } from '../../../shared/ids.js';
 import { AddAccount } from '../../application/add-account.js';
 import { CloseAccount } from '../../application/close-account.js';
+import { DeleteAccount } from '../../application/delete-account.js';
 import { ListAccounts } from '../../application/list-accounts.js';
 import { ReopenAccount } from '../../application/reopen-account.js';
 import { UpdateAccount } from '../../application/update-account.js';
@@ -25,12 +26,16 @@ interface UpdateAccountRequest {
   opening_balance?: number;
 }
 
-/** `/v1/me/accounts`: lists the acting User's Accounts, and adds, changes, closes, or reopens one. */
+/**
+ * `/v1/me/accounts`: lists the acting User's Accounts, and adds, changes, deletes, closes, or
+ * reopens one.
+ */
 @Controller('v1/me/accounts')
 export class AccountsController {
   constructor(
     private readonly addAccount: AddAccount,
     private readonly closeAccount: CloseAccount,
+    private readonly deleteAccount: DeleteAccount,
     private readonly listAccounts: ListAccounts,
     private readonly reopenAccount: ReopenAccount,
     private readonly updateAccount: UpdateAccount,
@@ -73,6 +78,13 @@ export class AccountsController {
       openingBalance: body.opening_balance,
     });
     return accountBody(account);
+  }
+
+  @Delete(':account_id')
+  @HttpCode(204)
+  @NeedsUser()
+  async delete(@ActingUser() userId: Id, @Param('account_id') accountId: Id): Promise<void> {
+    await this.deleteAccount.execute({ userId, accountId });
   }
 
   @Post(':account_id/close')

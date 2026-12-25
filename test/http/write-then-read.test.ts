@@ -178,6 +178,44 @@ describe('write then read', () => {
     expect(afterwards.body).toEqual(before.body);
   });
 
+  it('GET /v1/me/accounts and GET /v1/me/directory leave out Cash for good once DELETE /v1/me/accounts/{account_id} deleted it', async () => {
+    const { actor } = await signedUpActor(app);
+    const add = async (name: string, key: string) => {
+      const created = await callOperation(app, 'createAccount', {
+        headers: headersFor(actor, `tg:${actor}:${key}`),
+        body: { name, opening_balance: 4000 },
+      });
+      return { status: created.status, id: (created.body as { id: string }).id };
+    };
+    const bank = await add('Bank', 'bank');
+    const cash = await add('Cash', 'cash');
+    const params = { account_id: cash.id };
+
+    const deleted = await callOperation(app, 'deleteAccount', {
+      params,
+      headers: headersFor(actor, `tg:${actor}:delete`),
+    });
+    const accounts = await callOperation(app, 'listAccounts', {
+      query: { include_closed: 'true' },
+      headers: headersFor(actor),
+    });
+    const directory = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
+    const closed = await callOperation(app, 'closeAccount', {
+      params,
+      headers: headersFor(actor, `tg:${actor}:close`),
+    });
+    const newCash = await add('Cash', 'new-cash');
+
+    expect(deleted.status).toBe(204);
+    const left = [{ name: 'Untracked' }, { id: bank.id, name: 'Bank' }];
+    expect(accounts.body).toMatchObject(left);
+    expect(directory.body).toMatchObject({ accounts: left });
+    expect(closed.status).toBe(404);
+    expect(closed.body).toMatchObject({ code: 'not_found' });
+    expect(newCash.status).toBe(201);
+    expect(newCash.id).not.toBe(cash.id);
+  });
+
   it('GET /v1/me/accounts counts the Income that POST /v1/transactions recorded, once with a retry', async () => {
     const { actor } = await signedUpActor(app);
     const bank = await callOperation(app, 'createAccount', {
