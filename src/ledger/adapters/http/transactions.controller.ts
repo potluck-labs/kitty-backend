@@ -5,9 +5,10 @@ import { InvalidRequest } from '../../../http/problems.js';
 import type { Id } from '../../../shared/ids.js';
 import { canBeStoredAsSent } from '../../../shared/stored-text.js';
 import { isTooEarlyForTransactionDate } from '../../../shared/transaction-date.js';
-import { NotBuilt } from '../../application/not-built.js';
 import { RecordExpense } from '../../application/record-expense.js';
 import { RecordIncome } from '../../application/record-income.js';
+import { RecordLoan } from '../../application/record-loan.js';
+import { RecordSettlement } from '../../application/record-settlement.js';
 import { RecordTransfer } from '../../application/record-transfer.js';
 import type {
   ExpenseView,
@@ -52,13 +53,31 @@ interface TransferRequest extends TransactionFieldsRequest {
   to_account_id: Id;
 }
 
-/** A kind that has no use case yet. */
-interface UnbuiltRequest {
-  kind: 'loan' | 'settlement';
+interface LoanRequest extends TransactionFieldsRequest {
+  kind: 'loan';
+  group_id: Id;
+  lender_member_id: Id;
+  borrower_member_id: Id;
+  account_id?: Id;
+  /** Only for Notifications, which nothing writes yet. */
+  origin_chat_id?: string;
+}
+
+interface SettlementRequest extends TransactionFieldsRequest {
+  kind: 'settlement';
+  group_id: Id;
+  payer_member_id: Id;
+  payee_member_id: Id;
+  /** The balance it reduces. No rule needs it until a Settlement can be recorded. */
+  balance: 'shared' | 'loan';
+  account_id?: Id;
+  /** Only for Notifications, which nothing writes yet. */
+  origin_chat_id?: string;
 }
 
 /** The body of `POST /v1/transactions`. The request check has held it to `TransactionRequest`. */
-type TransactionRequest = ExpenseRequest | IncomeRequest | TransferRequest | UnbuiltRequest;
+type TransactionRequest =
+  ExpenseRequest | IncomeRequest | TransferRequest | LoanRequest | SettlementRequest;
 
 /** `/v1/transactions`: records a Transaction for the acting User. */
 @Controller('v1/transactions')
@@ -67,6 +86,8 @@ export class TransactionsController {
     private readonly recordExpense: RecordExpense,
     private readonly recordIncome: RecordIncome,
     private readonly recordTransfer: RecordTransfer,
+    private readonly recordLoan: RecordLoan,
+    private readonly recordSettlement: RecordSettlement,
   ) {}
 
   @Post()
@@ -115,8 +136,24 @@ export class TransactionsController {
             toAccountId: body.to_account_id,
           }),
         );
-      default:
-        throw new NotBuilt();
+      case 'loan':
+        return this.recordLoan.execute({
+          userId,
+          ...fieldsOf(body),
+          groupId: body.group_id,
+          lenderMemberId: body.lender_member_id,
+          borrowerMemberId: body.borrower_member_id,
+          accountId: body.account_id,
+        });
+      case 'settlement':
+        return this.recordSettlement.execute({
+          userId,
+          ...fieldsOf(body),
+          groupId: body.group_id,
+          payerMemberId: body.payer_member_id,
+          payeeMemberId: body.payee_member_id,
+          accountId: body.account_id,
+        });
     }
   }
 }

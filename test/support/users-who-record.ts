@@ -25,11 +25,12 @@ export const NOW = new Date('2026-12-25T09:00:00.000Z');
  * Users who can record Transactions, over fakes, with what a use case that records one needs.
  *
  * Ana's Default Account is Bank. Her Book holds 15000 on it and 2000 on Cash. Her Account Old is
- * Closed, and she deleted Gone. Ben has Savings. Cleo has only Untracked money.
+ * Closed, and she deleted Gone. Ben has Savings. Cleo and Dan have only Untracked money.
  *
  * Each has a Personal Group, such as `ana-personal`, with the Member `ana-member` and the Category
  * `ana-eating-out`. Ana and Ben also share the Group `flat`, with the Members `ana-in-flat` and
- * `ben-in-flat` and the Category `flat-rent`.
+ * `ben-in-flat` and the Category `flat-rent`. Ana, Ben, and Dan share the Group `trip`, with the
+ * Members `ana-in-trip`, `ben-in-trip`, and `dan-in-trip`.
  */
 export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
   const users = new InMemoryUsers();
@@ -61,6 +62,7 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
     accounts: [...ben.accounts, account('savings', 'Savings')],
   });
   await users.add(user('cleo', '1003'));
+  await users.add(user('dan', '1004'));
   for (const [accountId, openingBalance] of [['bank', 15000] as const, ['cash', 2000] as const]) {
     await ledger.openAccount({ userId: 'ana', accountId, openedOn: '2026-11-01', openingBalance });
   }
@@ -68,6 +70,7 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
     ['ana', 'Ana'],
     ['ben', 'Ben'],
     ['cleo', 'Cleo'],
+    ['dan', 'Dan'],
   ] as const) {
     const ids = { group: `${userId}-personal`, member: `${userId}-member` };
     await groups.add(newPersonalGroup({ ids, userId, firstName }));
@@ -84,6 +87,17 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
     ],
   });
   await categories.add([category('flat-rent', 'Rent', 'flat')]);
+  await groups.add({
+    id: 'trip',
+    name: 'Trip',
+    ownerUserId: 'ana',
+    personalUserId: null,
+    members: [
+      { id: 'ana-in-trip', userId: 'ana', name: 'Ana', nameKey: 'ana' },
+      { id: 'ben-in-trip', userId: 'ben', name: 'Ben', nameKey: 'ben' },
+      { id: 'dan-in-trip', userId: 'dan', name: 'Dan', nameKey: 'dan' },
+    ],
+  });
   return {
     users: new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []),
     groups: new GroupsFrontDesk(groups, clock, random),
