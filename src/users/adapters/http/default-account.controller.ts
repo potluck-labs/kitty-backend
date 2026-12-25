@@ -2,7 +2,7 @@ import { Body, Controller, Put } from '@nestjs/common';
 import { ActingUser, NeedsUser } from '../../../http/actor.js';
 import type { Id } from '../../../shared/ids.js';
 import { SetDefaultAccount } from '../../application/set-default-account.js';
-import { accountBody } from './accounts.controller.js';
+import { accountBody } from './account-body.js';
 
 /**
  * The body of `PUT /v1/me/default-account`. The request check has held it to
