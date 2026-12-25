@@ -4,6 +4,15 @@ import type { Id } from '../../shared/ids.js';
 import type { CategoryRepository } from '../application/category-repository.js';
 import type { Category } from '../domain/category.js';
 
+/** The columns of a `Category`, under its field names. */
+const CATEGORY_COLUMNS = [
+  'id',
+  'group_id as groupId',
+  'name',
+  'name_key as nameKey',
+  'sort_order as sortOrder',
+] as const;
+
 /** Categories in `categories`. */
 @Injectable()
 export class KyselyCategoryRepository implements CategoryRepository {
@@ -26,20 +35,22 @@ export class KyselyCategoryRepository implements CategoryRepository {
       .execute();
   }
 
-  async listForGroup(groupId: Id): Promise<Category[]> {
-    const rows = await this.database
+  listForGroup(groupId: Id): Promise<Category[]> {
+    return this.database
       .get()
       .selectFrom('categories')
-      .select(['id', 'group_id', 'name', 'name_key', 'sort_order'])
+      .select(CATEGORY_COLUMNS)
       .where('group_id', '=', groupId)
       .orderBy('sort_order')
       .execute();
-    return rows.map((row) => ({
-      id: row.id,
-      groupId: row.group_id,
-      name: row.name,
-      nameKey: row.name_key,
-      sortOrder: row.sort_order,
-    }));
+  }
+
+  findById(id: Id): Promise<Category | undefined> {
+    return this.database
+      .get()
+      .selectFrom('categories')
+      .select(CATEGORY_COLUMNS)
+      .where('id', '=', id)
+      .executeTakeFirst();
   }
 }
