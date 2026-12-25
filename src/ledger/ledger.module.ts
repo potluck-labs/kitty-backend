@@ -8,6 +8,7 @@ import { ACCOUNT_BALANCES } from './application/account-balances.js';
 import { BOOK_REPOSITORY } from './application/book-repository.js';
 import { CATEGORY_REPOSITORY } from './application/category-repository.js';
 import { LedgerFrontDesk } from './application/front-desk.js';
+import { RecordExpense } from './application/record-expense.js';
 import { RecordIncome } from './application/record-income.js';
 import { RecordTransfer } from './application/record-transfer.js';
 import { TRANSACTION_REPOSITORY } from './application/transaction-repository.js';
@@ -25,6 +26,7 @@ import { TRANSACTION_REPOSITORY } from './application/transaction-repository.js'
     { provide: CATEGORY_REPOSITORY, useClass: KyselyCategoryRepository },
     { provide: TRANSACTION_REPOSITORY, useClass: KyselyTransactionRepository },
     LedgerFrontDesk,
+    RecordExpense,
     RecordIncome,
     RecordTransfer,
   ],

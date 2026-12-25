@@ -296,6 +296,14 @@ export class InMemoryBooks implements BookRepository {
     return this.books.get(userId);
   }
 
+  /** The Ledger account of a User's Category total, so a test can check what is on it. */
+  categoryTotalOf(userId: Id, categoryId: Id): Id | undefined {
+    const bookId = this.books.get(userId)?.id;
+    return this.categoryLedgerAccounts.find(
+      (candidate) => candidate.bookId === bookId && candidate.categoryId === categoryId,
+    )?.id;
+  }
+
   /** Every Account's opening, the oldest first. */
   allOpenings(): AccountOpening[] {
     return [...this.openings.values()];

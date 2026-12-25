@@ -1,3 +1,7 @@
+import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
+import { newPersonalGroup } from '../../src/groups/domain/group.js';
+import type { Category } from '../../src/ledger/domain/category.js';
+import { matchKey } from '../../src/shared/match-key.js';
 import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { KeepUsername } from '../../src/users/application/keep-username.js';
 import { type Account, newUser, type User } from '../../src/users/domain/user.js';
@@ -6,6 +10,8 @@ import {
   fakeLedger,
   fixedClock,
   InMemoryBooks,
+  InMemoryCategories,
+  InMemoryGroups,
   InMemoryTransactions,
   InMemoryUsers,
   passThroughUnitOfWork,
@@ -20,14 +26,20 @@ export const NOW = new Date('2026-12-25T09:00:00.000Z');
  *
  * Ana's Default Account is Bank. Her Book holds 15000 on it and 2000 on Cash. Her Account Old is
  * Closed, and she deleted Gone. Ben has Savings. Cleo has only Untracked money.
+ *
+ * Each has a Personal Group, such as `ana-personal`, with the Member `ana-member` and the Category
+ * `ana-eating-out`. Ana and Ben also share the Group `flat`, with the Members `ana-in-flat` and
+ * `ben-in-flat` and the Category `flat-rent`.
  */
 export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
   const users = new InMemoryUsers();
   const books = new InMemoryBooks();
   const transactions = new InMemoryTransactions();
+  const groups = new InMemoryGroups();
+  const categories = new InMemoryCategories();
   const clock = fixedClock(NOW);
   const random = countingRandom();
-  const ledger = fakeLedger({ clock, random, books, transactions });
+  const ledger = fakeLedger({ clock, random, categories, books, transactions });
   const ana = user('ana', '1001');
   await users.add({
     ...ana,
@@ -52,8 +64,30 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
   for (const [accountId, openingBalance] of [['bank', 15000] as const, ['cash', 2000] as const]) {
     await ledger.openAccount({ userId: 'ana', accountId, openedOn: '2026-11-01', openingBalance });
   }
+  for (const [userId, firstName] of [
+    ['ana', 'Ana'],
+    ['ben', 'Ben'],
+    ['cleo', 'Cleo'],
+  ] as const) {
+    const ids = { group: `${userId}-personal`, member: `${userId}-member` };
+    await groups.add(newPersonalGroup({ ids, userId, firstName }));
+    await categories.add([category(`${userId}-eating-out`, 'Eating out', ids.group)]);
+  }
+  await groups.add({
+    id: 'flat',
+    name: 'Flat',
+    ownerUserId: 'ben',
+    personalUserId: null,
+    members: [
+      { id: 'ana-in-flat', userId: 'ana', name: 'Ana', nameKey: 'ana' },
+      { id: 'ben-in-flat', userId: 'ben', name: 'Ben', nameKey: 'ben' },
+    ],
+  });
+  await categories.add([category('flat-rent', 'Rent', 'flat')]);
   return {
     users: new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []),
+    groups: new GroupsFrontDesk(groups, clock, random),
+    categories,
     books,
     transactions,
     ledger,
@@ -82,4 +116,8 @@ function user(id: string, channelUserId: string): User {
 
 function account(id: string, name: string, closedAt: Date | null = null): Account {
   return { id, name, nameKey: name.toLowerCase(), openedAt: OPENED_AT, closedAt };
+}
+
+function category(id: string, name: string, groupId: string): Category {
+  return { id, groupId, name, nameKey: matchKey(name), sortOrder: 0 };
 }
