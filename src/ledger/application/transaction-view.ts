@@ -2,10 +2,12 @@ import type { Id } from '../../shared/ids.js';
 import type { SenderAccount } from '../domain/sender.js';
 import type { Transaction } from '../domain/transaction.js';
 
-/** An Income at its current revision, as its owner sees it. */
-export interface IncomeView {
+/**
+ * What its owner sees of any Transaction with no Group, at its current revision. Each kind adds
+ * its own fields.
+ */
+export interface TransactionView {
   id: Id;
-  kind: 'income';
   revision: number;
   /** It has no Group, so no Member recorded it. */
   recordedBy: null;
@@ -16,26 +18,38 @@ export interface IncomeView {
   /** In cents, above zero. */
   amount: number;
   note: string | null;
-  /** The Account the money entered. */
-  account: SenderAccount;
-  /** The sender's own side, which on an Income is always `account`. */
+  /** The sender's own side. */
   myAccount: SenderAccount;
   canChange: boolean;
   deletedAt: Date | null;
 }
 
+export interface IncomeView extends TransactionView {
+  kind: 'income';
+  /** The Account the money entered, which is also `myAccount`. */
+  account: SenderAccount;
+}
+
 /** The view of an Income. `account` is the one the money entered, with its Ledger account. */
 export function incomeView(
-  { id, kind, recordedAt, revision }: Transaction,
+  income: Transaction,
   account: SenderAccount,
   ledgerAccountId: Id,
 ): IncomeView {
+  return { kind: 'income', ...transactionView(income, ledgerAccountId, account), account };
+}
+
+/** What every kind shows. The money entered the Ledger account `to`. */
+function transactionView(
+  { id, recordedAt, revision }: Transaction,
+  to: Id,
+  myAccount: SenderAccount,
+): TransactionView {
   // Amounts live only in Postings (ADR 0004).
-  const posting = revision.postings.find((each) => each.ledgerAccountId === ledgerAccountId);
-  if (posting === undefined) throw new Error('The Income has no Posting on its Account.');
+  const posting = revision.postings.find(({ ledgerAccountId }) => ledgerAccountId === to);
+  if (posting === undefined) throw new Error('The Transaction has no Posting where it went.');
   return {
     id,
-    kind,
     revision: revision.number,
     recordedBy: null,
     recordedAt,
@@ -43,9 +57,8 @@ export function incomeView(
     happenedOn: revision.happenedOn,
     amount: posting.amount,
     note: revision.note,
-    account,
-    myAccount: account,
-    // Only its owner sees an Income, and they may always change it.
+    myAccount,
+    // Only its owner sees a Transaction with no Group, and they may always change it.
     canChange: true,
     deletedAt: null,
   };

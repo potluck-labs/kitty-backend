@@ -1,10 +1,5 @@
 import type { Id } from '../../shared/ids.js';
-import {
-  AccountClosed,
-  type FieldError,
-  NotFound,
-  ValidationFailed,
-} from '../../shared/refusals.js';
+import { type FieldError, NotFound, ValidationFailed } from '../../shared/refusals.js';
 import { transactionDate } from '../../shared/transaction-date.js';
 import { bothSides, type Posting } from './posting.js';
 import type { Sender, SenderAccount } from './sender.js';
@@ -54,35 +49,11 @@ export interface TransactionFields {
   readonly happenedAt: Date | undefined;
 }
 
-export interface IncomeFields extends TransactionFields {
-  /** The Account the money enters. Undefined for the Default Account. */
-  readonly accountId: Id | undefined;
-}
-
-/**
- * Checks every rule on an Income, and gives the Account it goes into. Throws a named error for an
- * Account that isn't the sender's, for fields that break a rule, and for a Closed Account, in this
- * order.
- */
-export function checkIncome(
-  { accountId, ...fields }: IncomeFields,
-  sender: Sender,
-  now: Date,
-): SenderAccount {
-  const wanted = accountId ?? sender.defaultAccountId;
-  const account = wanted === null ? undefined : ownAccount(sender, wanted);
-  const errors = fieldErrors(fields, now);
-  if (account === undefined) {
-    throw new ValidationFailed([{ field: 'account_id', code: 'no_account' }, ...errors]);
-  }
-  if (account.isUntracked) errors.push({ field: 'account_id', code: 'account_is_untracked' });
-  refuseInvalid(errors);
-  if (account.isClosed) throw new AccountClosed();
-  return account;
-}
-
 /** Every field that breaks a rule which all kinds of Transaction share. */
-function fieldErrors({ amount, note, happenedAt }: TransactionFields, now: Date): FieldError[] {
+export function fieldErrors(
+  { amount, note, happenedAt }: TransactionFields,
+  now: Date,
+): FieldError[] {
   const errors: FieldError[] = [];
   if (amount <= 0) errors.push({ field: 'amount', code: 'amount_not_positive' });
   if (note !== null && Array.from(note).length > MAX_NOTE_LENGTH) {
@@ -95,7 +66,7 @@ function fieldErrors({ amount, note, happenedAt }: TransactionFields, now: Date)
 }
 
 /** Throws `ValidationFailed` with all of these errors, or does nothing when there are none. */
-function refuseInvalid(errors: readonly FieldError[]): void {
+export function refuseInvalid(errors: readonly FieldError[]): void {
   const [first, ...others] = errors;
   if (first !== undefined) throw new ValidationFailed([first, ...others]);
 }
@@ -104,34 +75,30 @@ function refuseInvalid(errors: readonly FieldError[]): void {
  * The sender's own Account with this id. Throws `NotFound` for any other id: another User's
  * Account, one the sender deleted, or one that never existed.
  */
-function ownAccount(sender: Sender, id: Id): SenderAccount {
+export function ownAccount(sender: Sender, id: Id): SenderAccount {
   const account = sender.accounts.find((candidate) => candidate.id === id);
   if (account === undefined) throw new NotFound();
   return account;
 }
 
 /**
- * An Income at revision 1: the amount on the Account's Ledger account, and its opposite on the
- * Income one (ADR 0004). `checkIncome` has checked the fields. `newId` gives everything new its
- * id.
+ * A Transaction at revision 1 that touches only one User's money, so it has no Group (local ADR
+ * 0009). Its amount goes to one Ledger account and comes from another. The check of its kind has
+ * passed on the fields. `newId` gives everything new its id.
  *
- * One from before its Account's opening gets no correction Posting yet (ADR 0012). Ticket #44
+ * One from before an Account's opening gets no correction Posting yet (ADR 0012). Ticket #44
  * adds it.
  */
-export function newIncome(
-  fields: IncomeFields,
-  {
-    ledgerAccountId,
-    incomeLedgerAccountId,
-    timeZone,
-    now,
-  }: { ledgerAccountId: Id; incomeLedgerAccountId: Id; timeZone: string; now: Date },
+export function newTransactionWithNoGroup(
+  kind: Transaction['kind'],
+  fields: TransactionFields,
+  { to, from, timeZone, now }: { to: Id; from: Id; timeZone: string; now: Date },
   newId: () => Id,
 ): Transaction {
   const happenedAt = fields.happenedAt ?? now;
   return {
     id: newId(),
-    kind: 'income',
+    kind,
     groupId: null,
     recordedByMemberId: null,
     recordedAt: now,
@@ -142,10 +109,7 @@ export function newIncome(
       happenedAt,
       happenedOn: transactionDate(happenedAt, timeZone),
       note: fields.note,
-      postings: bothSides(
-        { to: ledgerAccountId, from: incomeLedgerAccountId, amount: fields.amount },
-        newId,
-      ),
+      postings: bothSides({ to, from, amount: fields.amount }, newId),
     },
   };
 }
