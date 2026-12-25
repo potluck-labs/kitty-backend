@@ -109,19 +109,19 @@ export function ownGroup(
   return { group, ownMember };
 }
 
-/** When a Transaction is recorded. */
-export interface RecordingTime {
+/** What a new Transaction of any kind needs besides its fields and its `LedgerSides`. */
+export interface RecordingContext {
   /** The sender's, which decides the Transaction date (ADR 0014). */
   readonly timeZone: string;
   readonly now: Date;
+  /** The one in the sender's Book, on the other side of every correction (ADR 0012). */
+  readonly correctionLedgerAccountId: Id;
 }
 
 /** Where a Transaction's amount goes to, and where it comes from. */
 export interface LedgerSides {
   readonly to: LedgerSide;
   readonly from: LedgerSide;
-  /** The User's Ledger account on the other side of every correction (ADR 0012). */
-  readonly correctionLedgerAccountId: Id;
 }
 
 /** What sets the kinds apart: the Group, if there is one, and what only an Expense says. */
@@ -136,7 +136,7 @@ type KindFields = Pick<Transaction, 'kind' | 'groupId' | 'recordedByMemberId'> &
 export function newTransaction(
   { kind, groupId, recordedByMemberId, categoryId, merchant, split }: KindFields,
   fields: TransactionFields,
-  { to, from, correctionLedgerAccountId, timeZone, now }: LedgerSides & RecordingTime,
+  { to, from, correctionLedgerAccountId, timeZone, now }: LedgerSides & RecordingContext,
   newId: () => Id,
 ): Transaction {
   const { amount } = fields;
@@ -176,7 +176,7 @@ export function newTransaction(
 export function newTransactionWithNoGroup(
   kind: 'income' | 'transfer',
   fields: TransactionFields,
-  recorded: LedgerSides & RecordingTime,
+  recorded: LedgerSides & RecordingContext,
   newId: () => Id,
 ): Transaction {
   return newTransaction(

@@ -9,7 +9,7 @@ import {
   newTransaction,
   ownAccount,
   ownGroup,
-  type RecordingTime,
+  type RecordingContext,
   refuseInvalid,
   type Seen,
   type Transaction,
@@ -121,14 +121,8 @@ export function newExpense(
   {
     categoryTotalLedgerAccountId,
     paidFromLedgerAccountId,
-    correctionLedgerAccountId,
-    timeZone,
-    now,
-  }: {
-    categoryTotalLedgerAccountId: Id;
-    paidFromLedgerAccountId: Id;
-    correctionLedgerAccountId: Id;
-  } & RecordingTime,
+    ...context
+  }: { categoryTotalLedgerAccountId: Id; paidFromLedgerAccountId: Id } & RecordingContext,
   newId: () => Id,
 ): Transaction {
   return newTransaction(
@@ -144,9 +138,7 @@ export function newExpense(
     {
       to: { ledgerAccountId: categoryTotalLedgerAccountId, openedAt: null },
       from: { ledgerAccountId: paidFromLedgerAccountId, openedAt: account.openedAt },
-      correctionLedgerAccountId,
-      timeZone,
-      now,
+      ...context,
     },
     newId,
   );

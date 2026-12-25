@@ -1,12 +1,12 @@
 import type { Id } from '../../shared/ids.js';
 import { AccountClosed, ValidationFailed } from '../../shared/refusals.js';
+import type { LedgerSide } from './posting.js';
 import type { Sender, SenderAccount } from './sender.js';
 import {
   fieldErrors,
-  type LedgerSides,
   newTransactionWithNoGroup,
   ownAccount,
-  type RecordingTime,
+  type RecordingContext,
   refuseInvalid,
   type Transaction,
   type TransactionFields,
@@ -48,22 +48,14 @@ export function newIncome(
   {
     to,
     incomeLedgerAccountId,
-    correctionLedgerAccountId,
-    timeZone,
-    now,
-  }: Omit<LedgerSides, 'from'> & { incomeLedgerAccountId: Id } & RecordingTime,
+    ...context
+  }: { to: LedgerSide; incomeLedgerAccountId: Id } & RecordingContext,
   newId: () => Id,
 ): Transaction {
   return newTransactionWithNoGroup(
     'income',
     fields,
-    {
-      to,
-      from: { ledgerAccountId: incomeLedgerAccountId, openedAt: null },
-      correctionLedgerAccountId,
-      timeZone,
-      now,
-    },
+    { to, from: { ledgerAccountId: incomeLedgerAccountId, openedAt: null }, ...context },
     newId,
   );
 }
