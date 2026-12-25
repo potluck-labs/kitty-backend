@@ -38,7 +38,10 @@ describe('GET /v1/me/accounts', () => {
     return callOperation(app, 'listAccounts', { headers: headersFor(actor), query });
   }
 
-  /** Adds a Closed Account through the repository, because no endpoint closes one yet. */
+  /**
+   * Adds a Closed Account through the repository, because closing one would need a balance of zero
+   * and would give it the closing time of now.
+   */
   async function addClosedAccount(userId: Id, name: string, openingBalance: number) {
     const users = app.get<UserRepository>(USER_REPOSITORY, { strict: false });
     const accountId = newId(systemClock, systemRandom);

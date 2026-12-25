@@ -96,6 +96,41 @@ describe('POST /v1/transactions', () => {
     expect(response.body).toMatchObject({ happened_at: NOW, note: null, account: { id: bank } });
   });
 
+  it('records the maximum amount, and refuses one cent more with 400 invalid_request', async () => {
+    const { actor } = await ana();
+
+    const maximum = await createTransaction(actor, { kind: 'income', amount: 99_999_999_999 });
+    const above = await createTransaction(actor, { kind: 'income', amount: 100_000_000_000 });
+
+    expect(maximum.status).toBe(201);
+    expect(maximum.body).toMatchObject({ amount: 99_999_999_999 });
+    expect(above.status).toBe(400);
+    expect(above.body).toMatchObject({ status: 400, code: 'invalid_request' });
+  });
+
+  // The contract's schema lets all of these through. After white space, JavaScript reads the year
+  // 49 as 2049 and the year 50 as 1950.
+  it.each([
+    { what: 'a space for the T', sent: '0050-06-01 00:00:00Z', year: '0050' },
+    { what: 'a tab for the T', sent: '0050-06-01\t00:00:00Z', year: '0050' },
+    { what: 'a space and an offset', sent: '0049-06-01 02:00:00+0200', year: '0049' },
+    { what: 'a lower-case t and z', sent: '0050-06-01t00:00:00z', year: '0050' },
+  ])('keeps the year of a time with $what', async ({ sent, year }) => {
+    const { actor } = await ana();
+
+    const response = await createTransaction(actor, {
+      kind: 'income',
+      amount: 240000,
+      happened_at: sent,
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({
+      happened_at: `${year}-06-01T00:00:00.000Z`,
+      happened_on: `${year}-06-01`,
+    });
+  });
+
   it('replays the first response to a retry with the same key and body, its ETag included', async () => {
     const { actor } = await ana();
     const income = { kind: 'income', amount: 240000 };
@@ -167,7 +202,14 @@ describe('POST /v1/transactions', () => {
     { what: 'a Note with half of a surrogate pair', field: { note: 'salary \ud83d' } },
     { what: 'a leap second', field: { happened_at: '2016-12-31T23:59:60Z' } },
     { what: 'an offset with no minutes', field: { happened_at: '2026-11-20T14:00:00+01' } },
-    { what: 'a moment in the year 0', field: { happened_at: '0000-06-01T00:00:00Z' } },
+    {
+      what: 'an offset with no minutes after a space',
+      field: { happened_at: '2026-11-20 14:00:00+01' },
+    },
+    { what: 'the year 0', field: { happened_at: '0000-06-01T00:00:00Z' } },
+    { what: 'the year 0 with a lower-case t', field: { happened_at: '0000-06-01t00:00:00z' } },
+    { what: 'the year 0 with a space', field: { happened_at: '0000-06-01 00:00:00Z' } },
+    { what: 'the year 0 with a tab', field: { happened_at: '0000-06-01\t00:00:00Z' } },
   ])('refuses $what with 400 invalid_request', async ({ field }) => {
     const { actor } = await ana();
 

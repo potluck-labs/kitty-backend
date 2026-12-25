@@ -11,5 +11,6 @@ No column says which User such a Transaction belongs to. Its Postings are on Led
 
 ## Consequences
 
+- One argument of local ADR 0007 no longer holds: that an opening balance isn't a Transaction because it has no Group and no Member records it. A Transfer and an Income now have neither, and they are Transactions. Its decision still stands on its other arguments: an opening balance is none of the five kinds, no money moves, and statistics never read it.
 - To find a User's own Transfers and Income, start from their Book, not from a Group. Erasure, which removes them (ADR 0009), must do the same.
 - The database doesn't check that a revision's author is null exactly when its Transaction has no Group, because a revision's row doesn't know the Group. It would take a trigger, or a column that repeats the fact on both tables. The domain keeps that rule.

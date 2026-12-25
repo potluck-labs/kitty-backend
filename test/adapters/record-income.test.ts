@@ -11,6 +11,7 @@ import {
   TRANSACTION_REPOSITORY,
   type TransactionRepository,
 } from '../../src/ledger/application/transaction-repository.js';
+import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
 import { systemRandom } from '../../src/shared/random.js';
 import { AccountClosed } from '../../src/shared/refusals.js';
@@ -20,13 +21,15 @@ import { CloseAccount } from '../../src/users/application/close-account.js';
 import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
-import { fixedClock } from '../support/fakes.js';
 import { overlap } from '../support/overlap.js';
 
-const clock = fixedClock(new Date('2026-12-25T09:00:00.000Z'));
+const OPENED_AT = new Date('2026-11-01T09:00:00.000Z');
+const NOW = new Date('2026-12-25T09:00:00.000Z');
 
 /** Recording an Income with the real database adapters, logged in as `kitty_app`. */
 describe('recording an Income against Postgres', () => {
+  let now = NOW;
+  const clock: Clock = { now: () => new Date(now) };
   let backend: Backend;
   let database: Kysely<Database>;
   let nextChannelUserId = 8201;
@@ -43,8 +46,12 @@ describe('recording an Income against Postgres', () => {
     await backend.stop();
   });
 
-  /** Ana in Berlin, whose Default Account is Bank at 15000, and who has Cash at 0. */
+  /**
+   * Ana in Berlin, whose Default Account is Bank at 15000, and who has Cash at 0. She opened both
+   * on 1 November, so an Income after that needs no correction (ADR 0012).
+   */
   beforeEach(async () => {
+    now = OPENED_AT;
     ({ userId } = await backend.get(SignUp).execute({
       channel: 'telegram',
       channelUserId: String(nextChannelUserId++),
@@ -55,6 +62,7 @@ describe('recording an Income against Postgres', () => {
     const addAccount = backend.get(AddAccount);
     ({ id: bank } = await addAccount.execute({ userId, name: 'Bank', openingBalance: 15000 }));
     ({ id: cash } = await addAccount.execute({ userId, name: 'Cash', openingBalance: 0 }));
+    now = NOW;
   });
 
   const income = {
@@ -122,11 +130,11 @@ describe('recording an Income against Postgres', () => {
         kind: 'income',
         group_id: null,
         recorded_by_member_id: null,
-        recorded_at: clock.now(),
+        recorded_at: NOW,
         deleted_at: null,
         number: 1,
         author_member_id: null,
-        revised_at: clock.now(),
+        revised_at: NOW,
         happened_at: happenedAt,
         happened_on: '2026-12-01',
         category_id: null,
@@ -193,7 +201,7 @@ describe('recording an Income against Postgres', () => {
           .catch((error: unknown) => error),
     );
 
-    expect(closed.closedAt).toEqual(clock.now());
+    expect(closed.closedAt).toEqual(NOW);
     expect(refusal).toBeInstanceOf(AccountClosed);
     expect(await transactionPostings()).toEqual([]);
     expect(await balanceOf(cash)).toBe(0);

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { transactionDate } from '../../src/shared/transaction-date.js';
+import {
+  isTooEarlyForTransactionDate,
+  transactionDate,
+} from '../../src/shared/transaction-date.js';
 import { contract } from '../support/contract.js';
 import { loadTable, readDateTable, readTimeZoneDataVersion } from '../support/contract-sections.js';
 
@@ -42,6 +45,18 @@ describe('transactionDate', () => {
     ['in the year 0', '0000-06-01T00:00:00Z', 'UTC'],
   ])('refuses a date %s', (_, moment, timeZone) => {
     expect(() => transactionDate(new Date(moment), timeZone)).toThrow(RangeError);
+  });
+});
+
+describe('isTooEarlyForTransactionDate', () => {
+  it('lets through only moments with a date in every time zone', () => {
+    const first = new Date('0001-01-02T00:00:00.000Z');
+
+    expect(isTooEarlyForTransactionDate(first)).toBe(false);
+    for (const timeZone of Intl.supportedValuesOf('timeZone')) {
+      expect(transactionDate(first, timeZone)).toMatch(/^0001-01-0[12]$/);
+    }
+    expect(isTooEarlyForTransactionDate(new Date('0001-01-01T23:59:59.999Z'))).toBe(true);
   });
 });
 

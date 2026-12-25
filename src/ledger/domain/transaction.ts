@@ -60,11 +60,11 @@ export interface IncomeFields extends TransactionFields {
 }
 
 /**
- * The Account that this Income goes into, once every rule on the request holds. Throws a named
- * error for an Account that isn't the sender's, for fields that break a rule, and for a Closed
- * Account, in this order.
+ * Checks every rule on an Income, and gives the Account it goes into. Throws a named error for an
+ * Account that isn't the sender's, for fields that break a rule, and for a Closed Account, in this
+ * order.
  */
-export function accountForIncome(
+export function checkIncome(
   { accountId, ...fields }: IncomeFields,
   sender: Sender,
   now: Date,
@@ -112,8 +112,11 @@ function ownAccount(sender: Sender, id: Id): SenderAccount {
 
 /**
  * An Income at revision 1: the amount on the Account's Ledger account, and its opposite on the
- * Income one (ADR 0004). `accountForIncome` has checked the fields. `newId` gives everything new
- * its id.
+ * Income one (ADR 0004). `checkIncome` has checked the fields. `newId` gives everything new its
+ * id.
+ *
+ * One from before its Account's opening gets no correction Posting yet (ADR 0012). Ticket #44
+ * adds it.
  */
 export function newIncome(
   fields: IncomeFields,

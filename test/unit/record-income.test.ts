@@ -298,7 +298,7 @@ describe('recording an Income', () => {
       );
     });
 
-    it('is refused for an unknown Account first, then its fields, then a Closed Account', async () => {
+    it('is refused first for an Account the sender does not have, then for its fields, then for a Closed Account', async () => {
       const { record } = await setUp();
 
       await expect(record({ accountId: 'savings', ...invalid })).rejects.toThrow(NotFound);
