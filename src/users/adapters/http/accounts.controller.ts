@@ -5,6 +5,7 @@ import type { AccountView } from '../../application/account-view.js';
 import { AddAccount } from '../../application/add-account.js';
 import { CloseAccount } from '../../application/close-account.js';
 import { ListAccounts } from '../../application/list-accounts.js';
+import { ReopenAccount } from '../../application/reopen-account.js';
 import { UpdateAccount } from '../../application/update-account.js';
 
 /** The body of `POST /v1/me/accounts`. The request check has held it to `CreateAccountRequest`. */
@@ -24,13 +25,14 @@ interface UpdateAccountRequest {
   opening_balance?: number;
 }
 
-/** `/v1/me/accounts`: lists the acting User's Accounts, adds one, changes one, and closes one. */
+/** `/v1/me/accounts`: lists the acting User's Accounts, and adds, changes, closes, or reopens one. */
 @Controller('v1/me/accounts')
 export class AccountsController {
   constructor(
     private readonly addAccount: AddAccount,
     private readonly closeAccount: CloseAccount,
     private readonly listAccounts: ListAccounts,
+    private readonly reopenAccount: ReopenAccount,
     private readonly updateAccount: UpdateAccount,
   ) {}
 
@@ -78,6 +80,13 @@ export class AccountsController {
   @NeedsUser()
   async close(@ActingUser() userId: Id, @Param('account_id') accountId: Id) {
     return accountBody(await this.closeAccount.execute({ userId, accountId }));
+  }
+
+  @Post(':account_id/reopen')
+  @HttpCode(200)
+  @NeedsUser()
+  async reopen(@ActingUser() userId: Id, @Param('account_id') accountId: Id) {
+    return accountBody(await this.reopenAccount.execute({ userId, accountId }));
   }
 }
 

@@ -195,6 +195,14 @@ export function closeAccount(
 }
 
 /**
+ * The User reopens one of their Closed Accounts exactly as it was. One that is open already stays
+ * as it is, and so does Untracked money, which never closes.
+ */
+export function reopenAccount(user: User, id: Id): User {
+  return withAccount(user, findAccount(user, id), { closedAt: null });
+}
+
+/**
  * The User chooses one of their open Accounts as their Default Account, and the old one becomes
  * an ordinary Account. Throws a named error for Untracked money and for a Closed Account.
  */
