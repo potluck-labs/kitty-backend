@@ -2,7 +2,9 @@ import { Console } from 'node:console';
 import { Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { type Random, systemRandom } from '../../src/shared/random.js';
 import { callOperation } from '../support/api.js';
 import { startApp, TEST_CHANNEL_API_KEY } from '../support/app.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
@@ -78,6 +80,14 @@ describe('logs', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: NestExpressApplication;
   const lines: string[] = [];
+  /** While it is there, making an id throws the error it gives. */
+  let newError: (() => Error) | undefined;
+  const random: Random = {
+    bytes: (length) => {
+      if (newError !== undefined) throw newError();
+      return systemRandom.bytes(length);
+    },
+  };
 
   beforeAll(async () => {
     postgres = await startPostgres();
@@ -91,7 +101,7 @@ describe('logs', () => {
     }
     // Vitest's own console never reaches those streams, as `console.log` in production does.
     vi.stubGlobal('console', new Console(process.stdout, process.stderr));
-    app = await startApp({ databaseUrl: await appDatabaseUrl(postgres) });
+    app = await startApp({ databaseUrl: await appDatabaseUrl(postgres), random });
     await recordEverything();
   });
 
@@ -220,6 +230,61 @@ describe('logs', () => {
     const logged = lines.splice(flowLines);
     expect(logged).toHaveLength(1);
     expect(leaksIn(logged)).toEqual([]);
+  });
+
+  describe('for an unexpected error', () => {
+    /** What the logger writes when adding an Account throws this error. */
+    async function logged(error: () => Error) {
+      const flowLines = lines.length;
+      newError = error;
+      // Not through `callOperation`: the contract has no 500 for this operation.
+      const response = await request(app.getHttpServer())
+        .post('/v1/me/accounts')
+        .set({
+          Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`,
+          'Kitty-Actor': LISTED_VALUES.telegramId,
+          'Idempotency-Key': 'tg:unexpected-error',
+        })
+        .send({ name: 'Savings', opening_balance: 0 });
+      newError = undefined;
+      expect(response.status).toBe(500);
+      // Taken out again, so the other tests see only the lines of the flow.
+      const written = lines.splice(flowLines);
+      const entries = written.map((line) => JSON.parse(line) as Record<string, unknown>);
+      return { written, entry: entries.find(({ context }) => context === 'ProblemFilter') };
+    }
+
+    it.each([
+      { what: 'one line', message: `Could not record ${LISTED_VALUES.note}` },
+      { what: 'several lines', message: `Could not record:\n${LISTED_VALUES.note}\n` },
+      {
+        what: 'lines that look like frames',
+        message: `Could not record\n    at ${LISTED_VALUES.note} (note.ts:1:1)\n    at ${LISTED_VALUES.merchant}`,
+      },
+    ])('hold the frames of its stack and not its message of $what', async ({ message }) => {
+      const { written, entry } = await logged(() => new Error(message));
+
+      expect(leaksIn(written)).toEqual([]);
+      expect(entry).toMatchObject({ message: 'An unexpected error', error: 'Error' });
+      const [first, ...others] = String(entry?.stack).split('\n');
+      expect(first).toMatch(/^ {4}at newError .*logging\.test\.ts/);
+      expect(others.length).toBeGreaterThan(0);
+      for (const frame of others) expect(frame).toMatch(/^ {4}at /);
+    });
+
+    it('hold no stack when its message changed after the stack was written', async () => {
+      const { written, entry } = await logged(() => {
+        const error = new Error(`Could not record\n    at ${LISTED_VALUES.note}`);
+        // Reading the stack writes it, with the message as it is now.
+        expect(error.stack).toContain(LISTED_VALUES.note);
+        error.message = 'Could not record the Transaction';
+        return error;
+      });
+
+      expect(leaksIn(written)).toEqual([]);
+      expect(entry).toMatchObject({ message: 'An unexpected error', error: 'Error' });
+      expect(entry?.stack).toBeUndefined();
+    });
   });
 
   it('never show the API key', () => {
