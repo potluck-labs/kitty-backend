@@ -53,13 +53,12 @@ export interface ExpenseView extends TransactionView {
   shares: { member: GroupMember; amount: number }[];
 }
 
-/** The view of an Income. `account` is the one the money entered, with its Ledger account. */
+/** The view of an Income of this amount. `account` is the one the money entered. */
 export function incomeView(
   income: Transaction,
   account: SenderAccount,
-  ledgerAccountId: Id,
+  amount: number,
 ): IncomeView {
-  const amount = amountOn(ledgerAccountId, income);
   return {
     kind: 'income',
     ...transactionView(income, amount, account),
@@ -68,48 +67,43 @@ export function incomeView(
   };
 }
 
-/** The view of a Transfer. `toLedgerAccountId` is that of the Account the money entered. */
+/** The view of a Transfer of this amount. */
 export function transferView(
   transfer: Transaction,
   accounts: TransferAccounts,
-  toLedgerAccountId: Id,
+  amount: number,
 ): TransferView {
   return {
     kind: 'transfer',
     // Both sides are the sender's own, and the contract doesn't say which one `my_account` is.
     // It is the one the money left, as on an Expense, where a sender who paid sees the Account
     // they paid from.
-    ...transactionView(transfer, amountOn(toLedgerAccountId, transfer), accounts.from),
+    ...transactionView(transfer, amount, accounts.from),
     recordedBy: null,
     fromAccount: accounts.from,
     toAccount: accounts.to,
   };
 }
 
-/**
- * The view of an Expense that the sender paid. `paidFromLedgerAccountId` is that of the Account it
- * left. The Shares are the ones its Split gives.
- */
+/** The view of an Expense of this amount that the sender paid, with the Shares its Split gives. */
 export function expenseView(
   expense: Transaction,
   { group, category, recordedBy, payer, account }: CheckedExpense,
-  {
-    split,
-    shares,
-    paidFromLedgerAccountId,
-  }: { split: Split; shares: readonly Share[]; paidFromLedgerAccountId: Id },
+  { amount, split, shares }: { amount: number; split: Split; shares: readonly Share[] },
 ): ExpenseView {
   return {
     kind: 'expense',
-    // The Payer's Account gives the whole amount, whoever has a Share.
-    ...transactionView(expense, -amountOn(paidFromLedgerAccountId, expense), account),
+    ...transactionView(expense, amount, account),
     group,
     recordedBy,
     category,
     payer,
     merchant: expense.revision.merchant,
     split,
-    shares: shares.map(({ memberId, amount }) => ({ member: memberOf(group, memberId), amount })),
+    shares: shares.map((share) => ({
+      member: memberOf(group, share.memberId),
+      amount: share.amount,
+    })),
   };
 }
 
@@ -118,15 +112,6 @@ function memberOf(group: SenderGroup, memberId: Id): GroupMember {
   const member = group.members.find(({ id }) => id === memberId);
   if (member === undefined) throw new Error('The Group has no such Member.');
   return member;
-}
-
-/** What a new Transaction puts on this Ledger account. Amounts live only in Postings (ADR 0004). */
-function amountOn(ledgerAccountId: Id, { revision }: Transaction): number {
-  const posting = revision.postings.find(
-    (candidate) => candidate.ledgerAccountId === ledgerAccountId,
-  );
-  if (posting === undefined) throw new Error('The Transaction has no Posting there.');
-  return posting.amount;
 }
 
 /** What every kind shows, but for who recorded it. */

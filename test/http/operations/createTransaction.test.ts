@@ -12,18 +12,20 @@ import { GetDirectory } from '../../../src/users/application/get-directory.js';
 import { headersFor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
-import { fixedClock } from '../../support/fakes.js';
 import { uuidv7 } from '../../support/ids.js';
 import { withNoticeVersion2 } from '../../support/notices.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
 
 const NOW = '2026-11-20T14:00:07.000Z';
+/** When Ana opens her Accounts, so a Transaction of 20 November needs no correction (ADR 0012). */
+const OPENED_AT = '2026-11-01T09:00:00.000Z';
 /** An id that nothing has. */
 const NO_ID = '019aa0b5-7c00-7000-8000-000000000000';
 
 describe('POST /v1/transactions', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: NestExpressApplication;
+  let now = NOW;
   let nextKey = 1;
 
   beforeAll(async () => {
@@ -31,7 +33,7 @@ describe('POST /v1/transactions', () => {
     await migrate(postgres);
     app = await startApp({
       databaseUrl: await appDatabaseUrl(postgres),
-      clock: fixedClock(new Date(NOW)),
+      clock: { now: () => new Date(now) },
     });
   });
 
@@ -44,8 +46,10 @@ describe('POST /v1/transactions', () => {
   async function ana() {
     const { actor, userId } = await signedUpActor(app);
     const addAccount = app.get(AddAccount, { strict: false });
+    now = OPENED_AT;
     const { id: bank } = await addAccount.execute({ userId, name: 'Bank', openingBalance: 15000 });
     const { id: cash } = await addAccount.execute({ userId, name: 'Cash', openingBalance: 0 });
+    now = NOW;
     return { actor, userId, bank, cash };
   }
 

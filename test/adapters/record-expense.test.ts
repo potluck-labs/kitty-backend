@@ -144,6 +144,22 @@ describe('recording an Expense against Postgres', () => {
     });
   });
 
+  it('stores its correction next to its Category total when it happened before Cash opened', async () => {
+    const happenedAt = new Date('2026-10-31T12:00:00.000Z');
+
+    const { id } = await backend.get(RecordExpense).execute({ ...expense(), happenedAt });
+
+    const onRevision = { transaction_id: id, revision_number: 1 };
+    const onCash = { ...onRevision, kind: 'account', account_id: cash, category_id: null };
+    expect(await transactionPostingsOf(database, userId)).toEqual([
+      { ...onCash, amount: 450 },
+      { ...onRevision, amount: 450, kind: 'category', account_id: null, category_id: categoryId },
+      { ...onCash, amount: -450 },
+      { ...onRevision, amount: -450, kind: 'correction', account_id: null, category_id: null },
+    ]);
+    expect(await balancesOfBankAndCash(backend, { bank, cash })).toEqual({ bank: 15000, cash: 0 });
+  });
+
   it('keeps its Account from closing while it is being recorded', async () => {
     const [{ id }, refusal] = await overlapRecording(
       backend,

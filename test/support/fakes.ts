@@ -12,7 +12,6 @@ import type { AccountOpening } from '../../src/ledger/domain/account-opening.js'
 import type {
   Book,
   CategoryLedgerAccount,
-  NewBook,
   UntrackedMoneyLedgerAccount,
 } from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
@@ -241,7 +240,7 @@ export class InMemoryBooks implements BookRepository {
   private readonly ledgerAccounts = new Map<Id, Id>();
   private readonly categoryLedgerAccounts: CategoryLedgerAccount[] = [];
 
-  addIfMissing(book: NewBook): Promise<Book> {
+  addIfMissing(book: Book): Promise<Book> {
     const existing = this.books.get(book.userId);
     if (existing !== undefined) return Promise.resolve(structuredClone(existing));
     this.books.set(book.userId, structuredClone(book));

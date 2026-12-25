@@ -65,17 +65,14 @@ export class RecordExpense {
         {
           categoryTotalLedgerAccountId,
           paidFromLedgerAccountId,
+          correctionLedgerAccountId: book.correctionLedgerAccountId,
           timeZone: sender.timeZone,
           now,
         },
         this.newId,
       );
       await this.transactions.add(expense);
-      return expenseView(expense, checked, {
-        split: fields.split,
-        shares,
-        paidFromLedgerAccountId,
-      });
+      return expenseView(expense, checked, { amount: fields.amount, split: fields.split, shares });
     });
   }
 

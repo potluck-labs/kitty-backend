@@ -1,7 +1,8 @@
 import type { Id } from '../../shared/ids.js';
 import { type FieldError, NotFound, ValidationFailed } from '../../shared/refusals.js';
 import { transactionDate } from '../../shared/transaction-date.js';
-import { bothSides, type Posting } from './posting.js';
+import { correctionPostings } from './correction.js';
+import { bothSides, type LedgerSide, type Posting } from './posting.js';
 import type { Sender, SenderAccount } from './sender.js';
 import type { Split } from './split.js';
 
@@ -95,10 +96,12 @@ export interface RecordingTime {
   readonly now: Date;
 }
 
-/** The Ledger account that a Transaction's amount goes to, and the one it comes from. */
+/** Where a Transaction's amount goes to, and where it comes from. */
 export interface LedgerSides {
-  readonly toLedgerAccountId: Id;
-  readonly fromLedgerAccountId: Id;
+  readonly to: LedgerSide;
+  readonly from: LedgerSide;
+  /** The User's Ledger account on the other side of every correction (ADR 0012). */
+  readonly correctionLedgerAccountId: Id;
 }
 
 /** What sets the kinds apart: the Group, if there is one, and what only an Expense says. */
@@ -107,18 +110,18 @@ type KindFields = Pick<Transaction, 'kind' | 'groupId' | 'recordedByMemberId'> &
 
 /**
  * A Transaction of any kind, at revision 1. Its amount goes to one Ledger account and comes from
- * another. The check of its kind has passed on the fields. `newId` gives everything new its id.
- *
- * One from before an Account's opening gets no correction Posting yet (ADR 0012). Ticket #44
- * adds it.
+ * another, and each side that is an Account which opened later gets its correction (ADR 0012). The
+ * check of its kind has passed on the fields. `newId` gives everything new its id.
  */
 export function newTransaction(
   { kind, groupId, recordedByMemberId, categoryId, merchant, split }: KindFields,
   fields: TransactionFields,
-  { toLedgerAccountId, fromLedgerAccountId, timeZone, now }: LedgerSides & RecordingTime,
+  { to, from, correctionLedgerAccountId, timeZone, now }: LedgerSides & RecordingTime,
   newId: () => Id,
 ): Transaction {
+  const { amount } = fields;
   const happenedAt = fields.happenedAt ?? now;
+  const dated = { happenedAt, correctionLedgerAccountId };
   return {
     id: newId(),
     kind,
@@ -135,10 +138,11 @@ export function newTransaction(
       categoryId,
       merchant,
       split,
-      postings: bothSides(
-        { to: toLedgerAccountId, from: fromLedgerAccountId, amount: fields.amount },
-        newId,
-      ),
+      postings: [
+        ...bothSides({ to: to.ledgerAccountId, from: from.ledgerAccountId, amount }, newId),
+        ...correctionPostings(to, amount, dated, newId),
+        ...correctionPostings(from, 0 - amount, dated, newId),
+      ],
     },
   };
 }

@@ -37,15 +37,16 @@ export class RecordIncome {
       const income = newIncome(
         fields,
         {
-          ledgerAccountId,
+          to: { ledgerAccountId, openedAt: account.openedAt },
           incomeLedgerAccountId: book.incomeLedgerAccountId,
+          correctionLedgerAccountId: book.correctionLedgerAccountId,
           timeZone: sender.timeZone,
           now,
         },
         this.newId,
       );
       await this.transactions.add(income);
-      return incomeView(income, account, ledgerAccountId);
+      return incomeView(income, account, fields.amount);
     });
   }
 

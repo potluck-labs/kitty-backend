@@ -110,7 +110,13 @@ describe('the fake Account balances', () => {
     for (const amount of [1250, 300]) {
       const income = newIncome(
         { amount, accountId: undefined, note: null, happenedAt: undefined },
-        { ledgerAccountId, incomeLedgerAccountId: 'income', timeZone: 'UTC', now: LATER },
+        {
+          to: { ledgerAccountId, openedAt: null },
+          incomeLedgerAccountId: 'income',
+          correctionLedgerAccountId: 'correction',
+          timeZone: 'UTC',
+          now: LATER,
+        },
         () => `id-${String(nextId++)}`,
       );
       await transactions.add(income);
