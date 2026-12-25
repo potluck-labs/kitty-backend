@@ -1,6 +1,6 @@
 {
   "name": "kitty-backend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "The Kitty backend: one NestJS service that Channels call over the channel API.",
   "license": "UNLICENSED",
