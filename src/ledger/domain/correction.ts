@@ -1,5 +1,5 @@
 import type { Id } from '../../shared/ids.js';
-import { bothSides, type LedgerSide, type Posting } from './posting.js';
+import { bothSides, type LedgerSide, type TransactionPosting } from './posting.js';
 
 /**
  * The correction of this amount, which a revision puts on one side: the same amount back, against
@@ -15,10 +15,10 @@ export function correctionPostings(
   amount: number,
   { happenedAt, correctionLedgerAccountId }: { happenedAt: Date; correctionLedgerAccountId: Id },
   newId: () => Id,
-): Posting[] {
+): TransactionPosting[] {
   if (openedAt === null || happenedAt.getTime() >= openedAt.getTime()) return [];
   return bothSides(
     { to: ledgerAccountId, from: correctionLedgerAccountId, amount: 0 - amount },
     newId,
-  );
+  ).map((posting) => ({ ...posting, isCorrection: true }));
 }

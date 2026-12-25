@@ -125,7 +125,12 @@ describe('recording an Income against Postgres', () => {
         split: null,
       },
     ]);
-    const onRevision = { transaction_id: id, revision_number: 1, category_id: null };
+    const onRevision = {
+      transaction_id: id,
+      revision_number: 1,
+      is_correction: false,
+      category_id: null,
+    };
     expect(await transactionPostingsOf(database, userId)).toEqual([
       { ...onRevision, amount: 240000, kind: 'account', account_id: bank },
       { ...onRevision, amount: -240000, kind: 'income', account_id: null },

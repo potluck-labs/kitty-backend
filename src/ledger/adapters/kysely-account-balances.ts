@@ -4,7 +4,10 @@ import { CurrentDatabase } from '../../database/transactions.js';
 import type { Id } from '../../shared/ids.js';
 import type { AccountBalances, AccountSums } from '../application/account-balances.js';
 
-/** Account balances, summed in Postgres from `postings` and never stored (ADR 0004). */
+/**
+ * Account balances, summed in Postgres from `postings` and never stored (ADR 0004), and whether an
+ * Account has Transactions, read from the same rows.
+ */
 @Injectable()
 export class KyselyAccountBalances implements AccountBalances {
   constructor(private readonly database: CurrentDatabase) {}

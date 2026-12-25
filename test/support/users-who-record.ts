@@ -28,8 +28,8 @@ export const NOW = new Date('2026-12-25T09:00:00.000Z');
  * Users who can record Transactions, over fakes, with what a use case that records one needs.
  *
  * Ana's Default Account is Bank. Her Book holds 15000 on it and 2000 on Cash. Her Account Old is
- * Closed, and she deleted Gone. Ben has Savings. Cleo and Dan have only Untracked money. Cash
- * opened on 15 October, and every other Account on 1 November.
+ * Closed, and she deleted Gone. Ben has Savings. Cleo and Dan have only Untracked money, which has
+ * no opening. Cash opened on 15 October, and every other Account but Untracked money on 1 November.
  *
  * Each has a Personal Group, such as `ana-personal`, with the Member `ana-member` and the Category
  * `ana-eating-out`. Ana and Ben also share the Group `flat`, with the Members `ana-in-flat` and

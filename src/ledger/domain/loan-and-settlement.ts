@@ -1,7 +1,14 @@
 import type { Id } from '../../shared/ids.js';
-import { AccountClosed, NotFound, NotPermitted } from '../../shared/refusals.js';
-import type { Sender, SenderGroup } from './sender.js';
-import { fieldErrors, ownAccount, refuseInvalid, type TransactionFields } from './transaction.js';
+import { AccountClosed, NotPermitted } from '../../shared/refusals.js';
+import type { Sender } from './sender.js';
+import {
+  fieldErrors,
+  ownAccount,
+  ownGroup,
+  refuseInvalid,
+  type Seen,
+  type TransactionFields,
+} from './transaction.js';
 
 /** The fields that a Loan and a Settlement share. */
 interface BetweenMembersFields extends TransactionFields {
@@ -28,12 +35,6 @@ export interface SettlementFields extends BetweenMembersFields {
 interface NamedMember {
   readonly field: string;
   readonly memberId: Id;
-}
-
-/** The sender's User id, and the Groups where they are a current Member. */
-interface Seen {
-  readonly userId: Id;
-  readonly groups: readonly SenderGroup[];
 }
 
 /** Checks every rule on a Loan, as `checkBetweenMembers` says. */
@@ -76,9 +77,7 @@ function checkBetweenMembers(
   seen: Seen,
   now: Date,
 ): void {
-  const group = seen.groups.find(({ id }) => id === groupId);
-  const sendersMember = group?.members.find(({ userId }) => userId === seen.userId);
-  if (group === undefined || sendersMember === undefined) throw new NotFound();
+  const { group, ownMember } = ownGroup(seen, groupId);
   const account = accountId === undefined ? undefined : ownAccount(sender, accountId);
 
   const errors = fieldErrors(fields, now);
@@ -93,6 +92,6 @@ function checkBetweenMembers(
   }
   if (account?.isUntracked) errors.push({ field: 'account_id', code: 'account_is_untracked' });
   refuseInvalid(errors);
-  if (![from.memberId, to.memberId].includes(sendersMember.id)) throw new NotPermitted();
+  if (![from.memberId, to.memberId].includes(ownMember.id)) throw new NotPermitted();
   if (account?.isClosed) throw new AccountClosed();
 }

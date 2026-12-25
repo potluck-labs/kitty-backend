@@ -3,9 +3,9 @@ import { ConsoleLogger } from '@nestjs/common';
 /**
  * The backend logs one JSON object per line. By the Log rule, a line names a User only by
  * internal id, never by name, Channel id, Username, or amount. It also holds no free text a User
- * typed, such as a Merchant or a Note, and no Account or Category name, because those can say a
- * lot about a person's money. Code must not log any of these, and these keys are masked in case
- * it does.
+ * typed, such as a Merchant or a Note, no Account or Category name, and no time zone, because those
+ * can say a lot about a person and their money. Code must not log any of these, and the keys below
+ * are masked in case it does.
  */
 export function createLogger(): ConsoleLogger {
   return new ConsoleLogger({
