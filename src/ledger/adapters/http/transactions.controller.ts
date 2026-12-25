@@ -4,6 +4,7 @@ import { ActingUser, NeedsUser } from '../../../http/actor.js';
 import { InvalidRequest } from '../../../http/problems.js';
 import type { Id } from '../../../shared/ids.js';
 import { canBeStoredAsSent } from '../../../shared/stored-text.js';
+import { isTooEarlyForTransactionDate } from '../../../shared/transaction-date.js';
 import { NotBuilt } from '../../application/not-built.js';
 import { RecordIncome } from '../../application/record-income.js';
 import type { IncomeView } from '../../application/transaction-view.js';
@@ -30,12 +31,6 @@ interface UnbuiltRequest {
 
 /** The body of `POST /v1/transactions`. The request check has held it to `TransactionRequest`. */
 type TransactionRequest = IncomeRequest | UnbuiltRequest;
-
-/**
- * A day after the year 1 starts in UTC, so every moment from here on has a Transaction date in
- * every time zone. One after the year 9999 has none either, but the future rule refuses it.
- */
-const EARLIEST_HAPPENED_AT = new Date('0001-01-02T00:00:00.000Z');
 
 /** `/v1/transactions`: records a Transaction for the acting User. */
 @Controller('v1/transactions')
@@ -84,8 +79,7 @@ function happenedAtOf({ happened_at }: TransactionFieldsRequest): Date | undefin
   // The schema takes any white space for the T. JavaScript would then read the years 0 to 99 as
   // 1950 to 2049.
   const happenedAt = new Date(happened_at.replace(/\s/, 'T'));
-  // Every comparison with an Invalid Date is false, so this refuses one too.
-  if (!(happenedAt >= EARLIEST_HAPPENED_AT)) {
+  if (Number.isNaN(happenedAt.getTime()) || isTooEarlyForTransactionDate(happenedAt)) {
     throw new InvalidRequest('/happened_at is no moment that a Transaction can have.');
   }
   return happenedAt;

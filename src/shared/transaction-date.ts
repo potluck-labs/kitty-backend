@@ -26,3 +26,15 @@ export function transactionDate(happenedAt: Date, timeZone: string): string {
   }
   return `${year.padStart(4, '0')}-${part('month')}-${part('day')}`;
 }
+
+/** A day after the year 1 starts in UTC, so by then it has started in every time zone. */
+const EARLIEST_MOMENT = new Date('0001-01-02T00:00:00.000Z');
+
+/**
+ * Whether this moment is too early to have a Transaction date in every time zone. One after the
+ * year 9999 has none either, but it needs no check here, because the rule against future
+ * Transactions refuses it.
+ */
+export function isTooEarlyForTransactionDate(moment: Date): boolean {
+  return moment < EARLIEST_MOMENT;
+}
