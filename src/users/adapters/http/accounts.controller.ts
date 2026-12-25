@@ -1,8 +1,11 @@
-import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ActingUser, NeedsUser } from '../../../http/actor.js';
 import type { Id } from '../../../shared/ids.js';
+import type { AccountView } from '../../application/account-view.js';
 import { AddAccount } from '../../application/add-account.js';
-import { ListAccounts, type ListedAccount } from '../../application/list-accounts.js';
+import { CloseAccount } from '../../application/close-account.js';
+import { ListAccounts } from '../../application/list-accounts.js';
+import { UpdateAccount } from '../../application/update-account.js';
 
 /** The body of `POST /v1/me/accounts`. The request check has held it to `CreateAccountRequest`. */
 interface CreateAccountRequest {
@@ -11,12 +14,24 @@ interface CreateAccountRequest {
   opening_balance?: number;
 }
 
-/** `/v1/me/accounts`: lists the acting User's Accounts, and adds one. */
+/**
+ * The body of `PATCH /v1/me/accounts/{account_id}`. The request check has held it to
+ * `UpdateAccountRequest`, so at least one field is there.
+ */
+interface UpdateAccountRequest {
+  name?: string;
+  /** In cents. */
+  opening_balance?: number;
+}
+
+/** `/v1/me/accounts`: lists the acting User's Accounts, adds one, changes one, and closes one. */
 @Controller('v1/me/accounts')
 export class AccountsController {
   constructor(
     private readonly addAccount: AddAccount,
+    private readonly closeAccount: CloseAccount,
     private readonly listAccounts: ListAccounts,
+    private readonly updateAccount: UpdateAccount,
   ) {}
 
   @Get()
@@ -39,13 +54,35 @@ export class AccountsController {
       name: body.name,
       openingBalance: body.opening_balance ?? 0,
     });
-    // A new Account is open, and never Untracked money.
-    return accountBody({ ...account, isUntracked: false, closedAt: null });
+    return accountBody(account);
+  }
+
+  @Patch(':account_id')
+  @NeedsUser()
+  async update(
+    @ActingUser() userId: Id,
+    @Param('account_id') accountId: Id,
+    @Body() body: UpdateAccountRequest,
+  ) {
+    const account = await this.updateAccount.execute({
+      userId,
+      accountId,
+      name: body.name,
+      openingBalance: body.opening_balance,
+    });
+    return accountBody(account);
+  }
+
+  @Post(':account_id/close')
+  @HttpCode(200)
+  @NeedsUser()
+  async close(@ActingUser() userId: Id, @Param('account_id') accountId: Id) {
+    return accountBody(await this.closeAccount.execute({ userId, accountId }));
   }
 }
 
 /** The contract's `Account`. */
-function accountBody(account: ListedAccount) {
+function accountBody(account: AccountView) {
   return {
     id: account.id,
     name: account.name,

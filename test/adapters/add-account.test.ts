@@ -126,6 +126,8 @@ describe('adding an Account against Postgres', () => {
       balance: 15000,
       openingBalance: 15000,
       isDefault: true,
+      isUntracked: false,
+      closedAt: null,
     });
     expect(card).toMatchObject({ balance: -32000, openingBalance: -32000, isDefault: false });
     expect(cash).toMatchObject({ balance: 0, openingBalance: 0, isDefault: false });
@@ -172,6 +174,8 @@ describe('adding an Account against Postgres', () => {
         await books.addOpening(opening);
         throw new Error('The step failed after writing its rows.');
       },
+      openingOf: (accountId) => books.openingOf(accountId),
+      addPostings: (openingId, postings) => books.addPostings(openingId, postings),
     };
     const addAccount = new AddAccount(
       users,

@@ -20,6 +20,17 @@ export class LimitReached extends Conflict {
   }
 }
 
+/**
+ * Something the request names doesn't exist, or the User can't see it. Becomes `404 not_found`.
+ * It doesn't say which of the two, because that would tell the User about someone else's data.
+ */
+export class NotFound extends Error {
+  constructor() {
+    super("Something the request names doesn't exist, or the User can't see it.");
+    this.name = 'NotFound';
+  }
+}
+
 /** One request field that failed, with the contract's name for the field and its code. */
 export interface FieldError {
   readonly field: string;

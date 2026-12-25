@@ -7,7 +7,7 @@ import type {
 import type { BookRepository } from '../../src/ledger/application/book-repository.js';
 import type { CategoryRepository } from '../../src/ledger/application/category-repository.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
-import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
+import type { AccountOpening, Posting } from '../../src/ledger/domain/account-opening.js';
 import type { Book, NewBook } from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Channel } from '../../src/shared/channel.js';
@@ -71,11 +71,16 @@ export class InMemoryUsers implements UserRepository {
         ? (stored.channelIdentities.find((candidate) => candidate.id === identity.id) ?? identity)
         : identity,
     );
-    // A record or an Account that is already there stays as it is.
+    // A record that is already there stays as it is.
     const newAcceptances = user.noticeAcceptances.filter(
       ({ version }) =>
         !stored.noticeAcceptances.some((acceptance) => acceptance.version === version),
     );
+    // An Account that is already there keeps its opening time. A deleted one isn't in `user`.
+    const oldAccounts = stored.accounts.map((account) => {
+      const saved = user.accounts.find(({ id }) => id === account.id);
+      return saved === undefined ? account : { ...saved, openedAt: account.openedAt };
+    });
     const newAccounts = user.accounts.filter(
       ({ id }) => !stored.accounts.some((account) => account.id === id),
     );
@@ -83,7 +88,7 @@ export class InMemoryUsers implements UserRepository {
       ...user,
       channelIdentities,
       noticeAcceptances: [...stored.noticeAcceptances, ...newAcceptances],
-      accounts: [...stored.accounts, ...newAccounts],
+      accounts: [...oldAccounts, ...newAccounts],
     });
     return Promise.resolve();
   }
@@ -219,7 +224,7 @@ export class InMemoryCategories implements CategoryRepository {
 
 export class InMemoryBooks implements BookRepository {
   private readonly books = new Map<Id, Book>();
-  private readonly openings: AccountOpening[] = [];
+  private readonly openings = new Map<Id, AccountOpening>();
 
   addIfMissing(book: NewBook): Promise<Book> {
     const existing = this.books.get(book.userId);
@@ -229,7 +234,21 @@ export class InMemoryBooks implements BookRepository {
   }
 
   addOpening(opening: AccountOpening): Promise<void> {
-    this.openings.push(structuredClone(opening));
+    this.openings.set(opening.id, structuredClone(opening));
+    return Promise.resolve();
+  }
+
+  openingOf(accountId: Id): Promise<AccountOpening> {
+    const opening = this.allOpenings().find((candidate) => candidate.accountId === accountId);
+    if (opening === undefined) return Promise.reject(new Error('The Account has no opening.'));
+    return Promise.resolve(structuredClone(opening));
+  }
+
+  addPostings(openingId: Id, postings: readonly Posting[]): Promise<void> {
+    const opening = this.openings.get(openingId);
+    if (opening === undefined) return Promise.reject(new Error('The opening was never added.'));
+    const all = [...opening.postings, ...structuredClone(postings)];
+    this.openings.set(openingId, { ...opening, postings: all });
     return Promise.resolve();
   }
 
@@ -240,7 +259,7 @@ export class InMemoryBooks implements BookRepository {
 
   /** Every Account's opening, the oldest first. */
   allOpenings(): AccountOpening[] {
-    return [...this.openings];
+    return [...this.openings.values()];
   }
 }
 

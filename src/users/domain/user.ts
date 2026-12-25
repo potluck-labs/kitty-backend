@@ -1,7 +1,7 @@
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
-import { Conflict, LimitReached, ValidationFailed } from '../../shared/refusals.js';
+import { Conflict, LimitReached, NotFound, ValidationFailed } from '../../shared/refusals.js';
 import { currentNotice, type PrivacyNotice } from './privacy-notice.js';
 import { isTimeZoneName } from './time-zone.js';
 
@@ -125,10 +125,7 @@ export interface NewAccount {
  * named error when the name breaks a rule or the User has too many Accounts.
  */
 export function addAccount(user: User, { id, name, openedAt }: NewAccount): User {
-  const nameKey = accountNameKey(name);
-  if (user.accounts.some((account) => account.nameKey === nameKey)) {
-    throw new Conflict('name_taken', 'Another Account of the User has a name that matches.');
-  }
+  const nameKey = accountNameKey(name, user.accounts);
   const counted = user.accounts.filter((account) => account.id !== user.untrackedMoneyId);
   if (counted.length >= MAX_ACCOUNTS) throw new LimitReached('user_accounts');
   return {
@@ -138,14 +135,84 @@ export function addAccount(user: User, { id, name, openedAt }: NewAccount): User
   };
 }
 
-/** The match key of a name an Account may have. Any other name fails. */
-function accountNameKey(name: string): string {
+/**
+ * The User's own Account with this id, open or Closed. Throws `NotFound` for any other id:
+ * another User's Account, one the User deleted, or one that never existed.
+ */
+export function findAccount(user: User, id: Id): Account {
+  const account = user.accounts.find((candidate) => candidate.id === id);
+  if (account === undefined) throw new NotFound();
+  return account;
+}
+
+/**
+ * The same as `findAccount`, for a change that Untracked money can't have. Throws a `Conflict`
+ * when the Account is the User's Untracked money.
+ */
+export function findRealAccount(user: User, id: Id): Account {
+  const account = findAccount(user, id);
+  if (account.id === user.untrackedMoneyId) {
+    throw new Conflict('untracked_money_restricted', "Untracked money can't have this change.");
+  }
+  return account;
+}
+
+/**
+ * The User renames one of their Accounts, open or Closed. Throws a named error when the Account
+ * can't be renamed or the name breaks a rule. A name that matches only its own is fine.
+ */
+export function renameAccount(user: User, id: Id, name: string): User {
+  const account = findRealAccount(user, id);
+  const others = user.accounts.filter((other) => other !== account);
+  return withAccount(user, account, { name, nameKey: accountNameKey(name, others) });
+}
+
+/**
+ * The User closes one of their Accounts. `balance` is its Account balance now, in cents. One that
+ * is closed already keeps its first closing time, whatever its balance is now. Throws a named
+ * error for Untracked money, for the Default Account, and for an Account balance that isn't zero,
+ * in this order.
+ */
+export function closeAccount(
+  user: User,
+  { id, balance, closedAt }: { id: Id; balance: number; closedAt: Date },
+): User {
+  const account = findRealAccount(user, id);
+  if (account.closedAt !== null) return user;
+  if (account.id === user.defaultAccountId) {
+    throw new Conflict('default_account', "The Default Account can't be closed.");
+  }
+  if (balance !== 0) {
+    throw new Conflict('account_not_empty', 'The Account balance is not zero.');
+  }
+  return withAccount(user, account, { closedAt });
+}
+
+/** The User with these changes to one of their Accounts, which must come from `user.accounts`. */
+function withAccount(
+  user: User,
+  account: Account,
+  changes: Partial<Omit<Account, 'id' | 'openedAt'>>,
+): User {
+  return {
+    ...user,
+    accounts: user.accounts.map((candidate) =>
+      candidate === account ? { ...account, ...changes } : candidate,
+    ),
+  };
+}
+
+/** The match key of a name an Account may have next to the User's others. Any other name fails. */
+function accountNameKey(name: string, others: readonly Account[]): string {
   const key = matchKey(name);
   if (key === '' || Array.from(name).length > MAX_ACCOUNT_NAME_LENGTH || !canBeStoredAsSent(name)) {
     throw new ValidationFailed([{ field: 'name', code: 'name_invalid' }]);
   }
   if (key === matchKey(UNTRACKED_MONEY_NAME)) {
     throw new ValidationFailed([{ field: 'name', code: 'name_reserved' }]);
+  }
+  if (others.some((account) => account.nameKey === key)) {
+    throw new Conflict('name_taken', 'Another Account of the User has a name that matches.');
   }
   return key;
 }

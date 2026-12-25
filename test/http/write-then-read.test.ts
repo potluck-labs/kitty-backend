@@ -85,4 +85,35 @@ describe('write then read', () => {
       { id, name: 'Visa', balance: -32000, opening_balance: -32000, is_default: false, ...open },
     ]);
   });
+
+  it('GET /v1/me/accounts shows the opening balance that PATCH /v1/me/accounts/{account_id} set', async () => {
+    const { actor } = await signedUpActor(app);
+
+    const cash = await callOperation(app, 'createAccount', {
+      headers: headersFor(actor, `tg:${actor}:cash`),
+      body: { name: 'Cash' },
+    });
+    const { id } = cash.body as { id: string };
+    const updated = await callOperation(app, 'updateAccount', {
+      params: { account_id: id },
+      headers: headersFor(actor, `tg:${actor}:cash-at-4000`),
+      body: { opening_balance: 4000 },
+    });
+    const accounts = await callOperation(app, 'listAccounts', { headers: headersFor(actor) });
+
+    expect(cash.body).toMatchObject({ balance: 0, opening_balance: 0 });
+    expect(updated.status).toBe(200);
+    expect(accounts.body).toEqual([
+      newUntrackedMoney,
+      {
+        id,
+        name: 'Cash',
+        balance: 4000,
+        opening_balance: 4000,
+        is_default: true,
+        is_untracked: false,
+        closed_at: null,
+      },
+    ]);
+  });
 });

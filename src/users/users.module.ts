@@ -9,6 +9,7 @@ import { KyselyUserRepository } from './adapters/kysely-user-repository.js';
 import { readPrivacyNotices } from './adapters/privacy-notice-files.js';
 import { AcceptNotice } from './application/accept-notice.js';
 import { AddAccount } from './application/add-account.js';
+import { CloseAccount } from './application/close-account.js';
 import { UsersFrontDesk } from './application/front-desk.js';
 import { GetDirectory } from './application/get-directory.js';
 import { GetPrivacyNotice } from './application/get-privacy-notice.js';
@@ -17,6 +18,7 @@ import { ListAccounts } from './application/list-accounts.js';
 import { PRIVACY_NOTICES } from './application/privacy-notices.js';
 import { SetTimeZone } from './application/set-time-zone.js';
 import { SignUp } from './application/sign-up.js';
+import { UpdateAccount } from './application/update-account.js';
 import { USER_REPOSITORY } from './application/user-repository.js';
 
 /**
@@ -40,12 +42,14 @@ import { USER_REPOSITORY } from './application/user-repository.js';
     { provide: USER_REPOSITORY, useClass: KyselyUserRepository },
     AcceptNotice,
     AddAccount,
+    CloseAccount,
     GetDirectory,
     GetPrivacyNotice,
     KeepUsername,
     ListAccounts,
     SetTimeZone,
     SignUp,
+    UpdateAccount,
     UsersFrontDesk,
   ],
   exports: [UsersFrontDesk],

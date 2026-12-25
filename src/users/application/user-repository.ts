@@ -15,8 +15,9 @@ export interface UserRepository {
   add(user: User): Promise<void>;
   /**
    * Saves the changes to a User that `add` saved before: their time zone, their Channel
-   * identities' usernames, their new accepted notice records, their new Accounts, and their
-   * Default Account. The change that lets a User change something else saves that here too.
+   * identities' usernames, their new accepted notice records, their new Accounts, the names and
+   * closing times of the Accounts they had, and their Default Account. The change that lets a
+   * User change something else saves that here too.
    *
    * Save only a User that `lockById` loaded in the same unit of work (local ADR 0008). Another
    * request may have changed one that was loaded without the lock, and this would undo that.

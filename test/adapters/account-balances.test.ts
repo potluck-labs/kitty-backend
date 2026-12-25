@@ -74,6 +74,7 @@ describe('Account balances against Postgres', () => {
         bookId: book.id,
         accountId,
         ledgerAccountId,
+        openingBalanceLedgerAccountId: book.openingBalanceLedgerAccountId,
         openedOn: TODAY,
         postings: openingAmounts.flatMap((amount) => [
           { id: newId(), ledgerAccountId, amount },

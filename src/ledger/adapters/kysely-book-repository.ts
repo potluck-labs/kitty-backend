@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { Kysely } from 'kysely';
+import { type Kysely, sql } from 'kysely';
 import type { Database } from '../../database/database.js';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Id } from '../../shared/ids.js';
 import type { BookRepository } from '../application/book-repository.js';
-import type { AccountOpening } from '../domain/account-opening.js';
+import type { AccountOpening, Posting } from '../domain/account-opening.js';
 import type { Book, NewBook } from '../domain/book.js';
 
 /** Books in `books`, `ledger_accounts`, `account_openings`, and `postings`. */
@@ -68,12 +68,43 @@ export class KyselyBookRepository implements BookRepository {
         opened_on: opening.openedOn,
       })
       .execute();
-    await db
+    await this.addPostings(opening.id, opening.postings);
+  }
+
+  async openingOf(accountId: Id): Promise<AccountOpening> {
+    const db = this.database.get();
+    const opening = await db
+      .selectFrom('account_openings')
+      .innerJoin('ledger_accounts as own', 'own.account_id', 'account_openings.account_id')
+      .innerJoin('ledger_accounts as opposite', 'opposite.book_id', 'own.book_id')
+      .where('account_openings.account_id', '=', accountId)
+      .where('opposite.kind', '=', 'opening_balance')
+      .select([
+        'account_openings.id',
+        'own.book_id as bookId',
+        'account_openings.account_id as accountId',
+        'own.id as ledgerAccountId',
+        'opposite.id as openingBalanceLedgerAccountId',
+        // As text, because `pg` reads a `date` as local midnight, which can be another day in UTC.
+        sql<string>`account_openings.opened_on::text`.as('openedOn'),
+      ])
+      .executeTakeFirstOrThrow();
+    const postings = await db
+      .selectFrom('postings')
+      .where('account_opening_id', '=', opening.id)
+      .select(['id', 'ledger_account_id as ledgerAccountId', 'amount'])
+      .execute();
+    return { ...opening, postings };
+  }
+
+  async addPostings(openingId: Id, postings: readonly Posting[]): Promise<void> {
+    await this.database
+      .get()
       .insertInto('postings')
       .values(
-        opening.postings.map((posting) => ({
+        postings.map((posting) => ({
           id: posting.id,
-          account_opening_id: opening.id,
+          account_opening_id: openingId,
           ledger_account_id: posting.ledgerAccountId,
           amount: posting.amount,
         })),
