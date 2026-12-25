@@ -7,6 +7,15 @@ export interface Posting {
   readonly amount: number;
 }
 
+/** A Posting on a revision of a Transaction. */
+export interface TransactionPosting extends Posting {
+  /**
+   * Whether it is half of a correction (ADR 0012). The others alone say what the Transaction moved,
+   * and between which Ledger accounts (local ADR 0011). A sum counts both.
+   */
+  readonly isCorrection: boolean;
+}
+
 /** A Ledger account that an amount goes to or comes from. */
 export interface LedgerSide {
   readonly ledgerAccountId: Id;

@@ -105,6 +105,7 @@ describe('recording a Transfer against Postgres', () => {
     const onRevision = {
       transaction_id: id,
       revision_number: 1,
+      is_correction: false,
       kind: 'account',
       category_id: null,
     };
@@ -117,6 +118,22 @@ describe('recording a Transfer against Postgres', () => {
       bank: 11000,
       cash: 4000,
     });
+  });
+
+  // Its Postings and their corrections are the same amounts on the same Ledger accounts.
+  it('still says which Account it left, which it entered, and its amount when it happened before both opened', async () => {
+    const happenedAt = new Date('2026-10-31T12:00:00.000Z');
+
+    await backend.get(RecordTransfer).execute({ ...transfer(), happenedAt });
+
+    const postings = await transactionPostingsOf(database, userId);
+    const moved = postings.filter((posting) => !posting.is_correction);
+    expect(moved).toMatchObject([
+      { amount: 4000, account_id: cash },
+      { amount: -4000, account_id: bank },
+    ]);
+    expect(postings).toHaveLength(6);
+    expect(await balancesOfBankAndCash(backend, { bank, cash })).toEqual({ bank: 15000, cash: 0 });
   });
 
   it('keeps its Account from closing while it is being recorded', async () => {

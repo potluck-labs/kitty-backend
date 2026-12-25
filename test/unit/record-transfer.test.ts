@@ -92,12 +92,12 @@ describe('recording a Transfer', () => {
         {
           revision: {
             postings: [
-              { ledgerAccountId: bank, amount: 4000 },
-              { ledgerAccountId: cash, amount: -4000 },
-              { ledgerAccountId: bank, amount: -4000 },
-              { ledgerAccountId: correction, amount: 4000 },
-              { ledgerAccountId: cash, amount: 4000 },
-              { ledgerAccountId: correction, amount: -4000 },
+              { ledgerAccountId: bank, amount: 4000, isCorrection: false },
+              { ledgerAccountId: cash, amount: -4000, isCorrection: false },
+              { ledgerAccountId: bank, amount: -4000, isCorrection: true },
+              { ledgerAccountId: correction, amount: 4000, isCorrection: true },
+              { ledgerAccountId: cash, amount: 4000, isCorrection: true },
+              { ledgerAccountId: correction, amount: -4000, isCorrection: true },
             ],
           },
         },

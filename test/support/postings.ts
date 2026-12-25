@@ -19,6 +19,7 @@ export function transactionPostingsOf(database: Kysely<Database>, userId: Id) {
       'postings.transaction_id',
       'postings.revision_number',
       'postings.amount',
+      'postings.is_correction',
       'ledger_accounts.kind',
       'ledger_accounts.account_id',
       'ledger_accounts.category_id',

@@ -2,7 +2,7 @@ import type { Id } from '../../shared/ids.js';
 import { type FieldError, NotFound, ValidationFailed } from '../../shared/refusals.js';
 import { transactionDate } from '../../shared/transaction-date.js';
 import { correctionPostings } from './correction.js';
-import { bothSides, type LedgerSide, type Posting } from './posting.js';
+import { bothSides, type LedgerSide, type TransactionPosting } from './posting.js';
 import type { Sender, SenderAccount } from './sender.js';
 import type { Split } from './split.js';
 
@@ -44,8 +44,8 @@ export interface Revision {
   readonly merchant: string | null;
   /** How an Expense is split, in the form it was sent. */
   readonly split: Split | null;
-  /** Each User's Postings on it sum to zero. */
-  readonly postings: readonly Posting[];
+  /** Each User's Postings on it sum to zero, with or without its corrections. */
+  readonly postings: readonly TransactionPosting[];
 }
 
 /** The fields that every kind of Transaction has, as the User sent them. */
@@ -139,7 +139,9 @@ export function newTransaction(
       merchant,
       split,
       postings: [
-        ...bothSides({ to: to.ledgerAccountId, from: from.ledgerAccountId, amount }, newId),
+        ...bothSides({ to: to.ledgerAccountId, from: from.ledgerAccountId, amount }, newId).map(
+          (posting) => ({ ...posting, isCorrection: false }),
+        ),
         ...correctionPostings(to, amount, dated, newId),
         ...correctionPostings(from, 0 - amount, dated, newId),
       ],
