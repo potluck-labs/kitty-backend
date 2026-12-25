@@ -5,7 +5,7 @@ import { RANDOM, type Random } from '../../shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
 import { newBook } from '../domain/book.js';
-import { accountForIncome, type IncomeFields, newIncome } from '../domain/transaction.js';
+import { checkIncome, type IncomeFields, newIncome } from '../domain/transaction.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
 import { type IncomeView, incomeView } from './transaction-view.js';
@@ -30,7 +30,7 @@ export class RecordIncome {
     return this.unitOfWork.allOrNothing(async () => {
       const sender = await this.users.lockSender(userId);
       const now = this.clock.now();
-      const account = accountForIncome(fields, sender, now);
+      const account = checkIncome(fields, sender, now);
 
       const book = await this.books.addIfMissing(newBook(userId, this.newId));
       const ledgerAccountId = await this.books.ledgerAccountOf(account.id);
