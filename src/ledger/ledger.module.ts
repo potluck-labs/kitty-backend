@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { TransactionsController } from './adapters/http/transactions.controller.js';
 import { KyselyAccountBalances } from './adapters/kysely-account-balances.js';
 import { KyselyBookRepository } from './adapters/kysely-book-repository.js';
 import { KyselyCategoryRepository } from './adapters/kysely-category-repository.js';
@@ -16,6 +17,7 @@ import { TRANSACTION_REPOSITORY } from './application/transaction-repository.js'
  */
 @Global()
 @Module({
+  controllers: [TransactionsController],
   providers: [
     { provide: ACCOUNT_BALANCES, useClass: KyselyAccountBalances },
     { provide: BOOK_REPOSITORY, useClass: KyselyBookRepository },
