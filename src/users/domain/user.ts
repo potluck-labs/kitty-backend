@@ -1,7 +1,13 @@
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
-import { Conflict, LimitReached, NotFound, ValidationFailed } from '../../shared/refusals.js';
+import {
+  AccountClosed,
+  Conflict,
+  LimitReached,
+  NotFound,
+  ValidationFailed,
+} from '../../shared/refusals.js';
 import { currentNotice, type PrivacyNotice } from './privacy-notice.js';
 import { isTimeZoneName } from './time-zone.js';
 
@@ -186,6 +192,16 @@ export function closeAccount(
     throw new Conflict('account_not_empty', 'The Account balance is not zero.');
   }
   return withAccount(user, account, { closedAt });
+}
+
+/**
+ * The User chooses one of their open Accounts as their Default Account, and the old one becomes
+ * an ordinary Account. Throws a named error for Untracked money and for a Closed Account.
+ */
+export function chooseDefaultAccount(user: User, id: Id): User {
+  const account = findRealAccount(user, id);
+  if (account.closedAt !== null) throw new AccountClosed();
+  return { ...user, defaultAccountId: account.id };
 }
 
 /** The User with these changes to one of their Accounts, which must come from `user.accounts`. */

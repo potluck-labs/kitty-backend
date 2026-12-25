@@ -82,7 +82,7 @@ export class AccountsController {
 }
 
 /** The contract's `Account`. */
-function accountBody(account: AccountView) {
+export function accountBody(account: AccountView) {
   return {
     id: account.id,
     name: account.name,
