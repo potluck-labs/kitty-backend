@@ -116,4 +116,39 @@ describe('write then read', () => {
       },
     ]);
   });
+
+  it('GET /v1/me/accounts leaves out Cash while it is closed, and lists it again once it is reopened', async () => {
+    const { actor } = await signedUpActor(app);
+    for (const name of ['Bank', 'Cash']) {
+      await callOperation(app, 'createAccount', {
+        headers: headersFor(actor, `tg:${actor}:${name}`),
+        body: { name },
+      });
+    }
+    const list = () => callOperation(app, 'listAccounts', { headers: headersFor(actor) });
+    const before = await list();
+    const [, , cash] = before.body as { id: string; name: string }[];
+    const params = { account_id: cash?.id ?? '' };
+
+    const closed = await callOperation(app, 'closeAccount', {
+      params,
+      headers: headersFor(actor, `tg:${actor}:close`),
+    });
+    const whileClosed = await list();
+    const reopened = await callOperation(app, 'reopenAccount', {
+      params,
+      headers: headersFor(actor, `tg:${actor}:reopen`),
+    });
+    const afterwards = await list();
+
+    expect(closed.status).toBe(200);
+    expect(whileClosed.body).toMatchObject([{ name: 'Untracked' }, { name: 'Bank' }]);
+    expect(reopened.status).toBe(200);
+    expect(afterwards.body).toMatchObject([
+      { name: 'Untracked' },
+      { name: 'Bank' },
+      { name: 'Cash', closed_at: null },
+    ]);
+    expect(afterwards.body).toEqual(before.body);
+  });
 });

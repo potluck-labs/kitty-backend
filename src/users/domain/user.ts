@@ -188,6 +188,14 @@ export function closeAccount(
   return withAccount(user, account, { closedAt });
 }
 
+/**
+ * The User reopens one of their Closed Accounts exactly as it was. One that is open already stays
+ * as it is, and so does Untracked money, which never closes.
+ */
+export function reopenAccount(user: User, id: Id): User {
+  return withAccount(user, findAccount(user, id), { closedAt: null });
+}
+
 /** The User with these changes to one of their Accounts, which must come from `user.accounts`. */
 function withAccount(
   user: User,
