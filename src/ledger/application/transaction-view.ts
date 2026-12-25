@@ -1,6 +1,7 @@
 import type { Id } from '../../shared/ids.js';
 import type { SenderAccount } from '../domain/sender.js';
 import type { Transaction } from '../domain/transaction.js';
+import type { TransferAccounts } from '../domain/transfer.js';
 
 /**
  * What its owner sees of any Transaction with no Group, at its current revision. Each kind adds
@@ -30,6 +31,12 @@ export interface IncomeView extends TransactionView {
   account: SenderAccount;
 }
 
+export interface TransferView extends TransactionView {
+  kind: 'transfer';
+  fromAccount: SenderAccount;
+  toAccount: SenderAccount;
+}
+
 /** The view of an Income. `account` is the one the money entered, with its Ledger account. */
 export function incomeView(
   income: Transaction,
@@ -37,6 +44,23 @@ export function incomeView(
   ledgerAccountId: Id,
 ): IncomeView {
   return { kind: 'income', ...transactionView(income, ledgerAccountId, account), account };
+}
+
+/** The view of a Transfer. `to` is the Ledger account of the Account the money entered. */
+export function transferView(
+  transfer: Transaction,
+  accounts: TransferAccounts,
+  to: Id,
+): TransferView {
+  return {
+    kind: 'transfer',
+    // Both sides are the sender's own, and the contract doesn't say which one `my_account` is.
+    // It is the one the money left, as on an Expense, where a sender who paid sees the Account
+    // they paid from.
+    ...transactionView(transfer, to, accounts.from),
+    fromAccount: accounts.from,
+    toAccount: accounts.to,
+  };
 }
 
 /** What every kind shows. The money entered the Ledger account `to`. */

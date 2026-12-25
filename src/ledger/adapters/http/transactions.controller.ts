@@ -7,7 +7,12 @@ import { canBeStoredAsSent } from '../../../shared/stored-text.js';
 import { isTooEarlyForTransactionDate } from '../../../shared/transaction-date.js';
 import { NotBuilt } from '../../application/not-built.js';
 import { RecordIncome } from '../../application/record-income.js';
-import type { IncomeView, TransactionView } from '../../application/transaction-view.js';
+import { RecordTransfer } from '../../application/record-transfer.js';
+import type {
+  IncomeView,
+  TransactionView,
+  TransferView,
+} from '../../application/transaction-view.js';
 import type { SenderAccount } from '../../domain/sender.js';
 import type { TransactionFields } from '../../domain/transaction.js';
 
@@ -25,18 +30,27 @@ interface IncomeRequest extends TransactionFieldsRequest {
   account_id?: Id;
 }
 
+interface TransferRequest extends TransactionFieldsRequest {
+  kind: 'transfer';
+  from_account_id: Id;
+  to_account_id: Id;
+}
+
 /** A kind that has no use case yet. */
 interface UnbuiltRequest {
-  kind: 'expense' | 'loan' | 'settlement' | 'transfer';
+  kind: 'expense' | 'loan' | 'settlement';
 }
 
 /** The body of `POST /v1/transactions`. The request check has held it to `TransactionRequest`. */
-type TransactionRequest = IncomeRequest | UnbuiltRequest;
+type TransactionRequest = IncomeRequest | TransferRequest | UnbuiltRequest;
 
 /** `/v1/transactions`: records a Transaction for the acting User. */
 @Controller('v1/transactions')
 export class TransactionsController {
-  constructor(private readonly recordIncome: RecordIncome) {}
+  constructor(
+    private readonly recordIncome: RecordIncome,
+    private readonly recordTransfer: RecordTransfer,
+  ) {}
 
   @Post()
   @HttpCode(201)
@@ -60,6 +74,15 @@ export class TransactionsController {
             userId,
             ...fieldsOf(body),
             accountId: body.account_id,
+          }),
+        );
+      case 'transfer':
+        return transferBody(
+          await this.recordTransfer.execute({
+            userId,
+            ...fieldsOf(body),
+            fromAccountId: body.from_account_id,
+            toAccountId: body.to_account_id,
           }),
         );
       default:
@@ -103,6 +126,16 @@ function happenedAtOf({ happened_at }: TransactionFieldsRequest): Date | undefin
 /** The contract's `IncomeTransaction`. */
 function incomeBody(income: IncomeView) {
   return { kind: income.kind, ...transactionBody(income), account: accountBody(income.account) };
+}
+
+/** The contract's `TransferTransaction`. */
+function transferBody(transfer: TransferView) {
+  return {
+    kind: transfer.kind,
+    ...transactionBody(transfer),
+    from_account: accountBody(transfer.fromAccount),
+    to_account: accountBody(transfer.toAccount),
+  };
 }
 
 /** The fields that every kind has in the contract's `Transaction`. */

@@ -206,4 +206,45 @@ describe('write then read', () => {
     expect(retried.headers.etag).toBe(recorded.headers.etag);
     expect(afterRetry.text).toBe(afterFirst.text);
   });
+
+  it('GET /v1/me/accounts counts the Transfer that POST /v1/transactions recorded, once with a retry', async () => {
+    const { actor } = await signedUpActor(app);
+    const add = async (name: string, openingBalance: number) => {
+      const created = await callOperation(app, 'createAccount', {
+        headers: headersFor(actor, `tg:${actor}:${name}`),
+        body: { name, opening_balance: openingBalance },
+      });
+      return created.body as { id: string };
+    };
+    const bank = await add('Bank', 15000);
+    const cash = await add('Cash', 0);
+    // With no `happened_at`, so the Transfer is never older than the Accounts.
+    const recordTransfer = () =>
+      callOperation(app, 'createTransaction', {
+        headers: headersFor(actor, `tg:${actor}:transfer`),
+        body: {
+          kind: 'transfer',
+          amount: 4000,
+          from_account_id: bank.id,
+          to_account_id: cash.id,
+        },
+      });
+    const listAccounts = () => callOperation(app, 'listAccounts', { headers: headersFor(actor) });
+
+    const recorded = await recordTransfer();
+    const afterFirst = await listAccounts();
+    const retried = await recordTransfer();
+    const afterRetry = await listAccounts();
+
+    expect(recorded.status).toBe(201);
+    expect(afterFirst.body).toEqual([
+      newUntrackedMoney,
+      { ...bank, balance: 11000, opening_balance: 15000 },
+      { ...cash, balance: 4000, opening_balance: 0 },
+    ]);
+    expect(retried.status).toBe(201);
+    expect(retried.text).toBe(recorded.text);
+    expect(retried.headers.etag).toBe(recorded.headers.etag);
+    expect(afterRetry.text).toBe(afterFirst.text);
+  });
 });
