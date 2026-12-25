@@ -10,9 +10,9 @@ import { startApp, TEST_CHANNEL_API_KEY } from '../support/app.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
 
 /**
- * What the Log rule keeps out of the logs, as the flow below sends it. No log line has one of
- * these by chance, so finding one means it leaked. Amounts are in cents, and longer than a
- * process id or a duration.
+ * What the Log rule and `createLogger` keep out of the logs, as the flow below sends it. No log
+ * line has one of these by chance, so finding one means it leaked. Amounts are in cents, and longer
+ * than a process id or a duration.
  */
 const LISTED_VALUES = {
   telegramId: '7319024586',

@@ -61,7 +61,8 @@ export class UsersFrontDesk {
 
   /**
    * The acting User, for a use case that records a Transaction. Holds them until its unit of
-   * work ends (local ADR 0008), so none of their Accounts closes before the Transaction is there.
+   * work ends (local ADR 0008), so none of their Accounts closes or is deleted before the
+   * Transaction is there.
    */
   async lockSender(userId: Id): Promise<Sender> {
     const user = await lockActingUser(this.users, userId);

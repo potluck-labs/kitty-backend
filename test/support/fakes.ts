@@ -84,7 +84,8 @@ export class InMemoryUsers implements UserRepository {
         !stored.noticeAcceptances.some((acceptance) => acceptance.version === version),
     );
     for (const { id } of user.newlyDeletedAccounts) this.deleteAccount(id);
-    // An Account that is already there keeps its opening time. A deleted one isn't in `user`.
+    // An Account that is already there keeps its opening time. One that is missing from `user`
+    // stays too, because only `newlyDeletedAccounts` says which ones are deleted.
     const oldAccounts = stored.accounts.map((account) => {
       const saved = user.accounts.find(({ id }) => id === account.id);
       return saved === undefined ? account : { ...saved, openedAt: account.openedAt };
@@ -333,7 +334,10 @@ export class InMemoryTransactions implements TransactionRepository {
   }
 }
 
-/** Sums the Postings the fake repositories hold, as the adapter sums the rows in Postgres. */
+/**
+ * Sums the Postings the fake repositories hold, and tells whether an Account has any from a
+ * Transaction, as the adapter does with the rows in Postgres.
+ */
 export class InMemoryAccountBalances implements AccountBalances {
   constructor(
     private readonly books: InMemoryBooks,
