@@ -2,6 +2,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { type Kysely, sql } from 'kysely';
 import { DATABASE, type Database } from '../../src/database/database.js';
 import {
+  TRANSACTION_REPOSITORY,
+  type TransactionRepository,
+} from '../../src/ledger/application/transaction-repository.js';
+import {
   USER_REPOSITORY,
   type UserRepository,
 } from '../../src/users/application/user-repository.js';
@@ -21,25 +25,61 @@ export async function overlap<First, Second>(
   second: () => Promise<Second>,
 ): Promise<[First, Second]> {
   const users = backend.get<UserRepository>(USER_REPOSITORY);
-  const beforeSave = Promise.withResolvers<undefined>();
-  const goOn = Promise.withResolvers<undefined>();
-  const firstDone = first({
-    add: (user) => users.add(user),
-    save: async (user) => {
-      beforeSave.resolve(undefined);
-      await goOn.promise;
-      await users.save(user);
-    },
-    findById: (id) => users.findById(id),
-    lockById: (id) => users.lockById(id),
-    usernamesOf: (userIds, channel) => users.usernamesOf(userIds, channel),
-    idOfChannelIdentity: (channel, channelUserId) =>
-      users.idOfChannelIdentity(channel, channelUserId),
-  });
-  // It ends without a save only when it fails, which this throws on.
-  await Promise.race([beforeSave.promise, firstDone]);
+  const firstWith = (pause: () => Promise<void>) =>
+    first({
+      add: (user) => users.add(user),
+      save: async (user) => {
+        await pause();
+        await users.save(user);
+      },
+      findById: (id) => users.findById(id),
+      lockById: (id) => users.lockById(id),
+      usernamesOf: (userIds, channel) => users.usernamesOf(userIds, channel),
+      idOfChannelIdentity: (channel, channelUserId) =>
+        users.idOfChannelIdentity(channel, channelUserId),
+    });
+  return overlapAtPause(backend, firstWith, second);
+}
 
-  // Started here and not inside `save`, where it would join the first one's unit of work.
+/**
+ * The same as `overlap`, for a `first` that records a Transaction. It stops before it adds the
+ * Transaction, so `second` can't see it, unless a lock made `second` wait.
+ *
+ * @param first Runs a use case on this repository, which stops at `add`.
+ * @returns What each of them returned.
+ */
+export async function overlapRecording<First, Second>(
+  backend: Backend,
+  first: (transactions: TransactionRepository) => Promise<First>,
+  second: () => Promise<Second>,
+): Promise<[First, Second]> {
+  const transactions = backend.get<TransactionRepository>(TRANSACTION_REPOSITORY);
+  const firstWith = (pause: () => Promise<void>) =>
+    first({
+      add: async (transaction) => {
+        await pause();
+        await transactions.add(transaction);
+      },
+    });
+  return overlapAtPause(backend, firstWith, second);
+}
+
+/** Runs `first` until it calls `pause`, which holds it until `second` is done or waits. */
+async function overlapAtPause<First, Second>(
+  backend: Backend,
+  first: (pause: () => Promise<void>) => Promise<First>,
+  second: () => Promise<Second>,
+): Promise<[First, Second]> {
+  const paused = Promise.withResolvers<undefined>();
+  const goOn = Promise.withResolvers<undefined>();
+  const firstDone = first(async () => {
+    paused.resolve(undefined);
+    await goOn.promise;
+  });
+  // It ends without a pause only when it fails, which this throws on.
+  await Promise.race([paused.promise, firstDone]);
+
+  // Started here and not inside the pause, where it would join the first one's unit of work.
   const secondDone = second();
   await doneOrWaiting(secondDone, backend.get<Kysely<Database>>(DATABASE));
   goOn.resolve(undefined);
