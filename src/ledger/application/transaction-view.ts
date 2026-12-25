@@ -144,7 +144,7 @@ function transactionView(
     amount,
     note: revision.note,
     myAccount,
-    // The one who recorded a Transaction may always change it.
+    // The sender has just recorded it, so they may change it.
     canChange: true,
     deletedAt: null,
   };
