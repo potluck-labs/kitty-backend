@@ -3,6 +3,7 @@ import { AccountClosed, ValidationFailed } from '../../shared/refusals.js';
 import type { Sender, SenderAccount } from './sender.js';
 import {
   fieldErrors,
+  type LedgerSides,
   newTransactionWithNoGroup,
   ownAccount,
   type RecordingTime,
@@ -45,19 +46,21 @@ export function checkIncome(
 export function newIncome(
   fields: IncomeFields,
   {
-    ledgerAccountId,
+    to,
     incomeLedgerAccountId,
+    correctionLedgerAccountId,
     timeZone,
     now,
-  }: { ledgerAccountId: Id; incomeLedgerAccountId: Id } & RecordingTime,
+  }: Omit<LedgerSides, 'from'> & { incomeLedgerAccountId: Id } & RecordingTime,
   newId: () => Id,
 ): Transaction {
   return newTransactionWithNoGroup(
     'income',
     fields,
     {
-      toLedgerAccountId: ledgerAccountId,
-      fromLedgerAccountId: incomeLedgerAccountId,
+      to,
+      from: { ledgerAccountId: incomeLedgerAccountId, openedAt: null },
+      correctionLedgerAccountId,
       timeZone,
       now,
     },

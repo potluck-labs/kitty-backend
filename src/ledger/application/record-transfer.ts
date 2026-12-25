@@ -4,6 +4,9 @@ import { type Id, newId } from '../../shared/ids.js';
 import { RANDOM, type Random } from '../../shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
+import { newBook } from '../domain/book.js';
+import type { LedgerSide } from '../domain/posting.js';
+import type { SenderAccount } from '../domain/sender.js';
 import { checkTransfer, newTransfer, type TransferFields } from '../domain/transfer.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
@@ -31,17 +34,26 @@ export class RecordTransfer {
       const now = this.clock.now();
       const accounts = checkTransfer(fields, sender, now);
 
-      // Both Accounts got their Ledger account, and the sender their Book, when they opened.
-      const fromLedgerAccountId = await this.books.ledgerAccountOf(accounts.from.id);
-      const toLedgerAccountId = await this.books.ledgerAccountOf(accounts.to.id);
+      const book = await this.books.addIfMissing(newBook(userId, this.newId));
       const transfer = newTransfer(
         fields,
-        { fromLedgerAccountId, toLedgerAccountId, timeZone: sender.timeZone, now },
+        {
+          to: await this.sideOf(accounts.to),
+          from: await this.sideOf(accounts.from),
+          correctionLedgerAccountId: book.correctionLedgerAccountId,
+          timeZone: sender.timeZone,
+          now,
+        },
         this.newId,
       );
       await this.transactions.add(transfer);
-      return transferView(transfer, accounts, toLedgerAccountId);
+      return transferView(transfer, accounts, fields.amount);
     });
+  }
+
+  /** Never Untracked money, so the Account got its Ledger account when it opened. */
+  private async sideOf({ id, openedAt }: SenderAccount): Promise<LedgerSide> {
+    return { ledgerAccountId: await this.books.ledgerAccountOf(id), openedAt };
   }
 
   private readonly newId = (): Id => newId(this.clock, this.random);

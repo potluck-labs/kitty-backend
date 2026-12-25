@@ -23,6 +23,8 @@ export interface SenderAccount {
   readonly name: string;
   readonly isUntracked: boolean;
   readonly isClosed: boolean;
+  /** When it opened, or `null` for Untracked money, which has no opening. */
+  readonly openedAt: Date | null;
 }
 
 /** What other modules and the HTTP edge may ask of the users module (ADR 0007). */
@@ -66,11 +68,12 @@ export class UsersFrontDesk {
     return {
       timeZone: user.timeZone,
       defaultAccountId: user.defaultAccountId,
-      accounts: user.accounts.map(({ id, name, closedAt }) => ({
+      accounts: user.accounts.map(({ id, name, openedAt, closedAt }) => ({
         id,
         name,
         isUntracked: id === user.untrackedMoneyId,
         isClosed: closedAt !== null,
+        openedAt,
       })),
     };
   }

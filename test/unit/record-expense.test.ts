@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NotBuilt } from '../../src/ledger/application/not-built.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../src/shared/refusals.js';
-import { NOW, usersWhoRecord } from '../support/users-who-record.js';
+import { NOW, OPENED_AT, usersWhoRecord } from '../support/users-who-record.js';
 
 /** The Users of `usersWhoRecord`, with `record` for an Expense in a Personal Group. */
 async function setUp({ timeZone }: { timeZone?: string } = {}) {
@@ -70,7 +70,13 @@ describe('recording an Expense', () => {
       note: 'team lunch',
       split: { kind: 'equal', member_ids: ['ana-member'] },
       shares: [{ member: ana, amount: 450 }],
-      myAccount: { id: 'bank', name: 'Bank', isUntracked: false, isClosed: false },
+      myAccount: {
+        id: 'bank',
+        name: 'Bank',
+        isUntracked: false,
+        isClosed: false,
+        openedAt: OPENED_AT,
+      },
       canChange: true,
       deletedAt: null,
     });
@@ -89,6 +95,47 @@ describe('recording an Expense', () => {
       { ledgerAccountId: books.categoryTotalOf('ana', 'ana-eating-out'), amount: 450 },
       { ledgerAccountId: await books.ledgerAccountOf('bank'), amount: -450 },
     ]);
+  });
+
+  describe('dated around the opening of Bank', () => {
+    it('gives the amount back to Bank when it happened before', async () => {
+      const { record, transactions, books, ledger } = await setUp();
+      const happenedAt = new Date('2026-11-01T08:59:59.999Z');
+
+      await expect(record({ happenedAt })).resolves.toMatchObject({ amount: 450 });
+
+      const bank = await books.ledgerAccountOf('bank');
+      const correction = books.bookOf('ana')?.correctionLedgerAccountId;
+      expect(transactions.all()).toMatchObject([
+        {
+          revision: {
+            postings: [
+              { ledgerAccountId: books.categoryTotalOf('ana', 'ana-eating-out'), amount: 450 },
+              { ledgerAccountId: bank, amount: -450 },
+              { ledgerAccountId: bank, amount: 450 },
+              { ledgerAccountId: correction, amount: -450 },
+            ],
+          },
+        },
+      ]);
+      await expect(ledger.balancesOf(['bank'])).resolves.toEqual(
+        new Map([['bank', { balance: 15000, openingBalance: 15000 }]]),
+      );
+    });
+
+    it.each(['2026-11-01T09:00:00.000Z', '2026-11-01T09:00:00.001Z'])(
+      'has no correction when it happened at the opening or after it, at %s',
+      async (happenedAt) => {
+        const { record, transactions, ledger } = await setUp();
+
+        await record({ happenedAt: new Date(happenedAt) });
+
+        expect(transactions.all()[0]?.revision.postings).toHaveLength(2);
+        await expect(ledger.balancesOf(['bank'])).resolves.toEqual(
+          new Map([['bank', { balance: 14550, openingBalance: 15000 }]]),
+        );
+      },
+    );
   });
 
   it('adds a second Expense to the same Category total', async () => {
@@ -171,6 +218,17 @@ describe('recording an Expense', () => {
 
       await expect(ledger.balancesOf(['cleo-untracked'])).resolves.toEqual(
         new Map([['cleo-untracked', { balance: -500, openingBalance: null }]]),
+      );
+    });
+
+    it('has no correction on Untracked money, which has no opening, however old it is', async () => {
+      const { recordBy, transactions, ledger } = await setUp();
+
+      await recordBy('cleo', { happenedAt: new Date('2020-01-01T09:00:00.000Z') });
+
+      expect(transactions.all()[0]?.revision.postings).toHaveLength(2);
+      await expect(ledger.balancesOf(['cleo-untracked'])).resolves.toEqual(
+        new Map([['cleo-untracked', { balance: -450, openingBalance: null }]]),
       );
     });
 

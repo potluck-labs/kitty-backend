@@ -1,11 +1,6 @@
 import type { Id } from '../../shared/ids.js';
 import type { AccountOpening } from '../domain/account-opening.js';
-import type {
-  Book,
-  CategoryLedgerAccount,
-  NewBook,
-  UntrackedMoneyLedgerAccount,
-} from '../domain/book.js';
+import type { Book, CategoryLedgerAccount, UntrackedMoneyLedgerAccount } from '../domain/book.js';
 import type { Posting } from '../domain/posting.js';
 
 /** Saves Books with their Ledger accounts and Postings. */
@@ -15,7 +10,7 @@ export interface BookRepository {
    * the User has now, which is another one when they had it before or another request added it at
    * the same time. Run it in a unit of work.
    */
-  addIfMissing(book: NewBook): Promise<Book>;
+  addIfMissing(book: Book): Promise<Book>;
   /** Saves an Account's opening with its Ledger account and Postings. Run it in a unit of work. */
   addOpening(opening: AccountOpening): Promise<void>;
   /**

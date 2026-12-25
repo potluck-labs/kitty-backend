@@ -1,6 +1,6 @@
 import type { Id } from '../../shared/ids.js';
 
-/** A User's Book. */
+/** A User's Book, with all the fixed Ledger accounts a Book has (local ADR 0006). */
 export interface Book {
   readonly id: Id;
   readonly userId: Id;
@@ -8,10 +8,6 @@ export interface Book {
   readonly openingBalanceLedgerAccountId: Id;
   /** The Ledger account that Income comes from. */
   readonly incomeLedgerAccountId: Id;
-}
-
-/** A Book that isn't saved yet, with all the fixed Ledger accounts a Book has (local ADR 0006). */
-export interface NewBook extends Book {
   /** The Ledger account on the other side of every correction (ADR 0012). */
   readonly correctionLedgerAccountId: Id;
 }
@@ -32,7 +28,7 @@ export interface CategoryLedgerAccount {
 }
 
 /** A new Book for a User. `newId` gives the Book and each Ledger account its id. */
-export function newBook(userId: Id, newId: () => Id): NewBook {
+export function newBook(userId: Id, newId: () => Id): Book {
   return {
     id: newId(),
     userId,

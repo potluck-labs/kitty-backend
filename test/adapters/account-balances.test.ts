@@ -9,7 +9,7 @@ import {
   BOOK_REPOSITORY,
   type BookRepository,
 } from '../../src/ledger/application/book-repository.js';
-import { type NewBook, newBook } from '../../src/ledger/domain/book.js';
+import { type Book, newBook } from '../../src/ledger/domain/book.js';
 import { systemClock } from '../../src/shared/clock.js';
 import { type Id, newId as newIdFrom } from '../../src/shared/ids.js';
 import { systemRandom } from '../../src/shared/random.js';
@@ -83,7 +83,7 @@ describe('Account balances against Postgres', () => {
 
   /** Records an Income of this amount on the Account. */
   async function recordIncome(
-    { ledgerAccountId, book }: { ledgerAccountId: Id; book: NewBook },
+    { ledgerAccountId, book }: { ledgerAccountId: Id; book: Book },
     amount: number,
   ): Promise<void> {
     const transactionId = newId();

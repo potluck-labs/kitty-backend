@@ -5,12 +5,7 @@ import { CurrentDatabase } from '../../database/transactions.js';
 import type { Id } from '../../shared/ids.js';
 import type { BookRepository } from '../application/book-repository.js';
 import type { AccountOpening } from '../domain/account-opening.js';
-import type {
-  Book,
-  CategoryLedgerAccount,
-  NewBook,
-  UntrackedMoneyLedgerAccount,
-} from '../domain/book.js';
+import type { Book, CategoryLedgerAccount, UntrackedMoneyLedgerAccount } from '../domain/book.js';
 import type { Posting } from '../domain/posting.js';
 
 /** Books in `books`, `ledger_accounts`, `account_openings`, and `postings`. */
@@ -18,7 +13,7 @@ import type { Posting } from '../domain/posting.js';
 export class KyselyBookRepository implements BookRepository {
   constructor(private readonly database: CurrentDatabase) {}
 
-  async addIfMissing(book: NewBook): Promise<Book> {
+  async addIfMissing(book: Book): Promise<Book> {
     const db = this.database.get();
     // When another transaction is adding the User's Book, this waits for it to commit, then
     // finds the row and adds nothing.
@@ -46,14 +41,17 @@ export class KyselyBookRepository implements BookRepository {
       .selectFrom('books')
       .innerJoin('ledger_accounts as opening_balance', 'opening_balance.book_id', 'books.id')
       .innerJoin('ledger_accounts as income', 'income.book_id', 'books.id')
+      .innerJoin('ledger_accounts as correction', 'correction.book_id', 'books.id')
       .where('books.user_id', '=', userId)
       .where('opening_balance.kind', '=', 'opening_balance')
       .where('income.kind', '=', 'income')
+      .where('correction.kind', '=', 'correction')
       .select([
         'books.id',
         'books.user_id as userId',
         'opening_balance.id as openingBalanceLedgerAccountId',
         'income.id as incomeLedgerAccountId',
+        'correction.id as correctionLedgerAccountId',
       ])
       .executeTakeFirstOrThrow();
   }

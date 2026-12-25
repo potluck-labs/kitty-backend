@@ -117,13 +117,18 @@ function sendersSide(sender: Sender, accountId: Id | undefined): SenderAccount {
  */
 export function newExpense(
   fields: ExpenseFields,
-  { group, category, recordedBy }: CheckedExpense,
+  { group, category, recordedBy, account }: CheckedExpense,
   {
     categoryTotalLedgerAccountId,
     paidFromLedgerAccountId,
+    correctionLedgerAccountId,
     timeZone,
     now,
-  }: { categoryTotalLedgerAccountId: Id; paidFromLedgerAccountId: Id } & RecordingTime,
+  }: {
+    categoryTotalLedgerAccountId: Id;
+    paidFromLedgerAccountId: Id;
+    correctionLedgerAccountId: Id;
+  } & RecordingTime,
   newId: () => Id,
 ): Transaction {
   return newTransaction(
@@ -137,8 +142,9 @@ export function newExpense(
     },
     fields,
     {
-      toLedgerAccountId: categoryTotalLedgerAccountId,
-      fromLedgerAccountId: paidFromLedgerAccountId,
+      to: { ledgerAccountId: categoryTotalLedgerAccountId, openedAt: null },
+      from: { ledgerAccountId: paidFromLedgerAccountId, openedAt: account.openedAt },
+      correctionLedgerAccountId,
       timeZone,
       now,
     },
