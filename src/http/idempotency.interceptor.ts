@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { HTTP_CODE_METADATA } from '@nestjs/common/constants.js';
 import { Reflector } from '@nestjs/core';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { from, lastValueFrom, type Observable } from 'rxjs';
 import { CONTRACT, type Contract } from '../contract/contract.js';
 import { channelOf } from './api-key.js';
@@ -31,7 +31,8 @@ export class IdempotencyInterceptor implements NestInterceptor {
   ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const request = context.switchToHttp().getRequest<Request>();
+    const http = context.switchToHttp();
+    const request = http.getRequest<Request>();
     const operation = operationOf(this.contract, request);
     if (operation?.takesIdempotencyKey !== true) return next.handle();
 
@@ -44,8 +45,8 @@ export class IdempotencyInterceptor implements NestInterceptor {
 
     return from(
       this.requests
-        .run({ channel: channelOf(request), key, fingerprint: fingerprintOf(request) }, async () =>
-          successResponse(status, await lastValueFrom(next.handle(), { defaultValue: undefined })),
+        .run({ channel: channelOf(request), key, fingerprint: fingerprintOf(request) }, () =>
+          runRoute(next, status, http.getResponse<Response>()),
         )
         // The `ProblemFilter` sends it as stored, so the first response and a replay are the same.
         .then((response) => {
@@ -64,12 +65,31 @@ function fingerprintOf(request: Request): Buffer {
     .digest();
 }
 
+/**
+ * Runs the route and returns its response, with the `ETag` if the route set one, so a retry gets
+ * the same one. The `ETag` always comes off Express's response, because the request can still
+ * fail, and an error must not carry it. `sendResponse` puts it back.
+ */
+async function runRoute(
+  next: CallHandler,
+  status: number,
+  response: Response,
+): Promise<HttpResponse> {
+  try {
+    const value: unknown = await lastValueFrom(next.handle(), { defaultValue: undefined });
+    return successResponse(status, value, response.get('etag'));
+  } finally {
+    response.removeHeader('etag');
+  }
+}
+
 /** The response a route's value makes, as Express's `res.json` would send it. */
-function successResponse(status: number, value: unknown): HttpResponse {
-  if (value === undefined) return { status, headers: {}, body: '' };
+function successResponse(status: number, value: unknown, etag: string | undefined): HttpResponse {
+  const headers = etag === undefined ? {} : { etag };
+  if (value === undefined) return { status, headers, body: '' };
   return {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8' },
+    headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
     body: JSON.stringify(value),
   };
 }
