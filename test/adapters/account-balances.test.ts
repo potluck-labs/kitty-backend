@@ -150,6 +150,21 @@ describe('Account balances against Postgres', () => {
     expect(sums).toEqual(new Map([[untrackedMoneyId, { balance: 1550, openingBalance: null }]]));
   });
 
+  it("can't tell that an Account has Transactions that cancel out, so that is its own read", async () => {
+    // The opening balance was 150.00, and Ana changed it to 200.00.
+    const bank = await openAccount(15000, -15000, 20000);
+    const untouched = await openAccount(15000);
+    const before = await balances.balancesOf([bank.accountId]);
+    expect(await balances.hasTransactions(bank.accountId)).toBe(false);
+
+    await recordIncome(bank, 1250);
+    await recordIncome(bank, -1250);
+
+    expect(await balances.balancesOf([bank.accountId])).toEqual(before);
+    expect(await balances.hasTransactions(bank.accountId)).toBe(true);
+    expect(await balances.hasTransactions(untouched.accountId)).toBe(false);
+  });
+
   it('throw when the sum is not a safe integer', async () => {
     // Each Posting is a safe integer on its own.
     const { accountId } = await openAccount(Number.MAX_SAFE_INTEGER, 1);

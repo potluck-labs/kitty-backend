@@ -83,6 +83,7 @@ export class InMemoryUsers implements UserRepository {
       ({ version }) =>
         !stored.noticeAcceptances.some((acceptance) => acceptance.version === version),
     );
+    for (const { id } of user.newlyDeletedAccounts) this.deleteAccount(id);
     // An Account that is already there keeps its opening time. A deleted one isn't in `user`.
     const oldAccounts = stored.accounts.map((account) => {
       const saved = user.accounts.find(({ id }) => id === account.id);
@@ -96,6 +97,7 @@ export class InMemoryUsers implements UserRepository {
       channelIdentities,
       noticeAcceptances: [...stored.noticeAcceptances, ...newAcceptances],
       accounts: [...oldAccounts, ...newAccounts],
+      newlyDeletedAccounts: [],
     });
     return Promise.resolve();
   }
@@ -353,6 +355,12 @@ export class InMemoryAccountBalances implements AccountBalances {
       if (balance !== null) sums.set(accountId, { balance, openingBalance: sumOf(onOpenings) });
     }
     return Promise.resolve(sums);
+  }
+
+  hasTransactions(accountId: Id): Promise<boolean> {
+    const ledgerAccountId = this.books.allLedgerAccounts().get(accountId);
+    const recorded = this.transactions.all().flatMap(({ revision }) => revision.postings);
+    return Promise.resolve(recorded.some((posting) => posting.ledgerAccountId === ledgerAccountId));
   }
 }
 

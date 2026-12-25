@@ -54,6 +54,12 @@ export interface Account {
   readonly closedAt: Date | null;
 }
 
+/** An Account that its User deleted. Its row stays, because its Postings do (ADR 0004). */
+export interface DeletedAccount {
+  readonly id: Id;
+  readonly deletedAt: Date;
+}
+
 /** A person in Kitty, independent of any Channel (ADR 0001). The aggregate root of the module. */
 export interface User {
   readonly id: Id;
@@ -68,6 +74,11 @@ export interface User {
   readonly noticeAcceptances: readonly NoticeAcceptance[];
   /** Open and Closed, the oldest first. An Account the User deleted is not in here. */
   readonly accounts: readonly Account[];
+  /**
+   * The Accounts deleted since the User was loaded, which a save marks as deleted. A User who was
+   * just loaded has none, whatever they deleted before.
+   */
+  readonly newlyDeletedAccounts: readonly DeletedAccount[];
 }
 
 export interface NewUser {
@@ -117,6 +128,7 @@ export function newUser({
         closedAt: null,
       },
     ],
+    newlyDeletedAccounts: [],
   };
 }
 
@@ -201,6 +213,30 @@ export function closeAccount(
  */
 export function reopenAccount(user: User, id: Id): User {
   return withAccount(user, findAccount(user, id), { closedAt: null });
+}
+
+/**
+ * The User deletes one of their Accounts, open or Closed. `hasTransactions` is whether any
+ * Transaction has a Posting on it, which its sums can't tell, because Postings can cancel out.
+ * Throws a named error for Untracked money, for the Default Account, and for an Account that has
+ * Transactions, in this order.
+ */
+export function deleteAccount(
+  user: User,
+  { id, hasTransactions, deletedAt }: { id: Id; hasTransactions: boolean; deletedAt: Date },
+): User {
+  const account = findRealAccount(user, id);
+  if (account.id === user.defaultAccountId) {
+    throw new Conflict('default_account', "The Default Account can't be deleted.");
+  }
+  if (hasTransactions) {
+    throw new Conflict('account_has_postings', 'The Account has Transactions.');
+  }
+  return {
+    ...user,
+    accounts: user.accounts.filter((candidate) => candidate !== account),
+    newlyDeletedAccounts: [...user.newlyDeletedAccounts, { id: account.id, deletedAt }],
+  };
 }
 
 /**

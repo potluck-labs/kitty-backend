@@ -11,6 +11,7 @@ import { readPrivacyNotices } from './adapters/privacy-notice-files.js';
 import { AcceptNotice } from './application/accept-notice.js';
 import { AddAccount } from './application/add-account.js';
 import { CloseAccount } from './application/close-account.js';
+import { DeleteAccount } from './application/delete-account.js';
 import { UsersFrontDesk } from './application/front-desk.js';
 import { GetDirectory } from './application/get-directory.js';
 import { GetPrivacyNotice } from './application/get-privacy-notice.js';
@@ -47,6 +48,7 @@ import { USER_REPOSITORY } from './application/user-repository.js';
     AcceptNotice,
     AddAccount,
     CloseAccount,
+    DeleteAccount,
     GetDirectory,
     GetPrivacyNotice,
     KeepUsername,
