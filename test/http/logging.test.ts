@@ -204,6 +204,24 @@ describe('logs', () => {
     }
   });
 
+  it('mask what a request body holds when code logs one as an object', () => {
+    const flowLines = lines.length;
+
+    new Logger('Recording').error('Could not record', {
+      first_name: LISTED_VALUES.firstName,
+      name: LISTED_VALUES.accountName,
+      opening_balance: LISTED_VALUES.openingBalance,
+      time_zone: LISTED_VALUES.timeZone,
+      amount: LISTED_VALUES.expenseAmount,
+      merchant: LISTED_VALUES.merchant,
+      note: LISTED_VALUES.note,
+    });
+
+    const logged = lines.splice(flowLines);
+    expect(logged).toHaveLength(1);
+    expect(leaksIn(logged)).toEqual([]);
+  });
+
   it('never show the API key', () => {
     expect(lines.join('\n')).not.toContain(TEST_CHANNEL_API_KEY);
   });
