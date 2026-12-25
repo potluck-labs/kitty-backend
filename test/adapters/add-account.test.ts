@@ -177,6 +177,8 @@ describe('adding an Account against Postgres', () => {
       openingOf: (accountId) => books.openingOf(accountId),
       addPostings: (openingId, postings) => books.addPostings(openingId, postings),
       ledgerAccountOf: (accountId) => books.ledgerAccountOf(accountId),
+      addUntrackedMoneyIfMissing: (added) => books.addUntrackedMoneyIfMissing(added),
+      addCategoryTotalIfMissing: (added) => books.addCategoryTotalIfMissing(added),
     };
     const addAccount = new AddAccount(
       users,

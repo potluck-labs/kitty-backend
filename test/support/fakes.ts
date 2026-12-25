@@ -9,7 +9,12 @@ import type { CategoryRepository } from '../../src/ledger/application/category-r
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import type { TransactionRepository } from '../../src/ledger/application/transaction-repository.js';
 import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
-import type { Book, NewBook } from '../../src/ledger/domain/book.js';
+import type {
+  Book,
+  CategoryLedgerAccount,
+  NewBook,
+  UntrackedMoneyLedgerAccount,
+} from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Posting } from '../../src/ledger/domain/posting.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
@@ -232,6 +237,9 @@ export class InMemoryCategories implements CategoryRepository {
 export class InMemoryBooks implements BookRepository {
   private readonly books = new Map<Id, Book>();
   private readonly openings = new Map<Id, AccountOpening>();
+  /** The Ledger account of each Account that has one, by Account id. */
+  private readonly ledgerAccounts = new Map<Id, Id>();
+  private readonly categoryLedgerAccounts: CategoryLedgerAccount[] = [];
 
   addIfMissing(book: NewBook): Promise<Book> {
     const existing = this.books.get(book.userId);
@@ -242,6 +250,7 @@ export class InMemoryBooks implements BookRepository {
 
   addOpening(opening: AccountOpening): Promise<void> {
     this.openings.set(opening.id, structuredClone(opening));
+    this.ledgerAccounts.set(opening.accountId, opening.ledgerAccountId);
     return Promise.resolve();
   }
 
@@ -259,8 +268,27 @@ export class InMemoryBooks implements BookRepository {
     return Promise.resolve();
   }
 
-  async ledgerAccountOf(accountId: Id): Promise<Id> {
-    return (await this.openingOf(accountId)).ledgerAccountId;
+  ledgerAccountOf(accountId: Id): Promise<Id> {
+    const id = this.ledgerAccounts.get(accountId);
+    if (id === undefined) return Promise.reject(new Error('The Account has no Ledger account.'));
+    return Promise.resolve(id);
+  }
+
+  addUntrackedMoneyIfMissing({ id, accountId }: UntrackedMoneyLedgerAccount): Promise<Id> {
+    const existing = this.ledgerAccounts.get(accountId);
+    if (existing !== undefined) return Promise.resolve(existing);
+    this.ledgerAccounts.set(accountId, id);
+    return Promise.resolve(id);
+  }
+
+  addCategoryTotalIfMissing(ledgerAccount: CategoryLedgerAccount): Promise<Id> {
+    const existing = this.categoryLedgerAccounts.find(
+      ({ bookId, categoryId }) =>
+        bookId === ledgerAccount.bookId && categoryId === ledgerAccount.categoryId,
+    );
+    if (existing !== undefined) return Promise.resolve(existing.id);
+    this.categoryLedgerAccounts.push({ ...ledgerAccount });
+    return Promise.resolve(ledgerAccount.id);
   }
 
   /** A User's Book, so a test can check what is on its Ledger accounts. */
@@ -271,6 +299,11 @@ export class InMemoryBooks implements BookRepository {
   /** Every Account's opening, the oldest first. */
   allOpenings(): AccountOpening[] {
     return [...this.openings.values()];
+  }
+
+  /** The Ledger account of each Account that has one, by Account id. */
+  allLedgerAccounts(): Map<Id, Id> {
+    return new Map(this.ledgerAccounts);
   }
 }
 
@@ -298,14 +331,16 @@ export class InMemoryAccountBalances implements AccountBalances {
   balancesOf(accountIds: readonly Id[]): Promise<Map<Id, AccountSums>> {
     const sums = new Map<Id, AccountSums>();
     const recorded = this.transactions.all().flatMap(({ revision }) => revision.postings);
-    for (const { accountId, ledgerAccountId, postings } of this.books.allOpenings()) {
+    const onOpenings = this.books.allOpenings().flatMap(({ postings }) => postings);
+    for (const [accountId, ledgerAccountId] of this.books.allLedgerAccounts()) {
       if (!accountIds.includes(accountId)) continue;
-      const sumOf = (all: readonly Posting[]): number =>
-        all
-          .filter((posting) => posting.ledgerAccountId === ledgerAccountId)
-          .reduce((sum, { amount }) => sum + amount, 0);
-      const openingBalance = sumOf(postings);
-      sums.set(accountId, { balance: openingBalance + sumOf(recorded), openingBalance });
+      /** `null` for no Postings, as a sum over no rows is in Postgres. */
+      const sumOf = (all: readonly Posting[]): number | null => {
+        const own = all.filter((posting) => posting.ledgerAccountId === ledgerAccountId);
+        return own.length === 0 ? null : own.reduce((sum, { amount }) => sum + amount, 0);
+      };
+      const balance = sumOf([...onOpenings, ...recorded]);
+      if (balance !== null) sums.set(accountId, { balance, openingBalance: sumOf(onOpenings) });
     }
     return Promise.resolve(sums);
   }
