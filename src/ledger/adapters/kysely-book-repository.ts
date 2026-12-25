@@ -4,8 +4,9 @@ import type { Database } from '../../database/database.js';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Id } from '../../shared/ids.js';
 import type { BookRepository } from '../application/book-repository.js';
-import type { AccountOpening, Posting } from '../domain/account-opening.js';
+import type { AccountOpening } from '../domain/account-opening.js';
 import type { Book, NewBook } from '../domain/book.js';
+import type { Posting } from '../domain/posting.js';
 
 /** Books in `books`, `ledger_accounts`, `account_openings`, and `postings`. */
 @Injectable()
@@ -38,13 +39,16 @@ export class KyselyBookRepository implements BookRepository {
   private bookOf(db: Kysely<Database>, userId: Id): Promise<Book> {
     return db
       .selectFrom('books')
-      .innerJoin('ledger_accounts', 'ledger_accounts.book_id', 'books.id')
+      .innerJoin('ledger_accounts as opening_balance', 'opening_balance.book_id', 'books.id')
+      .innerJoin('ledger_accounts as income', 'income.book_id', 'books.id')
       .where('books.user_id', '=', userId)
-      .where('ledger_accounts.kind', '=', 'opening_balance')
+      .where('opening_balance.kind', '=', 'opening_balance')
+      .where('income.kind', '=', 'income')
       .select([
         'books.id',
         'books.user_id as userId',
-        'ledger_accounts.id as openingBalanceLedgerAccountId',
+        'opening_balance.id as openingBalanceLedgerAccountId',
+        'income.id as incomeLedgerAccountId',
       ])
       .executeTakeFirstOrThrow();
   }
@@ -110,5 +114,15 @@ export class KyselyBookRepository implements BookRepository {
         })),
       )
       .execute();
+  }
+
+  async ledgerAccountOf(accountId: Id): Promise<Id> {
+    const { id } = await this.database
+      .get()
+      .selectFrom('ledger_accounts')
+      .where('account_id', '=', accountId)
+      .select('id')
+      .executeTakeFirstOrThrow();
+    return id;
   }
 }

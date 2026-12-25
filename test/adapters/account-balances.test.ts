@@ -2,10 +2,6 @@ import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
 import {
-  GROUP_REPOSITORY,
-  type GroupRepository,
-} from '../../src/groups/application/group-repository.js';
-import {
   ACCOUNT_BALANCES,
   type AccountBalances,
 } from '../../src/ledger/application/account-balances.js';
@@ -52,7 +48,7 @@ describe('Account balances against Postgres', () => {
 
   /** Signs up a User with one Account, whose opening has these Postings and their opposites. */
   async function openAccount(...openingAmounts: number[]) {
-    const { userId, personalGroup } = await backend.get(SignUp).execute({
+    const { userId } = await backend.get(SignUp).execute({
       channel: 'telegram',
       channelUserId: String(nextChannelUserId++),
       username: undefined,
@@ -82,39 +78,25 @@ describe('Account balances against Postgres', () => {
         ]),
       });
     });
-    return { userId, accountId, ledgerAccountId, book, personalGroupId: personalGroup.id };
+    return { userId, accountId, ledgerAccountId, book };
   }
 
   /** Records an Income of this amount on the Account. */
   async function recordIncome(
-    {
-      ledgerAccountId,
-      book,
-      personalGroupId,
-    }: { ledgerAccountId: Id; book: NewBook; personalGroupId: Id },
+    { ledgerAccountId, book }: { ledgerAccountId: Id; book: NewBook },
     amount: number,
   ): Promise<void> {
-    const group = await backend.get<GroupRepository>(GROUP_REPOSITORY).findById(personalGroupId);
-    const memberId = group?.members[0]?.id;
-    if (memberId === undefined) throw new Error('The Personal Group has no Member.');
     const transactionId = newId();
     await database.transaction().execute(async (trx) => {
       await trx
         .insertInto('transactions')
-        .values({
-          id: transactionId,
-          kind: 'income',
-          group_id: personalGroupId,
-          recorded_by_member_id: memberId,
-          recorded_at: NOW,
-        })
+        .values({ id: transactionId, kind: 'income', recorded_at: NOW })
         .execute();
       await trx
         .insertInto('transaction_revisions')
         .values({
           transaction_id: transactionId,
           number: 1,
-          author_member_id: memberId,
           recorded_at: NOW,
           happened_at: NOW,
           happened_on: TODAY,
@@ -147,7 +129,7 @@ describe('Account balances against Postgres', () => {
   });
 
   it('have no opening balance for Untracked money, also once it has Postings', async () => {
-    const { userId, book, personalGroupId } = await openAccount(15000);
+    const { userId, book } = await openAccount(15000);
     const ana = await backend.get<UserRepository>(USER_REPOSITORY).findById(userId);
     const untrackedMoneyId = ana?.untrackedMoneyId ?? '';
     const ledgerAccountId = newId();
@@ -160,7 +142,7 @@ describe('Account balances against Postgres', () => {
         account_id: untrackedMoneyId,
       })
       .execute();
-    await recordIncome({ ledgerAccountId, book, personalGroupId }, 1250);
+    await recordIncome({ ledgerAccountId, book }, 1250);
 
     const sums = await balances.balancesOf([untrackedMoneyId]);
 

@@ -582,6 +582,56 @@ describe('the schema', () => {
       ).rejects.toThrow(/permission denied for table transaction_revisions/);
     });
 
+    it('records an Income with no Group, so no Member recorded it or wrote its revision', async () => {
+      const book = await openBook(await signUp());
+
+      const { transactionId } = await recordIncome(book, 250000);
+
+      const recorded = await app
+        .selectFrom('transactions')
+        .innerJoin('transaction_revisions', 'transaction_id', 'id')
+        .select(['kind', 'group_id', 'recorded_by_member_id', 'author_member_id'])
+        .where('id', '=', transactionId)
+        .execute();
+      expect(recorded).toEqual([
+        { kind: 'income', group_id: null, recorded_by_member_id: null, author_member_id: null },
+      ]);
+    });
+
+    it.each(['income', 'transfer'])(
+      'takes a Transaction of kind %s only with no Group and no Member',
+      async (kind) => {
+        const { personalGroupId, memberId } = await signUp();
+        const refused = { constraint: 'transactions_no_group_only_on_transfers_and_income' };
+
+        await insertTransaction({ kind });
+
+        await expect(
+          insertTransaction({ kind, groupId: personalGroupId, memberId }),
+        ).rejects.toMatchObject(refused);
+        await expect(insertTransaction({ kind, groupId: personalGroupId })).rejects.toMatchObject(
+          refused,
+        );
+        await expect(insertTransaction({ kind, memberId })).rejects.toMatchObject(refused);
+      },
+    );
+
+    it.each(['expense', 'loan', 'settlement'])(
+      'takes a Transaction of kind %s only with its Group and the Member who recorded it',
+      async (kind) => {
+        const { personalGroupId, memberId } = await signUp();
+        const refused = { constraint: 'transactions_no_group_only_on_transfers_and_income' };
+
+        await insertTransaction({ kind, groupId: personalGroupId, memberId });
+
+        await expect(insertTransaction({ kind })).rejects.toMatchObject(refused);
+        await expect(insertTransaction({ kind, groupId: personalGroupId })).rejects.toMatchObject(
+          refused,
+        );
+        await expect(insertTransaction({ kind, memberId })).rejects.toMatchObject(refused);
+      },
+    );
+
     it("doesn't let kitty_app change when an Account opened", async () => {
       const { untrackedMoneyId } = await signUp();
 
@@ -850,9 +900,31 @@ describe('the schema', () => {
     ]);
   }
 
+  /** A Transaction alone, with no revision and no Postings. */
+  function insertTransaction({
+    kind,
+    groupId = null,
+    memberId = null,
+  }: {
+    kind: string;
+    groupId?: string | null;
+    memberId?: string | null;
+  }) {
+    return app
+      .insertInto('transactions')
+      .values({
+        id: uuidv7(),
+        kind,
+        group_id: groupId,
+        recorded_by_member_id: memberId,
+        recorded_at: new Date(),
+      })
+      .execute();
+  }
+
   /**
-   * A Transaction in the User's Personal Group, with its first revision and these Postings. It
-   * runs in its own transaction unless it gets one.
+   * A Transaction with no Group, with its first revision and these Postings. It runs in its own
+   * transaction unless it gets one.
    */
   async function recordTransaction(
     book: Book,
@@ -869,8 +941,6 @@ describe('the schema', () => {
         .values({
           id: transactionId,
           kind,
-          group_id: book.personalGroupId,
-          recorded_by_member_id: book.memberId,
           recorded_at: now,
         })
         .execute();
@@ -879,7 +949,6 @@ describe('the schema', () => {
         .values({
           transaction_id: transactionId,
           number: 1,
-          author_member_id: book.memberId,
           recorded_at: now,
           happened_at: now,
           happened_on: '2026-12-24',

@@ -1,11 +1,12 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ActingUser, NeedsUser } from '../../../http/actor.js';
 import type { Id } from '../../../shared/ids.js';
-import type { AccountView } from '../../application/account-view.js';
 import { AddAccount } from '../../application/add-account.js';
 import { CloseAccount } from '../../application/close-account.js';
 import { ListAccounts } from '../../application/list-accounts.js';
+import { ReopenAccount } from '../../application/reopen-account.js';
 import { UpdateAccount } from '../../application/update-account.js';
+import { accountBody } from './account-body.js';
 
 /** The body of `POST /v1/me/accounts`. The request check has held it to `CreateAccountRequest`. */
 interface CreateAccountRequest {
@@ -24,13 +25,14 @@ interface UpdateAccountRequest {
   opening_balance?: number;
 }
 
-/** `/v1/me/accounts`: lists the acting User's Accounts, adds one, changes one, and closes one. */
+/** `/v1/me/accounts`: lists the acting User's Accounts, and adds, changes, closes, or reopens one. */
 @Controller('v1/me/accounts')
 export class AccountsController {
   constructor(
     private readonly addAccount: AddAccount,
     private readonly closeAccount: CloseAccount,
     private readonly listAccounts: ListAccounts,
+    private readonly reopenAccount: ReopenAccount,
     private readonly updateAccount: UpdateAccount,
   ) {}
 
@@ -79,17 +81,11 @@ export class AccountsController {
   async close(@ActingUser() userId: Id, @Param('account_id') accountId: Id) {
     return accountBody(await this.closeAccount.execute({ userId, accountId }));
   }
-}
 
-/** The contract's `Account`. */
-function accountBody(account: AccountView) {
-  return {
-    id: account.id,
-    name: account.name,
-    balance: account.balance,
-    opening_balance: account.openingBalance,
-    is_default: account.isDefault,
-    is_untracked: account.isUntracked,
-    closed_at: account.closedAt,
-  };
+  @Post(':account_id/reopen')
+  @HttpCode(200)
+  @NeedsUser()
+  async reopen(@ActingUser() userId: Id, @Param('account_id') accountId: Id) {
+    return accountBody(await this.reopenAccount.execute({ userId, accountId }));
+  }
 }

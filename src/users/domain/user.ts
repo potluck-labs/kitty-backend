@@ -1,7 +1,14 @@
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
-import { Conflict, LimitReached, NotFound, ValidationFailed } from '../../shared/refusals.js';
+import {
+  AccountClosed,
+  Conflict,
+  LimitReached,
+  NotFound,
+  ValidationFailed,
+} from '../../shared/refusals.js';
+import { canBeStoredAsSent } from '../../shared/stored-text.js';
 import { currentNotice, type PrivacyNotice } from './privacy-notice.js';
 import { isTimeZoneName } from './time-zone.js';
 
@@ -188,6 +195,24 @@ export function closeAccount(
   return withAccount(user, account, { closedAt });
 }
 
+/**
+ * The User reopens one of their Closed Accounts exactly as it was. One that is open already stays
+ * as it is, and so does Untracked money, which never closes.
+ */
+export function reopenAccount(user: User, id: Id): User {
+  return withAccount(user, findAccount(user, id), { closedAt: null });
+}
+
+/**
+ * The User chooses one of their open Accounts as their Default Account, and the old one becomes
+ * an ordinary Account. Throws a named error for Untracked money and for a Closed Account.
+ */
+export function chooseDefaultAccount(user: User, id: Id): User {
+  const account = findRealAccount(user, id);
+  if (account.closedAt !== null) throw new AccountClosed();
+  return { ...user, defaultAccountId: account.id };
+}
+
 /** The User with these changes to one of their Accounts, which must come from `user.accounts`. */
 function withAccount(
   user: User,
@@ -215,14 +240,6 @@ function accountNameKey(name: string, others: readonly Account[]): string {
     throw new Conflict('name_taken', 'Another Account of the User has a name that matches.');
   }
   return key;
-}
-
-/**
- * Whether Postgres can store this text unchanged. It refuses a NUL character, and half of a
- * surrogate pair turns into U+FFFD on the way there. JSON can carry both.
- */
-function canBeStoredAsSent(text: string): boolean {
-  return !text.includes('\u0000') && text.isWellFormed();
 }
 
 /**

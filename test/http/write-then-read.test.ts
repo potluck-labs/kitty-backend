@@ -86,6 +86,32 @@ describe('write then read', () => {
     ]);
   });
 
+  it('GET /v1/me/accounts shows the Default Account that PUT /v1/me/default-account chose', async () => {
+    const { actor } = await signedUpActor(app);
+    const add = async (name: string) => {
+      const created = await callOperation(app, 'createAccount', {
+        headers: headersFor(actor, `tg:${actor}:${name}`),
+        body: { name },
+      });
+      return (created.body as { id: string }).id;
+    };
+    const bank = await add('Bank');
+    const cash = await add('Cash');
+
+    const chosen = await callOperation(app, 'setDefaultAccount', {
+      headers: headersFor(actor, `tg:${actor}:default-account`),
+      body: { account_id: cash },
+    });
+    const accounts = await callOperation(app, 'listAccounts', { headers: headersFor(actor) });
+
+    expect(chosen.status).toBe(200);
+    expect(accounts.body).toMatchObject([
+      { is_untracked: true, is_default: false },
+      { id: bank, name: 'Bank', is_default: false },
+      { id: cash, name: 'Cash', is_default: true },
+    ]);
+  });
+
   it('GET /v1/me/accounts shows the opening balance that PATCH /v1/me/accounts/{account_id} set', async () => {
     const { actor } = await signedUpActor(app);
 
@@ -115,5 +141,69 @@ describe('write then read', () => {
         closed_at: null,
       },
     ]);
+  });
+
+  it('GET /v1/me/accounts leaves out Cash while it is closed, and lists it again once it is reopened', async () => {
+    const { actor } = await signedUpActor(app);
+    for (const name of ['Bank', 'Cash']) {
+      await callOperation(app, 'createAccount', {
+        headers: headersFor(actor, `tg:${actor}:${name}`),
+        body: { name },
+      });
+    }
+    const list = () => callOperation(app, 'listAccounts', { headers: headersFor(actor) });
+    const before = await list();
+    const [, , cash] = before.body as { id: string; name: string }[];
+    const params = { account_id: cash?.id ?? '' };
+
+    const closed = await callOperation(app, 'closeAccount', {
+      params,
+      headers: headersFor(actor, `tg:${actor}:close`),
+    });
+    const whileClosed = await list();
+    const reopened = await callOperation(app, 'reopenAccount', {
+      params,
+      headers: headersFor(actor, `tg:${actor}:reopen`),
+    });
+    const afterwards = await list();
+
+    expect(closed.status).toBe(200);
+    expect(whileClosed.body).toMatchObject([{ name: 'Untracked' }, { name: 'Bank' }]);
+    expect(reopened.status).toBe(200);
+    expect(afterwards.body).toMatchObject([
+      { name: 'Untracked' },
+      { name: 'Bank' },
+      { name: 'Cash', closed_at: null },
+    ]);
+    expect(afterwards.body).toEqual(before.body);
+  });
+
+  it('GET /v1/me/accounts counts the Income that POST /v1/transactions recorded, once with a retry', async () => {
+    const { actor } = await signedUpActor(app);
+    const bank = await callOperation(app, 'createAccount', {
+      headers: headersFor(actor, `tg:${actor}:bank`),
+      body: { name: 'Bank', opening_balance: 15000 },
+    });
+    // With no `happened_at`, so the Income is never older than the Account.
+    const recordIncome = () =>
+      callOperation(app, 'createTransaction', {
+        headers: headersFor(actor, `tg:${actor}:income`),
+        body: { kind: 'income', amount: 240000, account_id: (bank.body as { id: string }).id },
+      });
+    const listAccounts = () => callOperation(app, 'listAccounts', { headers: headersFor(actor) });
+
+    const recorded = await recordIncome();
+    const afterFirst = await listAccounts();
+    const retried = await recordIncome();
+    const afterRetry = await listAccounts();
+
+    expect(recorded.status).toBe(201);
+    expect(afterFirst.body).toEqual([
+      newUntrackedMoney,
+      { ...(bank.body as object), balance: 255000, opening_balance: 15000 },
+    ]);
+    expect(retried.text).toBe(recorded.text);
+    expect(retried.headers.etag).toBe(recorded.headers.etag);
+    expect(afterRetry.text).toBe(afterFirst.text);
   });
 });
