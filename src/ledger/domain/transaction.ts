@@ -88,59 +88,82 @@ export function ownAccount(sender: Sender, id: Id): SenderAccount {
   return account;
 }
 
-/**
- * What revision 1 says on every kind of Transaction. `timeZone` is the sender's, which decides the
- * Transaction date (ADR 0014).
- */
-export function firstRevision(
-  fields: TransactionFields,
-  { timeZone, now }: { timeZone: string; now: Date },
-): Pick<Revision, 'number' | 'recordedAt' | 'happenedAt' | 'happenedOn' | 'note'> {
-  const happenedAt = fields.happenedAt ?? now;
-  return {
-    number: 1,
-    recordedAt: now,
-    happenedAt,
-    happenedOn: transactionDate(happenedAt, timeZone),
-    note: fields.note,
-  };
+/** When a Transaction is recorded. */
+export interface RecordingTime {
+  /** The sender's, which decides the Transaction date (ADR 0014). */
+  readonly timeZone: string;
+  readonly now: Date;
 }
 
+/** The Ledger account that a Transaction's amount goes to, and the one it comes from. */
+export interface LedgerSides {
+  readonly toLedgerAccountId: Id;
+  readonly fromLedgerAccountId: Id;
+}
+
+/** What sets the kinds apart: the Group, if there is one, and what only an Expense says. */
+type KindFields = Pick<Transaction, 'kind' | 'groupId' | 'recordedByMemberId'> &
+  Pick<Revision, 'categoryId' | 'merchant' | 'split'>;
+
 /**
- * A Transaction at revision 1 that touches only one User's money, so it has no Group (local ADR
- * 0009). Its amount goes to one Ledger account and comes from another. The check of its kind has
- * passed on the fields. `newId` gives everything new its id.
+ * A Transaction of any kind, at revision 1. Its amount goes to one Ledger account and comes from
+ * another. The check of its kind has passed on the fields. `newId` gives everything new its id.
  *
  * One from before an Account's opening gets no correction Posting yet (ADR 0012). Ticket #44
  * adds it.
  */
-export function newTransactionWithNoGroup(
-  kind: 'income' | 'transfer',
+export function newTransaction(
+  { kind, groupId, recordedByMemberId, categoryId, merchant, split }: KindFields,
   fields: TransactionFields,
-  {
-    toLedgerAccountId,
-    fromLedgerAccountId,
-    timeZone,
-    now,
-  }: { toLedgerAccountId: Id; fromLedgerAccountId: Id; timeZone: string; now: Date },
+  { toLedgerAccountId, fromLedgerAccountId, timeZone, now }: LedgerSides & RecordingTime,
   newId: () => Id,
 ): Transaction {
+  const happenedAt = fields.happenedAt ?? now;
   return {
     id: newId(),
     kind,
-    groupId: null,
-    recordedByMemberId: null,
+    groupId,
+    recordedByMemberId,
     recordedAt: now,
     revision: {
-      ...firstRevision(fields, { timeZone, now }),
-      authorMemberId: null,
-      categoryId: null,
-      merchant: null,
-      split: null,
+      number: 1,
+      authorMemberId: recordedByMemberId,
+      recordedAt: now,
+      happenedAt,
+      happenedOn: transactionDate(happenedAt, timeZone),
+      note: fields.note,
+      categoryId,
+      merchant,
+      split,
       postings: bothSides(
         { to: toLedgerAccountId, from: fromLedgerAccountId, amount: fields.amount },
         newId,
       ),
     },
   };
+}
+
+/**
+ * A Transaction at revision 1 that touches only one User's money, so it has no Group (local ADR
+ * 0009).
+ */
+export function newTransactionWithNoGroup(
+  kind: 'income' | 'transfer',
+  fields: TransactionFields,
+  recorded: LedgerSides & RecordingTime,
+  newId: () => Id,
+): Transaction {
+  return newTransaction(
+    {
+      kind,
+      groupId: null,
+      recordedByMemberId: null,
+      categoryId: null,
+      merchant: null,
+      split: null,
+    },
+    fields,
+    recorded,
+    newId,
+  );
 }

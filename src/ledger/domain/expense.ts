@@ -2,13 +2,13 @@ import type { Id } from '../../shared/ids.js';
 import type { Random } from '../../shared/random.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../shared/refusals.js';
 import type { Category } from './category.js';
-import { bothSides } from './posting.js';
 import type { GroupMember, Sender, SenderAccount, SenderGroup } from './sender.js';
 import { computeShares, type Share, type Split, splitErrorCode } from './split.js';
 import {
   fieldErrors,
-  firstRevision,
+  newTransaction,
   ownAccount,
+  type RecordingTime,
   refuseInvalid,
   type Transaction,
   type TransactionFields,
@@ -114,9 +114,6 @@ function sendersSide(sender: Sender, accountId: Id | undefined): SenderAccount {
  * An Expense at revision 1 that the sender paid and has the only Share of: the amount on their
  * Category total, and its opposite on the Account it left (ADR 0004). `checkExpense` has checked
  * the fields.
- *
- * One from before an Account's opening gets no correction Posting yet (ADR 0012). Ticket #44
- * adds it.
  */
 export function newExpense(
   fields: ExpenseFields,
@@ -126,34 +123,25 @@ export function newExpense(
     paidFromLedgerAccountId,
     timeZone,
     now,
-  }: {
-    categoryTotalLedgerAccountId: Id;
-    paidFromLedgerAccountId: Id;
-    timeZone: string;
-    now: Date;
-  },
+  }: { categoryTotalLedgerAccountId: Id; paidFromLedgerAccountId: Id } & RecordingTime,
   newId: () => Id,
 ): Transaction {
-  return {
-    id: newId(),
-    kind: 'expense',
-    groupId: group.id,
-    recordedByMemberId: recordedBy.id,
-    recordedAt: now,
-    revision: {
-      ...firstRevision(fields, { timeZone, now }),
-      authorMemberId: recordedBy.id,
+  return newTransaction(
+    {
+      kind: 'expense',
+      groupId: group.id,
+      recordedByMemberId: recordedBy.id,
       categoryId: category.id,
       merchant: fields.merchant,
       split: fields.split,
-      postings: bothSides(
-        {
-          to: categoryTotalLedgerAccountId,
-          from: paidFromLedgerAccountId,
-          amount: fields.amount,
-        },
-        newId,
-      ),
     },
-  };
+    fields,
+    {
+      toLedgerAccountId: categoryTotalLedgerAccountId,
+      fromLedgerAccountId: paidFromLedgerAccountId,
+      timeZone,
+      now,
+    },
+    newId,
+  );
 }

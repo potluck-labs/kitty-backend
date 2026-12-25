@@ -5,6 +5,7 @@ import {
   fieldErrors,
   newTransactionWithNoGroup,
   ownAccount,
+  type RecordingTime,
   refuseInvalid,
   type Transaction,
   type TransactionFields,
@@ -48,7 +49,7 @@ export function newIncome(
     incomeLedgerAccountId,
     timeZone,
     now,
-  }: { ledgerAccountId: Id; incomeLedgerAccountId: Id; timeZone: string; now: Date },
+  }: { ledgerAccountId: Id; incomeLedgerAccountId: Id } & RecordingTime,
   newId: () => Id,
 ): Transaction {
   return newTransactionWithNoGroup(
