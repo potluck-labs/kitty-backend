@@ -1,6 +1,9 @@
 import { Global, Module } from '@nestjs/common';
+import { GroupsController } from './adapters/http/groups.controller.js';
 import { KyselyGroupRepository } from './adapters/kysely-group-repository.js';
+import { CreateGroup } from './application/create-group.js';
 import { GroupsFrontDesk } from './application/front-desk.js';
+import { GetGroup } from './application/get-group.js';
 import { GROUP_REPOSITORY } from './application/group-repository.js';
 
 /**
@@ -9,7 +12,13 @@ import { GROUP_REPOSITORY } from './application/group-repository.js';
  */
 @Global()
 @Module({
-  providers: [{ provide: GROUP_REPOSITORY, useClass: KyselyGroupRepository }, GroupsFrontDesk],
+  controllers: [GroupsController],
+  providers: [
+    { provide: GROUP_REPOSITORY, useClass: KyselyGroupRepository },
+    CreateGroup,
+    GetGroup,
+    GroupsFrontDesk,
+  ],
   exports: [GroupsFrontDesk],
 })
 export class GroupsModule {}

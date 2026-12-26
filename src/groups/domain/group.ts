@@ -1,8 +1,13 @@
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
+import { validNameKey } from '../../shared/name-rules.js';
+import { LimitReached, ValidationFailed } from '../../shared/refusals.js';
 
-/** The name every Personal Group gets. */
+/** The name every Personal Group gets. The contract reserves it. */
 export const PERSONAL_GROUP_NAME = 'Personal';
+
+/** The most Groups a User is in. Their Personal Group counts, but ended Groups don't. */
+const MAX_GROUPS = 50;
 
 /** A User's place in one Group. */
 export interface Member {
@@ -40,6 +45,51 @@ export function newPersonalGroup({ ids, userId, firstName }: NewPersonalGroup): 
     personalUserId: userId,
     members: [{ id: ids.member, userId, name, nameKey: matchKey(name) }],
   };
+}
+
+export interface NewGroup {
+  readonly ids: { readonly group: Id; readonly member: Id };
+  /** As the User typed it. */
+  readonly name: string;
+  /** The maker. */
+  readonly userId: Id;
+  /** Every Group that hasn't ended and where the maker is a current Member. */
+  readonly currentGroups: readonly Group[];
+}
+
+/**
+ * A Group that a User makes: they are its Group owner and its only Member, named as they are now
+ * in their Personal Group. Throws a named error when the name breaks a rule or the User is in too
+ * many Groups.
+ */
+export function newGroup({ ids, name, userId, currentGroups }: NewGroup): Group {
+  checkGroupName(name);
+  if (currentGroups.length >= MAX_GROUPS) throw new LimitReached('user_groups');
+  const maker = personalMember(currentGroups, userId);
+  return {
+    id: ids.group,
+    name,
+    ownerUserId: userId,
+    personalUserId: null,
+    members: [{ id: ids.member, userId, name: maker.name, nameKey: maker.nameKey }],
+  };
+}
+
+/** Refuses a name that breaks a rule. Group names need not be unique. */
+function checkGroupName(name: string): void {
+  if (validNameKey(name) === matchKey(PERSONAL_GROUP_NAME)) {
+    throw new ValidationFailed([{ field: 'name', code: 'name_reserved' }]);
+  }
+}
+
+/** The User's Member in their Personal Group, which is one of these Groups. */
+function personalMember(currentGroups: readonly Group[], userId: Id): Member {
+  const member = currentGroups
+    .find((group) => group.personalUserId === userId)
+    ?.members.find((candidate) => candidate.userId === userId);
+  // Every User has a Personal Group for good, so this is a bug in the backend.
+  if (member === undefined) throw new Error('The User is not a Member of a Personal Group.');
+  return member;
 }
 
 /** Leaves room for a suffix such as " 2" within the 64-character limit on Member names. */

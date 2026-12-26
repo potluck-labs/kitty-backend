@@ -2,10 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { GroupsFrontDesk } from '../../groups/application/front-desk.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import type { Id } from '../../shared/ids.js';
+import { NotBuilt } from '../../shared/not-built.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
 import { checkSettlement, type SettlementFields } from '../domain/loan-and-settlement.js';
-import { NotBuilt } from './not-built.js';
 
 export interface RecordSettlementRequest extends SettlementFields {
   readonly userId: Id;
