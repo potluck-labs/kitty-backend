@@ -61,7 +61,7 @@ export class UsersFrontDesk {
 
   /**
    * Holds the acting User until the unit of work ends (local ADR 0008), for a use case that
-   * checks a rule on what they have, such as at most 50 Groups. Call it before anything else in
+   * checks a rule on what they have, such as how many Groups they are in. Call it before anything else in
    * the unit of work.
    */
   async lockUser(userId: Id): Promise<void> {

@@ -1,7 +1,7 @@
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
 import { validNameKey } from '../../shared/name-rules.js';
-import { LimitReached, ValidationFailed } from '../../shared/refusals.js';
+import { LimitReached, NotFound, ValidationFailed } from '../../shared/refusals.js';
 
 /** The name every Personal Group gets. The contract reserves it. */
 export const PERSONAL_GROUP_NAME = 'Personal';
@@ -90,6 +90,17 @@ function personalMember(currentGroups: readonly Group[], userId: Id): Member {
   // Every User has a Personal Group for good, so this is a bug in the backend.
   if (member === undefined) throw new Error('The User is not a Member of a Personal Group.');
   return member;
+}
+
+/**
+ * The Group, for a User who is a current Member of it. Throws `NotFound` for anyone else, and when
+ * there is no Group, so the two look the same to them.
+ */
+export function groupOfMember(group: Group | undefined, userId: Id): Group {
+  if (group === undefined || !group.members.some((member) => member.userId === userId)) {
+    throw new NotFound();
+  }
+  return group;
 }
 
 /** Leaves room for a suffix such as " 2" within the 64-character limit on Member names. */

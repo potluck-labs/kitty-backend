@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Id } from '../../shared/ids.js';
-import { NotFound } from '../../shared/refusals.js';
+import { groupOfMember } from '../domain/group.js';
 import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
 import { type GroupView, groupView } from './group-view.js';
 
@@ -15,10 +15,6 @@ export class GetGroup {
   constructor(@Inject(GROUP_REPOSITORY) private readonly groups: GroupRepository) {}
 
   async execute({ userId, groupId }: GetGroupRequest): Promise<GroupView> {
-    const group = await this.groups.findById(groupId);
-    if (group === undefined || !group.members.some((member) => member.userId === userId)) {
-      throw new NotFound();
-    }
-    return groupView(group);
+    return groupView(groupOfMember(await this.groups.findById(groupId), userId));
   }
 }
