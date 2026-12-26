@@ -15,6 +15,17 @@ interface SignUpIds {
   untrackedMoneyId: string;
 }
 
+/** A signed-up User's Book and the ids of its Ledger accounts. */
+interface Book extends SignUpIds {
+  bookId: string;
+  openingBalanceId: string;
+  incomeId: string;
+  correctionId: string;
+  bankId: string;
+  bankLedgerAccountId: string;
+  untrackedMoneyLedgerAccountId: string;
+}
+
 describe('the schema', () => {
   let postgres: StartedPostgreSqlContainer;
   let owner: Kysely<Database>;
@@ -83,13 +94,19 @@ describe('the schema', () => {
 
     expect(rows).toEqual(
       [
+        'account_openings',
         'accounts',
+        'books',
         'categories',
         'channel_identities',
         'groups',
         'idempotent_responses',
+        'ledger_accounts',
         'members',
         'notice_acceptances',
+        'postings',
+        'transaction_revisions',
+        'transactions',
         'users',
       ].map((tablename) => ({ tablename, tableowner: 'kitty_owner' })),
     );
@@ -385,6 +402,289 @@ describe('the schema', () => {
     }
   });
 
+  describe('the ledger', () => {
+    it('lets kitty_app add a Posting, but never change or delete one', async () => {
+      const book = await openBook(await signUp());
+      const { postingIds } = await recordTransaction(book, 'income', [
+        { ledgerAccountId: book.bankLedgerAccountId, amount: 250000 },
+        { ledgerAccountId: book.incomeId, amount: -250000 },
+      ]);
+      const postingId = postingIds[0] ?? '';
+
+      await expect(
+        app.updateTable('postings').set({ amount: 1 }).where('id', '=', postingId).execute(),
+      ).rejects.toThrow(/permission denied for table postings/);
+      await expect(
+        app.deleteFrom('postings').where('id', '=', postingId).execute(),
+      ).rejects.toThrow(/permission denied for table postings/);
+    });
+
+    it("refuses a Ledger account for an Account that doesn't exist", async () => {
+      const book = await openBook(await signUp());
+
+      await expect(
+        app
+          .insertInto('ledger_accounts')
+          .values({ id: uuidv7(), book_id: book.bookId, kind: 'account', account_id: uuidv7() })
+          .execute(),
+      ).rejects.toMatchObject({ constraint: 'ledger_accounts_account_id_fkey' });
+    });
+
+    it("refuses a Posting on an Account that doesn't exist, since it names one only through a Ledger account", async () => {
+      const book = await openBook(await signUp());
+      const missingAccountId = uuidv7();
+
+      await expect(
+        recordTransaction(book, 'income', [
+          { ledgerAccountId: missingAccountId, amount: 5000 },
+          { ledgerAccountId: book.incomeId, amount: -5000 },
+        ]),
+      ).rejects.toMatchObject({ constraint: 'postings_ledger_account_id_fkey' });
+    });
+
+    it("records an opening balance as Postings on the Account's opening, not on a Transaction", async () => {
+      const book = await openBook(await signUp());
+      const { openingId } = await recordOpeningBalance(book, 15000);
+
+      const postings = await app
+        .selectFrom('postings')
+        .select(['ledger_account_id', 'amount', 'transaction_id'])
+        .where('account_opening_id', '=', openingId)
+        .orderBy('amount')
+        .execute();
+      expect(postings).toEqual([
+        { ledger_account_id: book.openingBalanceId, amount: -15000, transaction_id: null },
+        { ledger_account_id: book.bankLedgerAccountId, amount: 15000, transaction_id: null },
+      ]);
+    });
+
+    it('takes an opening balance of 0, but no Posting of 0 on a Transaction', async () => {
+      const book = await openBook(await signUp());
+
+      const { openingId } = await recordOpeningBalance(book, 0);
+
+      const postings = await app
+        .selectFrom('postings')
+        .select('amount')
+        .where('account_opening_id', '=', openingId)
+        .execute();
+      expect(postings).toEqual([{ amount: 0 }, { amount: 0 }]);
+      await expect(recordIncome(book, 0)).rejects.toMatchObject({
+        constraint: 'postings_zero_only_on_an_opening',
+      });
+    });
+
+    it('refuses a second opening for one Account', async () => {
+      const book = await openBook(await signUp());
+      await recordOpeningBalance(book, 15000);
+
+      await expect(recordOpeningBalance(book, 20000)).rejects.toMatchObject({
+        constraint: 'account_openings_account_id_key',
+      });
+    });
+
+    it("refuses an opening whose Postings don't sum to zero, at commit", async () => {
+      const book = await openBook(await signUp());
+
+      await expect(
+        recordOpening(book, [
+          { ledgerAccountId: book.bankLedgerAccountId, amount: 15000 },
+          { ledgerAccountId: book.openingBalanceId, amount: -14000 },
+        ]),
+      ).rejects.toMatchObject({ constraint: 'postings_sum_to_zero_per_book' });
+    });
+
+    it('refuses a Posting that belongs to both a revision and an opening', async () => {
+      const book = await openBook(await signUp());
+      const { transactionId } = await recordTransaction(book, 'income', [
+        { ledgerAccountId: book.bankLedgerAccountId, amount: 1000 },
+        { ledgerAccountId: book.incomeId, amount: -1000 },
+      ]);
+      const { openingId } = await recordOpeningBalance(book, 15000);
+
+      await expect(
+        app
+          .insertInto('postings')
+          .values({
+            id: uuidv7(),
+            transaction_id: transactionId,
+            revision_number: 1,
+            account_opening_id: openingId,
+            ledger_account_id: book.bankLedgerAccountId,
+            amount: 1,
+          })
+          .execute(),
+      ).rejects.toMatchObject({ constraint: 'postings_one_parent' });
+    });
+
+    it('refuses a Posting that belongs to neither a revision nor an opening', async () => {
+      const book = await openBook(await signUp());
+
+      await expect(
+        app
+          .insertInto('postings')
+          .values({ id: uuidv7(), ledger_account_id: book.bankLedgerAccountId, amount: 1 })
+          .execute(),
+      ).rejects.toMatchObject({ constraint: 'postings_one_parent' });
+    });
+
+    it('refuses a Posting on an opening that says it is part of a correction', async () => {
+      const book = await openBook(await signUp());
+      const { openingId } = await recordOpeningBalance(book, 15000);
+
+      await expect(
+        app
+          .insertInto('postings')
+          .values({
+            id: uuidv7(),
+            account_opening_id: openingId,
+            ledger_account_id: book.bankLedgerAccountId,
+            amount: 1,
+            is_correction: true,
+          })
+          .execute(),
+      ).rejects.toMatchObject({ constraint: 'postings_correction_only_on_a_transaction' });
+    });
+
+    it("refuses a revision whose Postings in one Book don't sum to zero, at commit", async () => {
+      const book = await openBook(await signUp());
+
+      await expect(
+        recordTransaction(book, 'income', [
+          { ledgerAccountId: book.bankLedgerAccountId, amount: 250000 },
+          { ledgerAccountId: book.incomeId, amount: -240000 },
+        ]),
+      ).rejects.toMatchObject({ constraint: 'postings_sum_to_zero_per_book' });
+    });
+
+    it("checks each Book's Postings on a revision on their own", async () => {
+      const ana = await openBook(await signUp());
+      const ben = await openBook(await signUp());
+
+      await expect(
+        recordTransaction(ana, 'income', [
+          { ledgerAccountId: ana.bankLedgerAccountId, amount: 1000 },
+          { ledgerAccountId: ben.incomeId, amount: -1000 },
+        ]),
+      ).rejects.toMatchObject({ constraint: 'postings_sum_to_zero_per_book' });
+    });
+
+    it('lets kitty_app mark a Transaction deleted, and change nothing else on it', async () => {
+      const book = await openBook(await signUp());
+      const { transactionId } = await recordIncome(book, 250000);
+
+      await app
+        .updateTable('transactions')
+        .set({ deleted_at: new Date() })
+        .where('id', '=', transactionId)
+        .execute();
+      await expect(
+        app
+          .updateTable('transactions')
+          .set({ kind: 'income' })
+          .where('id', '=', transactionId)
+          .execute(),
+      ).rejects.toThrow(/permission denied for table transactions/);
+    });
+
+    it("doesn't let kitty_app change a revision", async () => {
+      const book = await openBook(await signUp());
+      const { transactionId } = await recordIncome(book, 250000);
+
+      await expect(
+        app
+          .updateTable('transaction_revisions')
+          .set({ note: 'later' })
+          .where('transaction_id', '=', transactionId)
+          .execute(),
+      ).rejects.toThrow(/permission denied for table transaction_revisions/);
+    });
+
+    it('records an Income with no Group, so no Member recorded it or wrote its revision', async () => {
+      const book = await openBook(await signUp());
+
+      const { transactionId } = await recordIncome(book, 250000);
+
+      const recorded = await app
+        .selectFrom('transactions')
+        .innerJoin('transaction_revisions', 'transaction_id', 'id')
+        .select(['kind', 'group_id', 'recorded_by_member_id', 'author_member_id'])
+        .where('id', '=', transactionId)
+        .execute();
+      expect(recorded).toEqual([
+        { kind: 'income', group_id: null, recorded_by_member_id: null, author_member_id: null },
+      ]);
+    });
+
+    it.each(['income', 'transfer'])(
+      'takes a Transaction of kind %s only with no Group and no Member',
+      async (kind) => {
+        const { personalGroupId, memberId } = await signUp();
+        const refused = { constraint: 'transactions_no_group_only_on_transfers_and_income' };
+
+        await insertTransaction({ kind });
+
+        await expect(
+          insertTransaction({ kind, groupId: personalGroupId, memberId }),
+        ).rejects.toMatchObject(refused);
+        await expect(insertTransaction({ kind, groupId: personalGroupId })).rejects.toMatchObject(
+          refused,
+        );
+        await expect(insertTransaction({ kind, memberId })).rejects.toMatchObject(refused);
+      },
+    );
+
+    it.each(['expense', 'loan', 'settlement'])(
+      'takes a Transaction of kind %s only with its Group and the Member who recorded it',
+      async (kind) => {
+        const { personalGroupId, memberId } = await signUp();
+        const refused = { constraint: 'transactions_no_group_only_on_transfers_and_income' };
+
+        await insertTransaction({ kind, groupId: personalGroupId, memberId });
+
+        await expect(insertTransaction({ kind })).rejects.toMatchObject(refused);
+        await expect(insertTransaction({ kind, groupId: personalGroupId })).rejects.toMatchObject(
+          refused,
+        );
+        await expect(insertTransaction({ kind, memberId })).rejects.toMatchObject(refused);
+      },
+    );
+
+    it("doesn't let kitty_app change when an Account opened", async () => {
+      const { untrackedMoneyId } = await signUp();
+
+      await expect(
+        app
+          .updateTable('accounts')
+          .set({ opened_at: new Date() })
+          .where('id', '=', untrackedMoneyId)
+          .execute(),
+      ).rejects.toThrow(/permission denied for table accounts/);
+    });
+
+    it('refuses a second Opening balance Ledger account in a Book', async () => {
+      const book = await openBook(await signUp());
+
+      await expect(
+        app
+          .insertInto('ledger_accounts')
+          .values({ id: uuidv7(), book_id: book.bookId, kind: 'opening_balance' })
+          .execute(),
+      ).rejects.toMatchObject({ constraint: 'ledger_accounts_one_of_each_kind_per_book' });
+    });
+
+    it('indexes the Transaction date, which statistics query by range', async () => {
+      const { rows } = await sql<{ indexdef: string }>`
+        select indexdef from pg_indexes
+        where schemaname = 'public' and tablename = 'transaction_revisions'
+      `.execute(owner);
+
+      expect(rows.map(({ indexdef }) => indexdef)).toContainEqual(
+        expect.stringMatching(/USING btree \(happened_on\)$/),
+      );
+    });
+  });
+
   let nextChannelUserId = 5000;
 
   /** Writes what sign-up writes, in one transaction, as kitty_app. */
@@ -532,6 +832,161 @@ describe('the schema', () => {
       })
       .execute();
     return groupId;
+  }
+
+  /**
+   * A User's Book, with its Opening balance, Income, and Correction Ledger accounts, a Bank
+   * Account, and a Ledger account for Bank and for Untracked money.
+   */
+  async function openBook(user: SignUpIds): Promise<Book> {
+    const bankId = await addAccount(user.userId, { name: 'Bank' });
+    const book: Book = {
+      ...user,
+      bookId: uuidv7(),
+      openingBalanceId: uuidv7(),
+      incomeId: uuidv7(),
+      correctionId: uuidv7(),
+      bankId,
+      bankLedgerAccountId: uuidv7(),
+      untrackedMoneyLedgerAccountId: uuidv7(),
+    };
+    await app.transaction().execute(async (trx) => {
+      await trx.insertInto('books').values({ id: book.bookId, user_id: user.userId }).execute();
+      await trx
+        .insertInto('ledger_accounts')
+        .values([
+          { id: book.openingBalanceId, book_id: book.bookId, kind: 'opening_balance' },
+          { id: book.incomeId, book_id: book.bookId, kind: 'income' },
+          { id: book.correctionId, book_id: book.bookId, kind: 'correction' },
+          {
+            id: book.bankLedgerAccountId,
+            book_id: book.bookId,
+            kind: 'account',
+            account_id: bankId,
+          },
+          {
+            id: book.untrackedMoneyLedgerAccountId,
+            book_id: book.bookId,
+            kind: 'account',
+            account_id: user.untrackedMoneyId,
+          },
+        ])
+        .execute();
+    });
+    return book;
+  }
+
+  /** Bank's opening balance: a Posting on Bank and one against the Opening balance account. */
+  function recordOpeningBalance(book: Book, amount: number) {
+    return recordOpening(book, [
+      { ledgerAccountId: book.bankLedgerAccountId, amount },
+      { ledgerAccountId: book.openingBalanceId, amount: -amount },
+    ]);
+  }
+
+  /** Bank's opening, with these Postings, in its own transaction. */
+  async function recordOpening(
+    book: Book,
+    postings: { ledgerAccountId: string; amount: number }[],
+  ): Promise<{ openingId: string }> {
+    const openingId = uuidv7();
+    await app.transaction().execute(async (trx) => {
+      await trx
+        .insertInto('account_openings')
+        .values({ id: openingId, account_id: book.bankId, opened_on: '2026-12-24' })
+        .execute();
+      await trx
+        .insertInto('postings')
+        .values(
+          postings.map(({ ledgerAccountId, amount }) => ({
+            id: uuidv7(),
+            account_opening_id: openingId,
+            ledger_account_id: ledgerAccountId,
+            amount,
+          })),
+        )
+        .execute();
+    });
+    return { openingId };
+  }
+
+  /** Income into Bank. */
+  function recordIncome(book: Book, amount: number) {
+    return recordTransaction(book, 'income', [
+      { ledgerAccountId: book.bankLedgerAccountId, amount },
+      { ledgerAccountId: book.incomeId, amount: -amount },
+    ]);
+  }
+
+  /** A Transaction alone, with no revision and no Postings. */
+  function insertTransaction({
+    kind,
+    groupId = null,
+    memberId = null,
+  }: {
+    kind: string;
+    groupId?: string | null;
+    memberId?: string | null;
+  }) {
+    return app
+      .insertInto('transactions')
+      .values({
+        id: uuidv7(),
+        kind,
+        group_id: groupId,
+        recorded_by_member_id: memberId,
+        recorded_at: new Date(),
+      })
+      .execute();
+  }
+
+  /**
+   * A Transaction with no Group, with its first revision and these Postings. It runs in its own
+   * transaction unless it gets one.
+   */
+  async function recordTransaction(
+    book: Book,
+    kind: string,
+    postings: { ledgerAccountId: string; amount: number }[],
+    inTransaction?: Kysely<Database>,
+  ): Promise<{ transactionId: string; postingIds: string[] }> {
+    const transactionId = uuidv7();
+    const postingIds = postings.map(() => uuidv7());
+    const now = new Date();
+    const write = async (trx: Kysely<Database>) => {
+      await trx
+        .insertInto('transactions')
+        .values({
+          id: transactionId,
+          kind,
+          recorded_at: now,
+        })
+        .execute();
+      await trx
+        .insertInto('transaction_revisions')
+        .values({
+          transaction_id: transactionId,
+          number: 1,
+          recorded_at: now,
+          happened_at: now,
+          happened_on: '2026-12-24',
+        })
+        .execute();
+      await trx
+        .insertInto('postings')
+        .values(
+          postings.map(({ ledgerAccountId, amount }, index) => ({
+            id: postingIds[index] ?? '',
+            transaction_id: transactionId,
+            revision_number: 1,
+            ledger_account_id: ledgerAccountId,
+            amount,
+          })),
+        )
+        .execute();
+    };
+    await (inTransaction ? write(inTransaction) : app.transaction().execute(write));
+    return { transactionId, postingIds };
   }
 
   async function addMember(groupId: string, userId: string, name: string): Promise<string> {

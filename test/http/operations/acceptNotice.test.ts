@@ -1,22 +1,11 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SignUp } from '../../../src/users/application/sign-up.js';
+import { headersFor, newActor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
-import { startApp, TEST_CHANNEL_API_KEY } from '../../support/app.js';
+import { startApp } from '../../support/app.js';
+import { withNoticeVersion2 } from '../../support/notices.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
-
-/** Each test uses its own actor, so the tests don't depend on each other. */
-let nextActor = 6_000_001;
-
-function headersFor(actor: string, idempotencyKey: string = `tg:${actor}:notice`) {
-  return {
-    Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`,
-    'Kitty-Actor': actor,
-    'Kitty-Actor-Username': `user${actor}`,
-    'Idempotency-Key': idempotencyKey,
-  };
-}
 
 describe('POST /v1/me/notice-acceptances', () => {
   let postgres: StartedPostgreSqlContainer;
@@ -33,27 +22,11 @@ describe('POST /v1/me/notice-acceptances', () => {
     await postgres.stop();
   });
 
-  /**
-   * Signs up a new actor who accepted notice version 1, the current one. Not over HTTP, because
-   * this file may only call `acceptNotice`.
-   */
-  async function signedUpActor(): Promise<string> {
-    const actor = String(nextActor++);
-    await app.get(SignUp, { strict: false }).execute({
-      channel: 'telegram',
-      channelUserId: actor,
-      username: `user${actor}`,
-      noticeVersion: 1,
-      firstName: 'Ana',
-    });
-    return actor;
-  }
-
   it('refuses an actor who has not signed up with 403 actor_not_registered', async () => {
-    const actor = String(nextActor++);
+    const actor = newActor();
 
     const response = await callOperation(app, 'acceptNotice', {
-      headers: headersFor(actor),
+      headers: headersFor(actor, `tg:${actor}:notice`),
       body: { version: 1 },
     });
 
@@ -62,10 +35,10 @@ describe('POST /v1/me/notice-acceptances', () => {
   });
 
   it('refuses a version that is not the current one with 422 notice_version_outdated', async () => {
-    const actor = await signedUpActor();
+    const { actor } = await signedUpActor(app);
 
     const response = await callOperation(app, 'acceptNotice', {
-      headers: headersFor(actor),
+      headers: headersFor(actor, `tg:${actor}:notice`),
       body: { version: 2 },
     });
 
@@ -79,12 +52,26 @@ describe('POST /v1/me/notice-acceptances', () => {
 
   // Only version 1 ships, and sign-up accepted it. The adapter test accepts a newer version.
   it('accepts the version the User already accepted with 204', async () => {
-    const actor = await signedUpActor();
+    const { actor } = await signedUpActor(app);
 
     const response = await callOperation(app, 'acceptNotice', {
-      headers: headersFor(actor),
+      headers: headersFor(actor, `tg:${actor}:notice`),
       body: { version: 1 },
     });
+
+    expect(response.status).toBe(204);
+  });
+
+  // The route is exempt from notice_not_accepted, so a User whose notice is outdated can accept.
+  it('accepts the new version from a User on an older version with 204', async () => {
+    const { actor } = await signedUpActor(app);
+
+    const response = await withNoticeVersion2(app, () =>
+      callOperation(app, 'acceptNotice', {
+        headers: headersFor(actor, `tg:${actor}:notice`),
+        body: { version: 2 },
+      }),
+    );
 
     expect(response.status).toBe(204);
   });

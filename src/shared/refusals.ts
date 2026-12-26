@@ -12,6 +12,48 @@ export class Conflict extends Error {
   }
 }
 
+/** The request would go over a limit. Becomes `409 limit_reached` with the contract's `limit`. */
+export class LimitReached extends Conflict {
+  constructor(readonly limit: string) {
+    super('limit_reached', 'The request would go over a limit.');
+    this.name = 'LimitReached';
+  }
+}
+
+/**
+ * The request names a Closed Account where only an open one will do. Becomes
+ * `409 account_closed`. It isn't in the users module, because a Transaction that names a Closed
+ * Account gets it too.
+ */
+export class AccountClosed extends Conflict {
+  constructor() {
+    super('account_closed', 'The Account is closed.');
+    this.name = 'AccountClosed';
+  }
+}
+
+/**
+ * Something the request names doesn't exist, or the User can't see it. Becomes `404 not_found`.
+ * It doesn't say which of the two, because that would tell the User about someone else's data.
+ */
+export class NotFound extends Error {
+  constructor() {
+    super("Something the request names doesn't exist, or the User can't see it.");
+    this.name = 'NotFound';
+  }
+}
+
+/**
+ * The User sees everything the request names, but a rule doesn't let them do this with it. Becomes
+ * `403 not_permitted`.
+ */
+export class NotPermitted extends Error {
+  constructor() {
+    super("The User isn't allowed to do this.");
+    this.name = 'NotPermitted';
+  }
+}
+
 /** One request field that failed, with the contract's name for the field and its code. */
 export interface FieldError {
   readonly field: string;

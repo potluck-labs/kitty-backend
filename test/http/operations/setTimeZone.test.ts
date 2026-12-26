@@ -1,0 +1,84 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { headersFor, newActor, signedUpActor } from '../../support/actors.js';
+import { callOperation } from '../../support/api.js';
+import { startApp } from '../../support/app.js';
+import { withNoticeVersion2 } from '../../support/notices.js';
+import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
+
+describe('PUT /v1/me/time-zone', () => {
+  let postgres: StartedPostgreSqlContainer;
+  let app: NestExpressApplication;
+
+  beforeAll(async () => {
+    postgres = await startPostgres();
+    await migrate(postgres);
+    app = await startApp({ databaseUrl: await appDatabaseUrl(postgres) });
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await postgres.stop();
+  });
+
+  it('sets the time zone with 204', async () => {
+    const { actor } = await signedUpActor(app);
+
+    const response = await callOperation(app, 'setTimeZone', {
+      headers: headersFor(actor, `tg:${actor}:time-zone`),
+      body: { time_zone: 'Europe/Lisbon' },
+    });
+
+    expect(response.status).toBe(204);
+  });
+
+  it.each(['Mars/Olympus', '+01:00', ''])(
+    'refuses "%s" with 422 time_zone_unknown',
+    async (timeZone) => {
+      const { actor } = await signedUpActor(app);
+
+      const response = await callOperation(app, 'setTimeZone', {
+        headers: headersFor(actor, `tg:${actor}:time-zone`),
+        body: { time_zone: timeZone },
+      });
+
+      expect(response.status).toBe(422);
+      expect(response.body).toMatchObject({
+        status: 422,
+        code: 'validation_failed',
+        errors: [{ field: 'time_zone', code: 'time_zone_unknown' }],
+      });
+    },
+  );
+
+  it('refuses an actor who has not signed up with 403 actor_not_registered', async () => {
+    const actor = newActor();
+
+    const response = await callOperation(app, 'setTimeZone', {
+      headers: headersFor(actor, `tg:${actor}:time-zone`),
+      body: { time_zone: 'Europe/Lisbon' },
+    });
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({ status: 403, code: 'actor_not_registered' });
+  });
+
+  it('refuses a User who accepted only an older notice with 403 notice_not_accepted', async () => {
+    const { actor } = await signedUpActor(app);
+
+    const response = await withNoticeVersion2(app, () =>
+      callOperation(app, 'setTimeZone', {
+        headers: headersFor(actor, `tg:${actor}:time-zone`),
+        body: { time_zone: 'Europe/Lisbon' },
+      }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({
+      status: 403,
+      code: 'notice_not_accepted',
+      current_version: 2,
+    });
+  });
+});

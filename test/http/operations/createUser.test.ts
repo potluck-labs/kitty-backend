@@ -3,21 +3,10 @@ import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, type Database } from '../../../src/database/database.js';
+import { headersFor, newActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
-import { startApp, TEST_CHANNEL_API_KEY } from '../../support/app.js';
+import { startApp } from '../../support/app.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
-
-/** Each test signs up its own actor, so the tests don't depend on each other. */
-let nextActor = 5_000_001;
-
-function headersFor(actor: string, idempotencyKey: string = `tg:${actor}:1`) {
-  return {
-    Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`,
-    'Kitty-Actor': actor,
-    'Kitty-Actor-Username': `user${actor}`,
-    'Idempotency-Key': idempotencyKey,
-  };
-}
 
 /** The headers without one of them. */
 function without(headers: Record<string, string>, name: string): Record<string, string> {
@@ -77,7 +66,7 @@ describe('POST /v1/users', () => {
 
   describe("the actor's username", () => {
     it('moves to the actor who signs up with it, off the one who had it before', async () => {
-      const [ana, bea] = [String(nextActor++), String(nextActor++)];
+      const [ana, bea] = [newActor(), newActor()];
 
       await callOperation(app, 'createUser', {
         headers: headersAs(ana, 'ana', `tg:${ana}:1`),
@@ -94,7 +83,7 @@ describe('POST /v1/users', () => {
     });
 
     it('is kept even when the request then fails, such as a second sign-up', async () => {
-      const ana = String(nextActor++);
+      const ana = newActor();
 
       await callOperation(app, 'createUser', {
         headers: headersAs(ana, 'ana', `tg:${ana}:1`),
@@ -110,7 +99,7 @@ describe('POST /v1/users', () => {
     });
 
     it('is kept even when the body breaks the contract, which gets 400', async () => {
-      const ana = String(nextActor++);
+      const ana = newActor();
 
       await callOperation(app, 'createUser', {
         headers: headersAs(ana, 'ana', `tg:${ana}:1`),
@@ -126,7 +115,7 @@ describe('POST /v1/users', () => {
     });
 
     it('is not kept when the headers break the contract', async () => {
-      const ana = String(nextActor++);
+      const ana = newActor();
 
       await callOperation(app, 'createUser', {
         headers: headersAs(ana, 'ana', `tg:${ana}:1`),
@@ -142,7 +131,7 @@ describe('POST /v1/users', () => {
     });
 
     it('is cleared by a request without Kitty-Actor-Username', async () => {
-      const ana = String(nextActor++);
+      const ana = newActor();
 
       await callOperation(app, 'createUser', {
         headers: headersAs(ana, 'ana', `tg:${ana}:1`),
@@ -158,10 +147,10 @@ describe('POST /v1/users', () => {
   });
 
   it('signs up the actor with 201, then refuses the same actor with 409 already_registered', async () => {
-    const actor = String(nextActor++);
+    const actor = newActor();
 
     const created = await callOperation(app, 'createUser', {
-      headers: headersFor(actor),
+      headers: headersFor(actor, `tg:${actor}:1`),
       body: anaAgrees,
     });
     const again = await callOperation(app, 'createUser', {
@@ -176,8 +165,8 @@ describe('POST /v1/users', () => {
   });
 
   it('signs up an actor with no username', async () => {
-    const actor = String(nextActor++);
-    const headers = without(headersFor(actor), 'Kitty-Actor-Username');
+    const actor = newActor();
+    const headers = without(headersFor(actor, `tg:${actor}:1`), 'Kitty-Actor-Username');
 
     const response = await callOperation(app, 'createUser', { headers, body: anaAgrees });
 
@@ -186,10 +175,10 @@ describe('POST /v1/users', () => {
   });
 
   it('refuses a notice version that is not the current one with 422 notice_version_outdated', async () => {
-    const actor = String(nextActor++);
+    const actor = newActor();
 
     const response = await callOperation(app, 'createUser', {
-      headers: headersFor(actor),
+      headers: headersFor(actor, `tg:${actor}:1`),
       body: { ...anaAgrees, notice_version: 2 },
     });
 
@@ -202,7 +191,8 @@ describe('POST /v1/users', () => {
   });
 
   it('refuses a request without Kitty-Actor with 400 invalid_request', async () => {
-    const headers = without(headersFor(String(nextActor++)), 'Kitty-Actor');
+    const actor = newActor();
+    const headers = without(headersFor(actor, `tg:${actor}:1`), 'Kitty-Actor');
 
     const response = await callOperation(app, 'createUser', { headers, body: anaAgrees });
 
@@ -211,7 +201,7 @@ describe('POST /v1/users', () => {
   });
 
   it('creates one User for two sign-ups of the same actor at once, such as a double tap', async () => {
-    const actor = String(nextActor++);
+    const actor = newActor();
 
     const responses = await Promise.all(
       ['tg:cb:1', 'tg:cb:2'].map((key) =>
@@ -226,14 +216,14 @@ describe('POST /v1/users', () => {
 
   describe('with an Idempotency-Key used before', () => {
     it('replays the first response to a retry with the same key and body, and signs up once', async () => {
-      const actor = String(nextActor++);
+      const actor = newActor();
 
       const first = await callOperation(app, 'createUser', {
-        headers: headersFor(actor),
+        headers: headersFor(actor, `tg:${actor}:1`),
         body: anaAgrees,
       });
       const retry = await callOperation(app, 'createUser', {
-        headers: headersFor(actor),
+        headers: headersFor(actor, `tg:${actor}:1`),
         body: anaAgrees,
       });
 
@@ -244,11 +234,14 @@ describe('POST /v1/users', () => {
     });
 
     it('refuses the same key with a different body with 422 idempotency_key_reused', async () => {
-      const actor = String(nextActor++);
+      const actor = newActor();
 
-      await callOperation(app, 'createUser', { headers: headersFor(actor), body: anaAgrees });
+      await callOperation(app, 'createUser', {
+        headers: headersFor(actor, `tg:${actor}:1`),
+        body: anaAgrees,
+      });
       const reused = await callOperation(app, 'createUser', {
-        headers: headersFor(actor),
+        headers: headersFor(actor, `tg:${actor}:1`),
         body: { ...anaAgrees, first_name: 'Anna' },
       });
 
@@ -257,7 +250,7 @@ describe('POST /v1/users', () => {
     });
 
     it('refuses a key whose first request still runs with 409 request_in_progress', async () => {
-      const actor = String(nextActor++);
+      const actor = newActor();
       // A request that has claimed the key and not finished. Over HTTP, a request can't be
       // held open at that point.
       await database
@@ -272,7 +265,7 @@ describe('POST /v1/users', () => {
         .execute();
 
       const response = await callOperation(app, 'createUser', {
-        headers: headersFor(actor),
+        headers: headersFor(actor, `tg:${actor}:1`),
         body: anaAgrees,
       });
 

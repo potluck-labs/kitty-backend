@@ -15,6 +15,17 @@ export class ActorNotRegistered extends Error {
 }
 
 /**
+ * The acting User hasn't accepted the privacy notice in force, on a route not marked with
+ * `NoticeExempt`. Becomes `403 notice_not_accepted` with `current_version`.
+ */
+export class NoticeNotAccepted extends Error {
+  constructor(readonly currentVersion: number) {
+    super('The User has not accepted the current privacy notice.');
+    this.name = 'NoticeNotAccepted';
+  }
+}
+
+/**
  * The body, parameters, or headers don't match `contracts/channel-api.yaml`, which is a bug in
  * the Channel. Becomes `400 invalid_request`. The message names what is wrong only with the
  * contract's own names, never with a value or a name from the request, because either can be a

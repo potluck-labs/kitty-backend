@@ -76,6 +76,10 @@ jobs:
   docker:
     name: Docker image build
     runs-on: ubuntu-24.04
+    env:
+      IMAGE: kitty-backend:ci
+      # The IANA time zone data that contracts/channel-api.yaml names. It comes with the Node release.
+      EXPECTED_TZ: 2026e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -83,8 +87,17 @@ jobs:
         with:
           context: .
           push: false
+          load: true
+          tags: ${{ env.IMAGE }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Fail if Node in the image has other time zone data than the contract names
+        run: |
+          tz="$(docker run --rm "$IMAGE" node -p process.versions.tz)"
+          if [ "$tz" != "$EXPECTED_TZ" ]; then
+            echo "::error::Node in the image reports time zone data $tz, the contract names $EXPECTED_TZ."
+            exit 1
+          fi
 
   deploy-files:
     name: Deploy files

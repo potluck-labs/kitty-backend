@@ -6,7 +6,10 @@ import type { Response } from 'express';
  */
 export interface HttpResponse {
   status: number;
-  /** Lowercase header names. Express adds `Content-Length` and `ETag` from the body. */
+  /**
+   * Lowercase header names. Express adds `Content-Length` from the body, and an `ETag` when
+   * there is none here.
+   */
   headers: Readonly<Record<string, string>>;
   /** Empty for a response with no body. */
   body: string;

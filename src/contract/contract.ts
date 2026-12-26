@@ -8,6 +8,8 @@ import { CONTRACT_PATH, readApiVersion } from './api-version.js';
 const addFormats = addFormatsModule as unknown as typeof addFormatsModule.default;
 
 const SCHEMA_ID = 'channel-api.yaml';
+/** The format `uuid` without the `urn:uuid:` that ajv-formats allows, which Postgres can't read. */
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const;
 
 export type HttpMethod = (typeof METHODS)[number];
@@ -271,6 +273,7 @@ export class Contract {
 function createAjv(document: JsonObject, { coerceTypes }: { coerceTypes: boolean }): Ajv2020 {
   const ajv = new Ajv2020({ strict: false, allErrors: true, coerceTypes });
   addFormats(ajv);
+  ajv.addFormat('uuid', UUID);
   ajv.addSchema({ ...document, $id: SCHEMA_ID });
   return ajv;
 }

@@ -1,8 +1,49 @@
 import { describe, expect, it } from 'vitest';
 import { contract } from '../support/contract.js';
 
-const version = { 'kitty-api-version': '1.0.0' };
+const version = { 'kitty-api-version': '1.2.0' };
 const problemJson = { ...version, 'content-type': 'application/problem+json; charset=utf-8' };
+
+const ID = '01941f29-7c00-7aaa-8bbb-cccccccccccc';
+
+describe('contract.checkRequest', () => {
+  /** The messages about a `PATCH` of the Account with this id, sent with a good body. */
+  function checkPath(accountId: string) {
+    return contract.checkRequest(
+      'updateAccount',
+      request({ account_id: accountId }, { name: 'Bank' }),
+    );
+  }
+
+  /** The messages about choosing the Account with this id as the Default Account. */
+  function checkBody(accountId: string) {
+    return contract.checkRequest('setDefaultAccount', request({}, { account_id: accountId }));
+  }
+
+  function request(params: Record<string, string>, body: unknown) {
+    return {
+      params,
+      query: {},
+      headers: { 'kitty-actor': '1001', 'idempotency-key': ID },
+      hasBody: true,
+      mediaType: 'application/json',
+      body,
+    };
+  }
+
+  it('accepts a plain UUID as an id in the path and in the body', () => {
+    expect(checkPath(ID)).toEqual([]);
+    expect(checkBody(ID)).toEqual([]);
+  });
+
+  // ajv-formats allows it as the format `uuid`, but Postgres can't read it.
+  it('refuses an id written as a URN in the path and in the body', () => {
+    const urn = `urn:uuid:${ID}`;
+
+    expect(checkPath(urn)).toEqual(['The path parameter account_id must match format "uuid".']);
+    expect(checkBody(urn)).toEqual(['The body /account_id must match format "uuid".']);
+  });
+});
 
 describe('contract.checkResponse', () => {
   it('accepts a response that matches the contract', () => {

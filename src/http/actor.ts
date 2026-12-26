@@ -14,7 +14,7 @@ import type { Id } from '../shared/ids.js';
 import { UsersFrontDesk } from '../users/application/front-desk.js';
 import { channelOf } from './api-key.js';
 import { operationOf } from './matched-route.js';
-import { ActorNotRegistered } from './problems.js';
+import { ActorNotRegistered, NoticeNotAccepted } from './problems.js';
 import { parametersOf } from './request-check.guard.js';
 
 /** The acting Channel identity, from the API key and the `Kitty-Actor` headers. */
@@ -27,6 +27,7 @@ export interface ActingIdentity {
 }
 
 const NEEDS_USER = Symbol('NeedsUser');
+const NOTICE_EXEMPT = Symbol('NoticeExempt');
 const USER = Symbol('User');
 
 type ActorRequest = Request & { [USER]?: Id };
@@ -36,6 +37,16 @@ type ActorRequest = Request & { [USER]?: Id };
  * User, and refuses an actor with no User with `403 actor_not_registered`.
  */
 export const NeedsUser = (): MethodDecorator & ClassDecorator => SetMetadata(NEEDS_USER, true);
+
+/**
+ * Declares that a route that needs a User never gets `403 notice_not_accepted`, so a User who
+ * hasn't accepted the privacy notice in force can still call it: accepting the notice, the
+ * export, and Erasure. It matters only on a route marked with `NeedsUser`, because only those get
+ * the notice check. A route without `NeedsUser`, such as reading the notice, signing up, or a
+ * Channel call, never gets the check, so it doesn't take this mark.
+ */
+export const NoticeExempt = (): MethodDecorator & ClassDecorator =>
+  SetMetadata(NOTICE_EXEMPT, true);
 
 /** The acting Channel identity. Only for routes whose operation requires `Kitty-Actor`. */
 export const Actor = createParamDecorator(
@@ -82,7 +93,9 @@ export class ActorUsernameGuard implements CanActivate {
 /**
  * Resolves `Kitty-Actor` to a User through the users front desk (ADR 0007), so use cases receive
  * a User, not a Channel's id. It runs only on routes marked with `NeedsUser`, after the request
- * check, so the header is there.
+ * check, so the header is there. Then, unless the route is marked with `NoticeExempt`, it refuses
+ * a User who hasn't accepted the privacy notice in force with `403 notice_not_accepted`. Guards
+ * run before the idempotency interceptor, so neither refusal is stored for a retry.
  */
 @Injectable()
 export class ActorGuard implements CanActivate {
@@ -92,18 +105,27 @@ export class ActorGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const needsUser = this.reflector.getAllAndOverride<boolean | undefined>(NEEDS_USER, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    if (needsUser !== true) return true;
+    if (!this.isMarked(NEEDS_USER, context)) return true;
 
     const request = context.switchToHttp().getRequest<ActorRequest>();
     const { channel, channelUserId } = actingIdentity(request);
     const userId = await this.users.userIdOf(channel, channelUserId);
     if (userId === undefined) throw new ActorNotRegistered();
+    if (!this.isMarked(NOTICE_EXEMPT, context)) {
+      const currentVersion = await this.users.noticeToAccept(userId);
+      if (currentVersion !== undefined) throw new NoticeNotAccepted(currentVersion);
+    }
     request[USER] = userId;
     return true;
+  }
+
+  private isMarked(mark: symbol, context: ExecutionContext): boolean {
+    return (
+      this.reflector.getAllAndOverride<boolean | undefined>(mark, [
+        context.getHandler(),
+        context.getClass(),
+      ]) === true
+    );
   }
 }
 

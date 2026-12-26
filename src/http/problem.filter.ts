@@ -8,13 +8,21 @@ import {
 import type { Response } from 'express';
 import { reportError } from '../error-tracker.js';
 import { errorName } from '../logging.js';
-import { Conflict, type FieldError, ValidationFailed } from '../shared/refusals.js';
+import {
+  Conflict,
+  type FieldError,
+  LimitReached,
+  NotFound,
+  NotPermitted,
+  ValidationFailed,
+} from '../shared/refusals.js';
 import { type HttpResponse, SendResponse, sendResponse } from './http-response.js';
 import {
   ActorNotRegistered,
   IdempotencyKeyReused,
   InvalidApiKey,
   InvalidRequest,
+  NoticeNotAccepted,
   RequestInProgress,
 } from './problems.js';
 
@@ -25,6 +33,10 @@ export interface Problem {
   status: number;
   code: string;
   detail?: string;
+  /** With `notice_not_accepted`, the privacy notice version in force. */
+  current_version?: number;
+  /** With `limit_reached`, the contract's name of the limit. */
+  limit?: string;
   /** With `validation_failed`, one item for each field that failed. */
   errors?: readonly FieldError[];
 }
@@ -47,7 +59,7 @@ export class ProblemFilter implements ExceptionFilter {
     }
     const problem = problemResponse(error);
     if (problem.status === 500) {
-      // The stack, not the message: a message can quote a value from the request.
+      // The frames of the stack, not the message: a message can quote a value from the request.
       this.logger.error('An unexpected error', {
         error: errorName(error),
         stack: error instanceof Error ? stackFrames(error) : undefined,
@@ -78,11 +90,26 @@ function problemFor(error: unknown): Problem {
   if (error instanceof ActorNotRegistered) {
     return problem(403, 'actor_not_registered', error.message);
   }
+  if (error instanceof NoticeNotAccepted) {
+    return {
+      ...problem(403, 'notice_not_accepted', error.message),
+      current_version: error.currentVersion,
+    };
+  }
   if (error instanceof RequestInProgress) {
     return problem(409, 'request_in_progress', error.message);
   }
   if (error instanceof IdempotencyKeyReused) {
     return problem(422, 'idempotency_key_reused', error.message);
+  }
+  if (error instanceof NotFound) {
+    return problem(404, 'not_found', error.message);
+  }
+  if (error instanceof NotPermitted) {
+    return problem(403, 'not_permitted', error.message);
+  }
+  if (error instanceof LimitReached) {
+    return { ...problem(409, error.code, error.message), limit: error.limit };
   }
   if (error instanceof Conflict) {
     return problem(409, error.code, error.message);
@@ -108,7 +135,15 @@ function problem(status: number, code: string, title: string): Problem {
   return { type: 'about:blank', title, status, code };
 }
 
-/** The stack without its first line, which repeats the message. */
-function stackFrames(error: Error): string | undefined {
-  return error.stack?.split('\n').slice(1).join('\n');
+/**
+ * The frames of the stack, without the error's name and message above them. A line of the message
+ * can look like a frame, so this finds the frames by where the message ends, not by how they look.
+ * It gives none when the stack doesn't begin with the message, such as when the message changed
+ * after the stack was written.
+ */
+function stackFrames({ message, stack = '' }: Error): string | undefined {
+  const messageAt = stack.indexOf(`${message}\n    at `);
+  // Only the error's name comes before the message, on the same line.
+  if (messageAt === -1 || stack.slice(0, messageAt).includes('\n')) return undefined;
+  return stack.slice(messageAt + message.length + 1);
 }

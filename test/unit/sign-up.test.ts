@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
-import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { type SignUpRequest, SignUp } from '../../src/users/application/sign-up.js';
 import {
   countingRandom,
+  fakeLedger,
   fixedClock,
   InMemoryCategories,
   InMemoryGroups,
@@ -24,7 +24,7 @@ function setUp() {
   const signUp = new SignUp(
     users,
     new GroupsFrontDesk(groups, clock, random),
-    new LedgerFrontDesk(categories, clock, random),
+    fakeLedger({ clock, random, categories }),
     passThroughUnitOfWork,
     [
       { version: 1, markdown: 'Version 1' },
@@ -67,7 +67,16 @@ describe('sign-up', () => {
         },
       ],
       noticeAcceptances: [{ version: 2, acceptedAt: NOW }],
-      accounts: [{ id: user?.untrackedMoneyId, name: 'Untracked', nameKey: 'untracked' }],
+      accounts: [
+        {
+          id: user?.untrackedMoneyId,
+          name: 'Untracked',
+          nameKey: 'untracked',
+          openedAt: null,
+          closedAt: null,
+        },
+      ],
+      newlyDeletedAccounts: [],
     });
   });
 

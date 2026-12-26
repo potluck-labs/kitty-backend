@@ -1,7 +1,22 @@
 import type { GroupRepository } from '../../src/groups/application/group-repository.js';
 import type { Group } from '../../src/groups/domain/group.js';
+import type {
+  AccountBalances,
+  AccountSums,
+} from '../../src/ledger/application/account-balances.js';
+import type { BookRepository } from '../../src/ledger/application/book-repository.js';
 import type { CategoryRepository } from '../../src/ledger/application/category-repository.js';
+import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
+import type { TransactionRepository } from '../../src/ledger/application/transaction-repository.js';
+import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
+import type {
+  Book,
+  CategoryLedgerAccount,
+  UntrackedMoneyLedgerAccount,
+} from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
+import type { Posting } from '../../src/ledger/domain/posting.js';
+import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type { Channel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
@@ -29,6 +44,11 @@ export function countingRandom(): Random {
   };
 }
 
+/** Sorts as `order by id` does. */
+function byId(a: { readonly id: Id }, b: { readonly id: Id }): number {
+  return a.id < b.id ? -1 : 1;
+}
+
 /** Runs the work as it is. The adapter tests check that a database transaction undoes it. */
 export const passThroughUnitOfWork: UnitOfWork = {
   allOrNothing: (work) => work(),
@@ -36,6 +56,7 @@ export const passThroughUnitOfWork: UnitOfWork = {
 
 export class InMemoryUsers implements UserRepository {
   private readonly users = new Map<Id, User>();
+  private readonly deletedAccounts = new Set<Id>();
   private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
 
   add(user: User): Promise<void> {
@@ -57,7 +78,28 @@ export class InMemoryUsers implements UserRepository {
         ? (stored.channelIdentities.find((candidate) => candidate.id === identity.id) ?? identity)
         : identity,
     );
-    this.store({ ...user, channelIdentities });
+    // A record that is already there stays as it is.
+    const newAcceptances = user.noticeAcceptances.filter(
+      ({ version }) =>
+        !stored.noticeAcceptances.some((acceptance) => acceptance.version === version),
+    );
+    for (const { id } of user.newlyDeletedAccounts) this.deleteAccount(id);
+    // An Account that is already there keeps its opening time. One that is missing from `user`
+    // stays too, because only `newlyDeletedAccounts` says which ones are deleted.
+    const oldAccounts = stored.accounts.map((account) => {
+      const saved = user.accounts.find(({ id }) => id === account.id);
+      return saved === undefined ? account : { ...saved, openedAt: account.openedAt };
+    });
+    const newAccounts = user.accounts.filter(
+      ({ id }) => !stored.accounts.some((account) => account.id === id),
+    );
+    this.store({
+      ...user,
+      channelIdentities,
+      noticeAcceptances: [...stored.noticeAcceptances, ...newAcceptances],
+      accounts: [...oldAccounts, ...newAccounts],
+      newlyDeletedAccounts: [],
+    });
     return Promise.resolve();
   }
 
@@ -83,15 +125,45 @@ export class InMemoryUsers implements UserRepository {
   findById(id: Id): Promise<User | undefined> {
     const user = this.users.get(id);
     if (user === undefined) return Promise.resolve(undefined);
-    const loaded = structuredClone(user);
+    const loaded = {
+      ...structuredClone(user),
+      accounts: structuredClone(user.accounts)
+        .filter((account) => !this.deletedAccounts.has(account.id))
+        .sort(byId),
+    };
     for (const identity of loaded.channelIdentities) {
       this.usernamesAsLoaded.set(identity, identity.username);
     }
     return Promise.resolve(loaded);
   }
 
+  /** Holds nothing, because use-case tests run one request at a time. */
+  lockById(id: Id): Promise<User | undefined> {
+    return this.findById(id);
+  }
+
   idOfChannelIdentity(channel: Channel, channelUserId: string): Promise<Id | undefined> {
     return Promise.resolve(this.find(channel, channelUserId)?.id);
+  }
+
+  usernamesOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
+    // A string, because the lint rule sees that the only Channel always equals itself.
+    const wanted: string = channel;
+    const usernames = new Map<Id, string>();
+    for (const { id, channelIdentities } of this.users.values()) {
+      if (!userIds.includes(id)) continue;
+      for (const identity of channelIdentities) {
+        if (identity.channel === wanted && identity.username !== null) {
+          usernames.set(id, identity.username);
+        }
+      }
+    }
+    return Promise.resolve(usernames);
+  }
+
+  /** Marks an Account as deleted, as `deleted_at` does in its row. */
+  deleteAccount(id: Id): void {
+    this.deletedAccounts.add(id);
   }
 
   /** Every User, so a test can check how many there are. */
@@ -119,7 +191,23 @@ export class InMemoryGroups implements GroupRepository {
 
   findById(id: Id): Promise<Group | undefined> {
     const group = this.groups.get(id);
-    return Promise.resolve(group === undefined ? undefined : structuredClone(group));
+    return Promise.resolve(group === undefined ? undefined : this.loaded(group));
+  }
+
+  listForUser(userId: Id): Promise<Group[]> {
+    // A `Group` here has only current Members and hasn't ended, so there is nothing to leave out.
+    return Promise.resolve(
+      [...this.groups.values()]
+        .filter((group) => group.members.some((member) => member.userId === userId))
+        .map((group) => this.loaded(group))
+        .sort(byId),
+    );
+  }
+
+  /** A copy with the Members in the order the adapter reads them. */
+  private loaded(group: Group): Group {
+    const copy = structuredClone(group);
+    return { ...copy, members: copy.members.toSorted(byId) };
   }
 
   all(): Group[] {
@@ -142,4 +230,158 @@ export class InMemoryCategories implements CategoryRepository {
         .sort((a, b) => a.sortOrder - b.sortOrder),
     );
   }
+
+  findById(id: Id): Promise<Category | undefined> {
+    return Promise.resolve(structuredClone(this.categories.find((category) => category.id === id)));
+  }
+}
+
+export class InMemoryBooks implements BookRepository {
+  private readonly books = new Map<Id, Book>();
+  private readonly openings = new Map<Id, AccountOpening>();
+  /** The Ledger account of each Account that has one, by Account id. */
+  private readonly ledgerAccounts = new Map<Id, Id>();
+  private readonly categoryLedgerAccounts: CategoryLedgerAccount[] = [];
+
+  addIfMissing(book: Book): Promise<Book> {
+    const existing = this.books.get(book.userId);
+    if (existing !== undefined) return Promise.resolve(structuredClone(existing));
+    this.books.set(book.userId, structuredClone(book));
+    return Promise.resolve(book);
+  }
+
+  addOpening(opening: AccountOpening): Promise<void> {
+    this.openings.set(opening.id, structuredClone(opening));
+    this.ledgerAccounts.set(opening.accountId, opening.ledgerAccountId);
+    return Promise.resolve();
+  }
+
+  openingOf(accountId: Id): Promise<AccountOpening> {
+    const opening = this.allOpenings().find((candidate) => candidate.accountId === accountId);
+    if (opening === undefined) return Promise.reject(new Error('The Account has no opening.'));
+    return Promise.resolve(structuredClone(opening));
+  }
+
+  addPostings(openingId: Id, postings: readonly Posting[]): Promise<void> {
+    const opening = this.openings.get(openingId);
+    if (opening === undefined) return Promise.reject(new Error('The opening was never added.'));
+    const all = [...opening.postings, ...structuredClone(postings)];
+    this.openings.set(openingId, { ...opening, postings: all });
+    return Promise.resolve();
+  }
+
+  ledgerAccountOf(accountId: Id): Promise<Id> {
+    const id = this.ledgerAccounts.get(accountId);
+    if (id === undefined) return Promise.reject(new Error('The Account has no Ledger account.'));
+    return Promise.resolve(id);
+  }
+
+  addUntrackedMoneyLedgerAccountIfMissing({
+    id,
+    accountId,
+  }: UntrackedMoneyLedgerAccount): Promise<Id> {
+    const existing = this.ledgerAccounts.get(accountId);
+    if (existing !== undefined) return Promise.resolve(existing);
+    this.ledgerAccounts.set(accountId, id);
+    return Promise.resolve(id);
+  }
+
+  addCategoryTotalLedgerAccountIfMissing(ledgerAccount: CategoryLedgerAccount): Promise<Id> {
+    const existing = this.categoryLedgerAccounts.find(
+      ({ bookId, categoryId }) =>
+        bookId === ledgerAccount.bookId && categoryId === ledgerAccount.categoryId,
+    );
+    if (existing !== undefined) return Promise.resolve(existing.id);
+    this.categoryLedgerAccounts.push({ ...ledgerAccount });
+    return Promise.resolve(ledgerAccount.id);
+  }
+
+  /** A User's Book, so a test can check what is on its Ledger accounts. */
+  bookOf(userId: Id): Book | undefined {
+    return this.books.get(userId);
+  }
+
+  /** The Ledger account of a User's Category total, so a test can check what is on it. */
+  categoryTotalOf(userId: Id, categoryId: Id): Id | undefined {
+    const bookId = this.books.get(userId)?.id;
+    return this.categoryLedgerAccounts.find(
+      (candidate) => candidate.bookId === bookId && candidate.categoryId === categoryId,
+    )?.id;
+  }
+
+  /** Every Account's opening, the oldest first. */
+  allOpenings(): AccountOpening[] {
+    return [...this.openings.values()];
+  }
+
+  /** The Ledger account of each Account that has one, by Account id. */
+  allLedgerAccounts(): Map<Id, Id> {
+    return new Map(this.ledgerAccounts);
+  }
+}
+
+export class InMemoryTransactions implements TransactionRepository {
+  private readonly transactions: Transaction[] = [];
+
+  add(transaction: Transaction): Promise<void> {
+    this.transactions.push(structuredClone(transaction));
+    return Promise.resolve();
+  }
+
+  /** Every Transaction, the oldest first, so a test can check what was written. */
+  all(): Transaction[] {
+    return [...this.transactions];
+  }
+}
+
+/**
+ * Sums the Postings the fake repositories hold, and tells whether an Account has any from a
+ * Transaction, as the adapter does with the rows in Postgres.
+ */
+export class InMemoryAccountBalances implements AccountBalances {
+  constructor(
+    private readonly books: InMemoryBooks,
+    private readonly transactions: InMemoryTransactions,
+  ) {}
+
+  balancesOf(accountIds: readonly Id[]): Promise<Map<Id, AccountSums>> {
+    const sums = new Map<Id, AccountSums>();
+    const recorded = this.transactions.all().flatMap(({ revision }) => revision.postings);
+    const onOpenings = this.books.allOpenings().flatMap(({ postings }) => postings);
+    for (const [accountId, ledgerAccountId] of this.books.allLedgerAccounts()) {
+      if (!accountIds.includes(accountId)) continue;
+      /** `null` for no Postings, as a sum over no rows is in Postgres. */
+      const sumOf = (all: readonly Posting[]): number | null => {
+        const own = all.filter((posting) => posting.ledgerAccountId === ledgerAccountId);
+        return own.length === 0 ? null : own.reduce((sum, { amount }) => sum + amount, 0);
+      };
+      const balance = sumOf([...onOpenings, ...recorded]);
+      if (balance !== null) sums.set(accountId, { balance, openingBalance: sumOf(onOpenings) });
+    }
+    return Promise.resolve(sums);
+  }
+
+  hasTransactions(accountId: Id): Promise<boolean> {
+    const ledgerAccountId = this.books.allLedgerAccounts().get(accountId);
+    const recorded = this.transactions.all().flatMap(({ revision }) => revision.postings);
+    return Promise.resolve(recorded.some((posting) => posting.ledgerAccountId === ledgerAccountId));
+  }
+}
+
+/** The ledger's front desk over fakes. Pass the ones the test looks into. */
+export function fakeLedger({
+  clock,
+  random,
+  categories = new InMemoryCategories(),
+  books = new InMemoryBooks(),
+  transactions = new InMemoryTransactions(),
+}: {
+  clock: Clock;
+  random: Random;
+  categories?: InMemoryCategories;
+  books?: InMemoryBooks;
+  transactions?: InMemoryTransactions;
+}): LedgerFrontDesk {
+  const balances = new InMemoryAccountBalances(books, transactions);
+  return new LedgerFrontDesk(categories, books, balances, clock, random);
 }
