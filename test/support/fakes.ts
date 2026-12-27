@@ -249,11 +249,16 @@ export class InMemoryGroups implements GroupRepository {
       return Promise.reject(new Error("The chat's new id is linked to another Group."));
     }
     if (this.hasTakenChat(group)) return Promise.reject(new ChatAlreadyLinked());
-    // Only the name, new Members, new chats, and the ids of chats are written, as the adapter does.
+    // Only the name, new Members, the names of Members, new chats, and the ids of chats are written,
+    // as the adapter does.
     const newMembers = group.members.filter(
       (member) => !stored.members.some(({ id }) => id === member.id),
     );
-    const members = [...stored.members, ...structuredClone(newMembers)];
+    const oldMembers = stored.members.map((member) => {
+      const { name, nameKey } = group.members.find(({ id }) => id === member.id) ?? member;
+      return { ...member, name, nameKey };
+    });
+    const members = [...oldMembers, ...structuredClone(newMembers)];
     const newLinks = group.chatLinks.filter((link) => !chatLinkIn(stored, link.channel));
     const oldLinks = stored.chatLinks.map((link) => ({
       ...link,
