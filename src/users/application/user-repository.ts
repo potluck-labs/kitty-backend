@@ -2,7 +2,10 @@ import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { Account, User } from '../domain/user.js';
 
-/** Saves and loads Users whole (ADR 0007). */
+/**
+ * Saves and loads Users whole (ADR 0007). It also saves the Untracked money of a Placeholder
+ * Member, an Account that no User has (local ADR 0003).
+ */
 export interface UserRepository {
   /**
    * Saves a new User with their Channel identities, accepted notice records, and Accounts.

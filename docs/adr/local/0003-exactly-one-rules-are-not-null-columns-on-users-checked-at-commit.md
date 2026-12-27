@@ -17,5 +17,6 @@ An Account has no flag that says it is Untracked money. It is Untracked money wh
 - Any code that writes these rows must do it inside one transaction, which the unit of work from ADR 0007 already gives.
 - Reading whether a User's Account is Untracked money needs the User's row. A Placeholder Member's only Account always is.
 - The groups module writes the Placeholder Member first, and the users module writes the Account after it, in one transaction.
-- Nothing in the database stops an Account's `placeholder_member_id` from naming a User Member. The backend only writes one for a Placeholder Member it has just added.
-- A database rule can't stop Untracked money from being closed or deleted, because the Account row doesn't know it is Untracked money. The backend refuses that with `untracked_money_restricted`.
+- The user repository saves a Placeholder Member's Untracked money, although no User has that Account. It is an exception to the rule of ADR 0007 that each repository saves one aggregate root whole. The users module owns `accounts`, so only it may write the row, and the row has no rules of its own that would need an aggregate.
+- Nothing in the database stops the `placeholder_member_id` of an Account or a Book (local ADR 0006) from naming a User Member. A key that did would refuse a Claim while such a row still names the Member, because a Claim makes that same Member a User Member (ADR 0011). The backend only writes an Account's for a Placeholder Member it has just added.
+- A database rule can't stop a User's Untracked money from being closed or deleted, because the row of a User's Account doesn't know whether it is Untracked money. The backend refuses that with `untracked_money_restricted`.
