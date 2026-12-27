@@ -79,6 +79,13 @@ export interface IdempotentResponses {
   status: number | null;
 }
 
+export interface InviteCodes {
+  code: string;
+  expires_at: Timestamp | null;
+  group_id: string;
+  revoked_at: Timestamp | null;
+}
+
 export interface LedgerAccounts {
   account_id: string | null;
   book_id: string;
@@ -150,6 +157,7 @@ export interface DB {
   channel_identities: ChannelIdentities;
   groups: Groups;
   idempotent_responses: IdempotentResponses;
+  invite_codes: InviteCodes;
   ledger_accounts: LedgerAccounts;
   members: Members;
   notice_acceptances: NoticeAcceptances;

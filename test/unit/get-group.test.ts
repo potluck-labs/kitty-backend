@@ -19,6 +19,7 @@ async function setUp() {
     name: 'Flat 3B',
     ownerUserId: 'ben',
     personalUserId: null,
+    inviteCode: 'flat-code',
     members: [
       { id: 'ana-in-flat', userId: 'ana', name: 'Ana', nameKey: 'ana' },
       { id: 'ben-in-flat', userId: 'ben', name: 'Ben', nameKey: 'ben' },

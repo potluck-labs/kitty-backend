@@ -88,6 +88,7 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
     name: 'Flat',
     ownerUserId: 'ben',
     personalUserId: null,
+    inviteCode: 'flat-code',
     members: [
       { id: 'ana-in-flat', userId: 'ana', name: 'Ana', nameKey: 'ana' },
       { id: 'ben-in-flat', userId: 'ben', name: 'Ben', nameKey: 'ben' },
@@ -99,6 +100,7 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
     name: 'Trip',
     ownerUserId: 'ana',
     personalUserId: null,
+    inviteCode: 'trip-code',
     members: [
       { id: 'ana-in-trip', userId: 'ana', name: 'Ana', nameKey: 'ana' },
       { id: 'ben-in-trip', userId: 'ben', name: 'Ben', nameKey: 'ben' },

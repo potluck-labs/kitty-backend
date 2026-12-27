@@ -69,13 +69,13 @@ export async function overlapRecording<First, Second>(
 }
 
 /**
- * The same as `overlap`, for a `first` that makes a Group. It stops before it adds the Group, so
- * `second` can't see it, unless a lock made `second` wait.
+ * The same as `overlap`, for a `first` that makes or changes a Group. It stops before it writes
+ * the Group, so `second` can't see what it did, unless a lock made `second` wait.
  *
- * @param first Runs a use case on this repository, which stops at `add`.
+ * @param first Runs a use case on this repository, which stops at `add` and at `save`.
  * @returns What each of them returned.
  */
-export async function overlapMakingGroup<First, Second>(
+export async function overlapWritingGroup<First, Second>(
   backend: Backend,
   first: (groups: GroupRepository) => Promise<First>,
   second: () => Promise<Second>,
@@ -87,6 +87,11 @@ export async function overlapMakingGroup<First, Second>(
         await pause();
         await groups.add(group);
       },
+      save: async (group) => {
+        await pause();
+        await groups.save(group);
+      },
+      lockByInviteCode: (code) => groups.lockByInviteCode(code),
       findById: (id) => groups.findById(id),
       listForUser: (userId) => groups.listForUser(userId),
     });

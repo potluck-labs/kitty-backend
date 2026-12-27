@@ -190,11 +190,22 @@ export class InMemoryGroups implements GroupRepository {
     return Promise.resolve();
   }
 
+  save(group: Group): Promise<void> {
+    this.groups.set(group.id, structuredClone(group));
+    return Promise.resolve();
+  }
+
   findById(id: Id): Promise<Group | undefined> {
     const group = this.groups.get(id);
     return Promise.resolve(
       group === undefined || this.ended.has(id) ? undefined : this.loaded(group),
     );
+  }
+
+  lockByInviteCode(code: string): Promise<Group | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    const group = [...this.groups.values()].find(({ inviteCode }) => inviteCode === code);
+    return group === undefined ? Promise.resolve(undefined) : this.findById(group.id);
   }
 
   listForUser(userId: Id): Promise<Group[]> {

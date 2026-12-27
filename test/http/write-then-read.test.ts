@@ -111,6 +111,65 @@ describe('write then read', () => {
     expect(tripNames).toEqual(personalNames);
   });
 
+  it('Ana makes a Group, and Ben joins it with its Invite code', async () => {
+    const { actor: ana } = await signedUpActor(app);
+    const { actor: ben } = await signedUpActor(app);
+
+    const created = await callOperation(app, 'createGroup', {
+      headers: headersFor(ana, `tg:${ana}:flat`),
+      body: { name: 'Flat 3B' },
+    });
+    const { id: groupId, owner_member_id: anaId } = created.body as {
+      id: string;
+      owner_member_id: string;
+    };
+    const invite = await callOperation(app, 'getInviteCode', {
+      params: { group_id: groupId },
+      headers: headersFor(ana),
+    });
+    const { code } = invite.body as { code: string };
+    const joined = await callOperation(app, 'joinGroup', {
+      headers: headersFor(ben, `tg:${ben}:join`),
+      body: { invite_code: code, first_name: 'Ben', last_initial: 'N' },
+    });
+
+    expect(joined.status).toBe(201);
+    const { member } = joined.body as { member: { id: string } };
+    for (const actor of [ana, ben]) {
+      const read = await callOperation(app, 'getGroup', {
+        params: { group_id: groupId },
+        headers: headersFor(actor),
+      });
+      const directory = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
+
+      expect(read.body).toMatchObject({
+        id: groupId,
+        owner_member_id: anaId,
+        members: [
+          { id: anaId, name: 'Ana', is_placeholder: false },
+          { id: member.id, name: 'Ben', is_placeholder: false },
+        ],
+      });
+      const { groups } = directory.body as { groups: { id: string; members: object[] }[] };
+      expect(groups.find(({ id }) => id === groupId)?.members).toEqual([
+        {
+          id: anaId,
+          name: 'Ana',
+          username: `user${ana}`,
+          is_me: actor === ana,
+          is_placeholder: false,
+        },
+        {
+          id: member.id,
+          name: 'Ben',
+          username: `user${ben}`,
+          is_me: actor === ben,
+          is_placeholder: false,
+        },
+      ]);
+    }
+  });
+
   it('GET /v1/me/accounts shows the Accounts that POST /v1/me/accounts made', async () => {
     const { actor } = await signedUpActor(app);
 

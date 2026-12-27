@@ -80,6 +80,7 @@ describe('making a Group', () => {
       name: 'Lisbon trip',
       ownerUserId: userId,
       personalUserId: null,
+      inviteCode: expect.stringMatching(/^[A-Za-z0-9_-]{22,32}$/) as string,
       members: [{ id: group.ownerMemberId, userId, name: 'Ana', nameKey: 'ana' }],
     });
     const inOrder = await categories.listForGroup(group.id);

@@ -6,6 +6,7 @@ import { RANDOM, type Random } from '../../shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
 import { newGroup } from '../domain/group.js';
+import { newInviteCode } from '../domain/invite-code.js';
 import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
 import { type GroupView, groupView } from './group-view.js';
 
@@ -34,6 +35,7 @@ export class CreateGroup {
       await this.users.lockUser(userId);
       const group = newGroup({
         ids: { group: this.newId(), member: this.newId() },
+        inviteCode: newInviteCode(this.random),
         name,
         userId,
         currentGroups: await this.groups.listForUser(userId),

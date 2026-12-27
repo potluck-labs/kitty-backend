@@ -1,10 +1,13 @@
 import { Global, Module } from '@nestjs/common';
 import { GroupsController } from './adapters/http/groups.controller.js';
+import { MembershipsController } from './adapters/http/memberships.controller.js';
 import { KyselyGroupRepository } from './adapters/kysely-group-repository.js';
 import { CreateGroup } from './application/create-group.js';
 import { GroupsFrontDesk } from './application/front-desk.js';
 import { GetGroup } from './application/get-group.js';
+import { GetInviteCode } from './application/get-invite-code.js';
 import { GROUP_REPOSITORY } from './application/group-repository.js';
+import { JoinGroup } from './application/join-group.js';
 
 /**
  * The groups module (ADR 0007): Group, Member, Invite code, and Channel chat. Global, so other
@@ -12,11 +15,13 @@ import { GROUP_REPOSITORY } from './application/group-repository.js';
  */
 @Global()
 @Module({
-  controllers: [GroupsController],
+  controllers: [GroupsController, MembershipsController],
   providers: [
     { provide: GROUP_REPOSITORY, useClass: KyselyGroupRepository },
     CreateGroup,
     GetGroup,
+    GetInviteCode,
+    JoinGroup,
     GroupsFrontDesk,
   ],
   exports: [GroupsFrontDesk],

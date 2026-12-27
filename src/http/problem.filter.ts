@@ -11,6 +11,7 @@ import { errorName } from '../logging.js';
 import {
   Conflict,
   type FieldError,
+  InviteCodeUnknown,
   LimitReached,
   NotFound,
   NotPermitted,
@@ -104,6 +105,9 @@ function problemFor(error: unknown): Problem {
   }
   if (error instanceof NotFound) {
     return problem(404, 'not_found', error.message);
+  }
+  if (error instanceof InviteCodeUnknown) {
+    return problem(404, 'invite_code_unknown', error.message);
   }
   if (error instanceof NotPermitted) {
     return problem(403, 'not_permitted', error.message);

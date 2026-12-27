@@ -1,13 +1,16 @@
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
 import { validNameKey } from '../../shared/name-rules.js';
-import { LimitReached, NotFound, ValidationFailed } from '../../shared/refusals.js';
+import { Conflict, LimitReached, NotFound, ValidationFailed } from '../../shared/refusals.js';
 
 /** The name every Personal Group gets. The contract reserves it. */
 export const PERSONAL_GROUP_NAME = 'Personal';
 
 /** The most Groups a User is in. Their Personal Group counts, but ended Groups don't. */
 const MAX_GROUPS = 50;
+
+/** The most current Members a Group has. */
+const MAX_MEMBERS = 50;
 
 /** A User's place in one Group. */
 export interface Member {
@@ -25,6 +28,8 @@ export interface Group {
   readonly ownerUserId: Id;
   /** Set only on a Personal Group, to its User. */
   readonly personalUserId: Id | null;
+  /** The code that many people can join with. `null` only on a Personal Group. */
+  readonly inviteCode: string | null;
   readonly members: readonly Member[];
 }
 
@@ -43,12 +48,14 @@ export function newPersonalGroup({ ids, userId, firstName }: NewPersonalGroup): 
     name: PERSONAL_GROUP_NAME,
     ownerUserId: userId,
     personalUserId: userId,
+    inviteCode: null,
     members: [{ id: ids.member, userId, name, nameKey: matchKey(name) }],
   };
 }
 
 export interface NewGroup {
   readonly ids: { readonly group: Id; readonly member: Id };
+  readonly inviteCode: string;
   /** As the User typed it. */
   readonly name: string;
   /** The maker. */
@@ -62,17 +69,23 @@ export interface NewGroup {
  * in their Personal Group. Throws a named error when the name breaks a rule or the User is in too
  * many Groups.
  */
-export function newGroup({ ids, name, userId, currentGroups }: NewGroup): Group {
+export function newGroup({ ids, inviteCode, name, userId, currentGroups }: NewGroup): Group {
   checkGroupName(name);
-  if (currentGroups.length >= MAX_GROUPS) throw new LimitReached('user_groups');
+  checkRoomForAnotherGroup(currentGroups);
   const maker = personalMember(currentGroups, userId);
   return {
     id: ids.group,
     name,
     ownerUserId: userId,
     personalUserId: null,
+    inviteCode,
     members: [{ id: ids.member, userId, name: maker.name, nameKey: maker.nameKey }],
   };
+}
+
+/** Refuses a User who is already in as many Groups as they can be. */
+function checkRoomForAnotherGroup(currentGroups: readonly Group[]): void {
+  if (currentGroups.length >= MAX_GROUPS) throw new LimitReached('user_groups');
 }
 
 /** Refuses a name that breaks a rule. Group names need not be unique. */
@@ -101,6 +114,68 @@ export function groupOfMember(group: Group | undefined, userId: Id): Group {
     throw new NotFound();
   }
   return group;
+}
+
+/** The Group's Invite code. Refuses a Personal Group, which no one else can join. */
+export function inviteCodeOf(group: Group): string {
+  if (group.personalUserId !== null) {
+    throw new Conflict('personal_group_restricted', 'A Personal Group has no Invite code.');
+  }
+  // Every other Group is made with a code, so this is a bug in the backend.
+  if (group.inviteCode === null) throw new Error('The Group has no Invite code.');
+  return group.inviteCode;
+}
+
+/** Someone who joins a Group. The Member is named from their names, which aren't kept. */
+export interface NewMember {
+  readonly id: Id;
+  readonly userId: Id;
+  /** The sender's first name in the Channel. */
+  readonly firstName: string;
+  /** The first letter of their last name, or `null` when they have none. */
+  readonly lastInitial: string | null;
+  /** Every Group that hasn't ended and where they are a current Member. */
+  readonly currentGroups: readonly Group[];
+}
+
+/**
+ * The Group with this User as one more Member. Throws a named error when they are a Member
+ * already, are in too many Groups, or the Group is full.
+ */
+export function withNewMember(
+  group: Group,
+  { id, userId, firstName, lastInitial, currentGroups }: NewMember,
+): { group: Group; member: Member } {
+  if (group.members.some((member) => member.userId === userId)) {
+    throw new Conflict('already_member', 'The User is already a Member of the Group.');
+  }
+  checkRoomForAnotherGroup(currentGroups);
+  if (group.members.length >= MAX_MEMBERS) throw new LimitReached('group_members');
+  const name = freeMemberName(group, memberName(firstName), lastInitial);
+  const member = { id, userId, name, nameKey: matchKey(name) };
+  return { group: { ...group, members: [...group.members, member] }, member };
+}
+
+/** Whether one of these other Groups has a name that matches the Group's. */
+export function sharesNameWithOneOf(group: Group, others: readonly Group[]): boolean {
+  const key = matchKey(group.name);
+  return others.some((other) => matchKey(other.name) === key);
+}
+
+/**
+ * Step 3 of the naming rule under `POST /v1/memberships`: the first of "Ben", "Ben N.", "Ben 2",
+ * "Ben 3", and so on that matches no current Member's name.
+ */
+function freeMemberName(group: Group, name: string, lastInitial: string | null): string {
+  const taken = new Set(group.members.map((member) => member.nameKey));
+  const isFree = (candidate: string) => !taken.has(matchKey(candidate));
+  if (isFree(name)) return name;
+  const withInitial = `${name} ${lastInitial}.`;
+  if (lastInitial !== null && isFree(withInitial)) return withInitial;
+  // It ends, because each number gives another match key and the Group has few Members.
+  let number = 2;
+  while (!isFree(`${name} ${number}`)) number++;
+  return `${name} ${number}`;
 }
 
 /** Leaves room for a suffix such as " 2" within the 64-character limit on Member names. */
