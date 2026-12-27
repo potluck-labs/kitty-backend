@@ -319,6 +319,35 @@ describe('the outbox against Postgres', () => {
     expect(pulled.map((notification) => notification.id)).not.toContain(id);
   });
 
+  it('keeps the later lease when an earlier renewal waited for a later one, and calls it lost', async () => {
+    const start = new Date();
+    now = start;
+    const [id] = await twoLeased();
+
+    const [later, earlier] = await overlapAtPause(
+      backend,
+      (pause) =>
+        backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
+          now = new Date(start.getTime() + 2 * MINUTE);
+          const renewed = await renew(id);
+          await pause();
+          return renewed;
+        }),
+      () => {
+        // This renewal read the clock first, but it reaches the row second.
+        now = new Date(start.getTime() + MINUTE);
+        return renew(id);
+      },
+    );
+
+    expect(later).toEqual({ renewed: [id], lost: [] });
+    expect(earlier).toEqual({ renewed: [], lost: [id] });
+    now = new Date(start.getTime() + 7 * MINUTE - 1);
+    expect((await lease()).map((notification) => notification.id)).not.toContain(id);
+    now = new Date(start.getTime() + 7 * MINUTE);
+    expect((await lease()).map((notification) => notification.id)).toContain(id);
+  });
+
   it('loses the lease of a Notification that is acked at once', async () => {
     const [first, second] = await twoLeased();
 

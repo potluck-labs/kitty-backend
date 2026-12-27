@@ -74,7 +74,8 @@ export class KyselyGroupRepository implements GroupRepository {
   }
 
   async lockById(id: Id): Promise<Group | undefined> {
-    // Not `for update`, for the same reason as in `lockByInviteCode`.
+    // Not `for update`, which would also hold up every new row that names the Group, such as a
+    // Transaction.
     await this.database
       .get()
       .selectFrom('groups')
@@ -82,28 +83,19 @@ export class KyselyGroupRepository implements GroupRepository {
       .where('id', '=', id)
       .forNoKeyUpdate()
       .execute();
-    // A query of its own, so it sees what the request before this one committed.
+    // A query of its own, so it sees what the request before this one committed. That can have
+    // ended the Group.
     return this.findById(id);
   }
 
   async lockByInviteCode(code: string): Promise<Group | undefined> {
-    // Postgres refuses to compare such text, and no code has it.
-    if (!canBeStoredAsSent(code)) return undefined;
-    // Not `for update`, which would also hold up every new row that names the Group, such as a
-    // Transaction.
-    const locked = await this.database
-      .get()
-      .selectFrom('groups')
-      .innerJoin('invite_codes', 'invite_codes.group_id', 'groups.id')
-      .select('groups.id')
-      .where('invite_codes.code', '=', code)
-      .forNoKeyUpdate('groups')
-      .executeTakeFirst();
-    if (locked === undefined) return undefined;
-    // A query of its own, so it sees what the request before this one committed. That can have
-    // ended the Group or revoked the code.
-    const group = await this.findById(locked.id);
+    const group = await this.lockByCodeIn('invite_codes', code);
+    // The code can have been revoked before this held the Group.
     return group?.inviteCode === code ? group : undefined;
+  }
+
+  lockByLinkCode(code: string): Promise<Group | undefined> {
+    return this.lockByCodeIn('link_codes', code);
   }
 
   async listForUser(userId: Id): Promise<Group[]> {
@@ -115,6 +107,23 @@ export class KyselyGroupRepository implements GroupRepository {
       .orderBy('groups.id')
       .execute();
     return this.withMembersAndChats(rows);
+  }
+
+  /** Holds and loads the Group that has this code in this table, whatever became of the code. */
+  private async lockByCodeIn(
+    table: 'invite_codes' | 'link_codes',
+    code: string,
+  ): Promise<Group | undefined> {
+    // Postgres refuses to compare such text, and no code has it.
+    if (!canBeStoredAsSent(code)) return undefined;
+    // Read without a lock, because a code never moves to another Group.
+    const row = await this.database
+      .get()
+      .selectFrom(table)
+      .select('group_id')
+      .where('code', '=', code)
+      .executeTakeFirst();
+    return row === undefined ? undefined : this.lockById(row.group_id);
   }
 
   /** The Groups that haven't ended, each with its Invite code that isn't revoked. */

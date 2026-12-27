@@ -3,17 +3,18 @@ import { NotificationsFrontDesk } from '../../notifications/application/front-de
 import type { Channel } from '../../shared/channel.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import type { Id } from '../../shared/ids.js';
-import { LinkCodeUnknown, NotPermitted } from '../../shared/refusals.js';
+import { LinkCodeUnknown } from '../../shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { ChatAlreadyLinked, withChatLink } from '../domain/group.js';
+import { memberWhoLinks, withChatLink } from '../domain/group.js';
 import { usedLinkCode } from '../domain/link-code.js';
 import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
 import { LINK_CODE_REPOSITORY, type LinkCodeRepository } from './link-code-repository.js';
+import { refuseLinkedChat } from './linked-chat.js';
 import { recipientsIn } from './recipients.js';
 
 export interface LinkChatRequest {
-  /** The sender, who must be a current Member of the code's Group. */
+  /** The User who links the chat, who must be a current Member of the code's Group. */
   userId: Id;
   /** The Channel that asks. The chat is one of its own. */
   channel: Channel;
@@ -39,17 +40,14 @@ export class LinkChat {
   execute(request: LinkChatRequest): Promise<{ id: Id; name: string }> {
     const { userId, channel, chatId, title } = request;
     return this.unitOfWork.allOrNothing(async () => {
-      const linkCode = await this.linkCodes.lock(request.linkCode);
-      if (linkCode === undefined) throw new LinkCodeUnknown();
-      const found = await this.groups.lockById(linkCode.groupId);
-      // The Group has ended.
-      if (found === undefined) throw new LinkCodeUnknown();
+      const found = await this.groups.lockByLinkCode(request.linkCode);
+      // After the Group is held, so another request can't use or cancel the code from here on.
+      const linkCode = await this.linkCodes.find(request.linkCode);
+      if (found === undefined || linkCode === undefined) throw new LinkCodeUnknown();
       const used = usedLinkCode(linkCode, this.clock.now());
-      const sender = found.members.find((member) => member.userId === userId);
-      if (sender === undefined) throw new NotPermitted();
+      const member = memberWhoLinks(found, userId);
       // The chat's link comes before the Group's own, as the contract orders the refusals.
-      const linked = await this.groups.findByChat(channel, chatId);
-      if (linked !== undefined) throw new ChatAlreadyLinked();
+      await refuseLinkedChat(this.groups, { channel, chatId });
       const group = withChatLink(found, { channel, chatId, title });
       await this.groups.save(group);
       await this.linkCodes.save(used);
@@ -62,7 +60,7 @@ export class LinkChat {
           data: {
             group: groupRef,
             chat_title: title,
-            linked_by: { id: sender.id, name: sender.name },
+            linked_by: { id: member.id, name: member.name },
           },
         },
       });

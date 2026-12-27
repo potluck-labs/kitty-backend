@@ -1,6 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CreateChatLinkCode } from '../../src/groups/application/create-chat-link-code.js';
-import { CreateGroup } from '../../src/groups/application/create-group.js';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { GetInviteCode } from '../../src/groups/application/get-invite-code.js';
 import {
   GROUP_REPOSITORY,
@@ -11,12 +9,10 @@ import {
   type LinkCodeRepository,
 } from '../../src/groups/application/link-code-repository.js';
 import { type LinkCode, usedLinkCode } from '../../src/groups/domain/link-code.js';
-import type { Id } from '../../src/shared/ids.js';
-import { systemRandom } from '../../src/shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
-import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
-import { overlapAtPause } from '../support/overlap.js';
+import { issueLinkCode, type MadeGroup, newGroupIn } from '../support/groups.js';
+import { overlapAtPause, overlapIssuing } from '../support/overlap.js';
 
 const NOW = new Date('2026-12-27T09:00:00.000Z');
 const ONE_HOUR_LATER = new Date('2026-12-27T10:00:00.000Z');
@@ -24,69 +20,45 @@ const ONE_HOUR_LATER = new Date('2026-12-27T10:00:00.000Z');
 /** Link codes with the real database adapters, logged in as `kitty_app`. */
 describe('Link codes against Postgres', () => {
   let backend: Backend;
+  let groups: GroupRepository;
   let linkCodes: LinkCodeRepository;
-  let nextChannelUserId = 9001;
   let now = NOW;
 
   beforeAll(async () => {
     backend = await startBackend({ clock: { now: () => now } });
+    groups = backend.get(GROUP_REPOSITORY);
     linkCodes = backend.get(LINK_CODE_REPOSITORY);
+  });
+
+  afterEach(() => {
+    now = NOW;
   });
 
   afterAll(async () => {
     await backend.stop();
   });
 
-  /** A Group that a new User made. */
-  async function newGroup() {
-    const { userId } = await backend.get(SignUp).execute({
-      channel: 'telegram',
-      channelUserId: String(nextChannelUserId++),
-      username: undefined,
-      noticeVersion: 1,
-      firstName: 'Ana',
-    });
-    const { id: groupId } = await backend
-      .get(CreateGroup)
-      .execute({ userId, channel: 'telegram', name: 'Flat 3B' });
-    return { userId, groupId };
+  function newGroup(): Promise<MadeGroup> {
+    return newGroupIn(backend);
   }
 
-  function issue(
-    { userId, groupId }: { userId: Id; groupId: Id },
-    useCase = backend.get(CreateChatLinkCode),
-  ) {
-    return useCase.execute({ userId, channel: 'telegram', groupId });
+  function issue(group: MadeGroup, repository?: LinkCodeRepository) {
+    return issueLinkCode(backend, group, repository);
   }
 
-  /** The same as `issue`, but it runs `pause` before it saves the code. */
-  function issuePausing(group: { userId: Id; groupId: Id }, pause: () => Promise<void>) {
-    const pausing: LinkCodeRepository = {
-      add: async (linkCode, at) => {
-        await pause();
-        await linkCodes.add(linkCode, at);
-      },
-      lock: (code) => linkCodes.lock(code),
-      save: (linkCode) => linkCodes.save(linkCode),
-    };
-    const useCase = new CreateChatLinkCode(
-      backend.get<GroupRepository>(GROUP_REPOSITORY),
-      pausing,
-      backend.get<UnitOfWork>(UNIT_OF_WORK),
-      { now: () => now },
-      systemRandom,
-    );
-    return issue(group, useCase);
-  }
-
+  /** The Link code, read once its Group is held, as a use case that changes it does. */
   function find(code: string): Promise<LinkCode | undefined> {
-    return backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(() => linkCodes.lock(code));
+    return backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
+      await groups.lockByLinkCode(code);
+      return linkCodes.find(code);
+    });
   }
 
   /** Marks the code as used, without the chat that it would link. */
   function use(code: string): Promise<void> {
     return backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
-      const linkCode = await linkCodes.lock(code);
+      await groups.lockByLinkCode(code);
+      const linkCode = await linkCodes.find(code);
       if (linkCode === undefined) throw new Error('There is no such Link code.');
       await linkCodes.save(usedLinkCode(linkCode, NOW));
     });
@@ -98,9 +70,8 @@ describe('Link codes against Postgres', () => {
     const { code } = await issue(group);
 
     now = new Date('2026-12-28T09:00:00.000Z');
-    const found = await find(code);
-    now = NOW;
-    expect(found).toEqual({
+
+    expect(await find(code)).toEqual({
       code,
       groupId: group.groupId,
       expiresAt: ONE_HOUR_LATER,
@@ -153,9 +124,9 @@ describe('Link codes against Postgres', () => {
   it('leaves one code that works when two are issued at once', async () => {
     const group = await newGroup();
 
-    const [first, second] = await overlapAtPause(
+    const [first, second] = await overlapIssuing(
       backend,
-      (pause) => issuePausing(group, pause),
+      (pausing) => issue(group, pausing),
       () => issue(group),
     );
 
@@ -167,14 +138,33 @@ describe('Link codes against Postgres', () => {
     const group = await newGroup();
     const { code: older } = await issue(group);
 
-    const [newer, found] = await overlapAtPause(
+    const [newer, found] = await overlapIssuing(
       backend,
-      (pause) => issuePausing(group, pause),
+      (pausing) => issue(group, pausing),
       () => find(older),
     );
 
     expect(found).toBeUndefined();
     expect(await find(newer.code)).toMatchObject({ code: newer.code });
+  });
+
+  it('finds the Group of a code that is cancelled, used, or expired, and of no other text', async () => {
+    const group = await newGroup();
+    const { code: used } = await issue(group);
+    await use(used);
+    const { code: cancelled } = await issue(group);
+    const { code: expired } = await issue(group);
+    const inviteCode = await backend.get(GetInviteCode).execute(group);
+    now = new Date('2026-12-28T09:00:00.000Z');
+    const groupOf = (code: string) =>
+      backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(() => groups.lockByLinkCode(code));
+
+    for (const code of [used, cancelled, expired]) {
+      expect(await groupOf(code)).toMatchObject({ id: group.groupId });
+    }
+    for (const code of [inviteCode, 'lisbon', 'lis\u0000bon']) {
+      expect(await groupOf(code)).toBeUndefined();
+    }
   });
 
   it('holds the Group of a code it found until the unit of work ends', async () => {
@@ -185,9 +175,9 @@ describe('Link codes against Postgres', () => {
       backend,
       (pause) =>
         backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
-          await linkCodes.lock(older);
+          await groups.lockByLinkCode(older);
           await pause();
-          return linkCodes.lock(older);
+          return linkCodes.find(older);
         }),
       () => issue(group),
     );

@@ -30,22 +30,11 @@ export class KyselyLinkCodeRepository implements LinkCodeRepository {
       .execute();
   }
 
-  async lock(code: string): Promise<LinkCode | undefined> {
+  async find(code: string): Promise<LinkCode | undefined> {
     // Postgres refuses to compare such text, and no code has it.
     if (!canBeStoredAsSent(code)) return undefined;
-    const db = this.database.get();
-    // Only the Group's row and not the code's, because `add` runs with the Group held and then
-    // writes the code. `for no key update`, for the same reason as in `lockByInviteCode`.
-    await db
-      .selectFrom('groups')
-      .innerJoin('link_codes', 'link_codes.group_id', 'groups.id')
-      .select('groups.id')
-      .where('link_codes.code', '=', code)
-      .forNoKeyUpdate('groups')
-      .execute();
-    // A query of its own, so it sees what the request before this one committed. That can have
-    // used or cancelled the code.
-    const row = await db
+    const row = await this.database
+      .get()
       .selectFrom('link_codes')
       .select(['code', 'group_id', 'expires_at', 'used_at'])
       .where('code', '=', code)

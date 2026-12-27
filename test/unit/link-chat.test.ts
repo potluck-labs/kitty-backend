@@ -32,8 +32,8 @@ async function setUp() {
   const clock = { now: () => now };
   const random = countingRandom();
   const users = new InMemoryUsers();
-  const groups = new InMemoryGroups();
   const linkCodes = new InMemoryLinkCodes();
+  const groups = new InMemoryGroups(linkCodes);
   const outbox = new InMemoryOutbox();
   const personal = newPersonalGroup({
     ids: { group: 'ana-personal', member: 'ana-in-personal' },
@@ -72,6 +72,7 @@ async function setUp() {
   );
   return {
     groups,
+    linkCodes,
     outbox,
     /** Issues a Link code as Ana. */
     issue: async (groupId = 'flat') =>
@@ -191,7 +192,7 @@ describe('linking a chat', () => {
     },
   );
 
-  it('refuses a sender who is not a Member with NotPermitted, before the chat', async () => {
+  it('refuses a User who is not a Member with NotPermitted, before the chat', async () => {
     const { issue, link } = await setUp();
     // Ben is a Member of another Group of Ana's, but not of this one.
     const code = await issue('trip');
@@ -228,6 +229,21 @@ describe('linking a chat', () => {
     for (const chatId of ['-1005', '-1009']) {
       await expect(link(code, { chatId })).rejects.toMatchObject({ code: 'chat_already_linked' });
     }
+  });
+
+  it('fails for a Personal Group, which never gets a Link code', async () => {
+    const { groups, linkCodes, link } = await setUp();
+    await linkCodes.add({
+      code: 'impossible-code',
+      groupId: 'ana-personal',
+      expiresAt: new Date('2026-12-27T10:00:00.000Z'),
+      usedAt: null,
+    });
+
+    await expect(link('impossible-code', { userId: 'ana' })).rejects.toThrow(
+      new Error('A Personal Group never has a chat.'),
+    );
+    expect((await groups.findById('ana-personal'))?.chatLinks).toEqual([]);
   });
 
   it('leaves the code valid and writes no Notification when an attempt is refused', async () => {

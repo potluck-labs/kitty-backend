@@ -2,7 +2,13 @@ import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
 import { cutToNameLength, validNameKey } from '../../shared/name-rules.js';
-import { Conflict, LimitReached, NotFound, ValidationFailed } from '../../shared/refusals.js';
+import {
+  Conflict,
+  LimitReached,
+  NotFound,
+  NotPermitted,
+  ValidationFailed,
+} from '../../shared/refusals.js';
 import { canBeStoredAsSent } from '../../shared/stored-text.js';
 
 /** The name every Personal Group gets. The contract reserves it. */
@@ -171,9 +177,24 @@ export function groupAndMember(
   group: Group | undefined,
   userId: Id,
 ): { group: Group; member: Member } {
-  const member = group?.members.find((candidate) => candidate.userId === userId);
+  const member = group && memberOf(group, userId);
   if (group === undefined || member === undefined) throw new NotFound();
   return { group, member };
+}
+
+/**
+ * The Member who links a chat to the Group. Any current Member can. Throws `NotPermitted` for
+ * anyone else, and not `NotFound`, because the Link code already told them that there is a Group.
+ */
+export function memberWhoLinks(group: Group, userId: Id): Member {
+  const member = memberOf(group, userId);
+  if (member === undefined) throw new NotPermitted();
+  return member;
+}
+
+/** The User's own Member in the Group, or undefined when they are no current Member of it. */
+function memberOf(group: Group, userId: Id): Member | undefined {
+  return group.members.find((member) => member.userId === userId);
 }
 
 /** The Group's link to a chat in this Channel, or undefined when it has none there. */
@@ -185,8 +206,15 @@ export function chatLinkIn(group: Group, channel: Channel): ChatLink | undefined
 
 /** The Group with one more chat. Throws `GroupAlreadyLinked` when it has one in that Channel. */
 export function withChatLink(group: Group, link: ChatLink): Group {
+  // A Personal Group gets no Link code, so this is a bug in the backend.
+  if (group.personalUserId !== null) throw new Error('A Personal Group never has a chat.');
   if (chatLinkIn(group, link.channel) !== undefined) throw new GroupAlreadyLinked();
   return { ...group, chatLinks: [...group.chatLinks, link] };
+}
+
+/** Refuses a Personal Group with this message. Becomes `409 personal_group_restricted`. */
+export function refusePersonalGroup(group: Group, message: string): void {
+  if (group.personalUserId !== null) throw new Conflict('personal_group_restricted', message);
 }
 
 /**
@@ -194,18 +222,14 @@ export function withChatLink(group: Group, link: ChatLink): Group {
  * whatever the new name is. Throws a named error when the name breaks a rule.
  */
 export function withName(group: Group, name: string): Group {
-  if (group.personalUserId !== null) {
-    throw new Conflict('personal_group_restricted', "A Personal Group can't be renamed.");
-  }
+  refusePersonalGroup(group, "A Personal Group can't be renamed.");
   checkGroupName(name);
   return { ...group, name };
 }
 
 /** The Group's Invite code. Refuses a Personal Group, which no one else can join. */
 export function inviteCodeOf(group: Group): string {
-  if (group.personalUserId !== null) {
-    throw new Conflict('personal_group_restricted', 'A Personal Group has no Invite code.');
-  }
+  refusePersonalGroup(group, 'A Personal Group has no Invite code.');
   // Every other Group is made with a code, so this is a bug in the backend.
   if (group.inviteCode === null) throw new Error('The Group has no Invite code.');
   return group.inviteCode;

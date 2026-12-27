@@ -3,13 +3,13 @@ import { type Selectable, sql } from 'kysely';
 import type { Notifications } from '../../database/tables.js';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Channel } from '../../shared/channel.js';
+import type { Id } from '../../shared/ids.js';
 import type {
   AckBatch,
   LeaseRequest,
   NotificationOutbox,
   RenewalRequest,
 } from '../application/notification-outbox.js';
-import type { Id } from '../../shared/ids.js';
 import type { Notification, NotificationContent, Recipient } from '../domain/notification.js';
 
 /** The outbox in `notifications`. */

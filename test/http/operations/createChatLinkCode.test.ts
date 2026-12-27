@@ -76,6 +76,30 @@ describe('POST /v1/groups/{group_id}/chat-link-codes', () => {
     expect(codeOf(second)).not.toBe(codeOf(first));
   });
 
+  it('refuses the same key for a different Group with 422 idempotency_key_reused', async () => {
+    const { actor, groupId } = await groupMaker();
+    const { groupId: otherGroupId } = await groupMaker();
+    await createChatLinkCode(actor, groupId, `tg:${actor}:link-code`);
+
+    const reused = await createChatLinkCode(actor, otherGroupId, `tg:${actor}:link-code`);
+
+    expect(reused.status).toBe(422);
+    expect(reused.body).toMatchObject({ status: 422, code: 'idempotency_key_reused' });
+  });
+
+  it('refuses a request without the API key with 401 invalid_api_key', async () => {
+    const { actor, groupId } = await groupMaker();
+    const headers = { 'Kitty-Actor': actor, 'Idempotency-Key': `tg:${actor}:no-api-key` };
+
+    const response = await callOperation(app, 'createChatLinkCode', {
+      params: { group_id: groupId },
+      headers,
+    });
+
+    expect(response.status).toBe(401);
+    expect(response.body).toMatchObject({ status: 401, code: 'invalid_api_key' });
+  });
+
   it('refuses a Personal Group with 409 personal_group_restricted', async () => {
     const { actor, personalGroup } = await signedUpActor(app);
 
