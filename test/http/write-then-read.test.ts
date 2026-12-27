@@ -42,6 +42,32 @@ describe('write then read', () => {
     await postgres.stop();
   });
 
+  /** Ana and Ben sign up, Ana makes a Group with this name, and Ben joins it with its Invite code. */
+  async function groupOfAnaAndBen(name: string) {
+    const { actor: ana } = await signedUpActor(app);
+    const { actor: ben } = await signedUpActor(app);
+    const created = await callOperation(app, 'createGroup', {
+      headers: headersFor(ana, `tg:${ana}:flat`),
+      body: { name },
+    });
+    const { id: groupId, owner_member_id: anaId } = created.body as {
+      id: string;
+      owner_member_id: string;
+    };
+    const invite = await callOperation(app, 'getInviteCode', {
+      params: { group_id: groupId },
+      headers: headersFor(ana),
+    });
+    const { code } = invite.body as { code: string };
+    const joined = await callOperation(app, 'joinGroup', {
+      headers: headersFor(ben, `tg:${ben}:join`),
+      body: { invite_code: code, first_name: 'Ben', last_initial: 'N' },
+    });
+    expect(joined.status).toBe(201);
+    const { member } = joined.body as { member: { id: string } };
+    return { ana, ben, groupId, anaId, benId: member.id };
+  }
+
   it('Ana starts the bot and taps "I agree"', async () => {
     const ana = newActor();
 
@@ -148,35 +174,14 @@ describe('write then read', () => {
   });
 
   it('Ana makes a Group, Ben joins it with its Invite code, and a pull tells Ana', async () => {
-    const { actor: ana } = await signedUpActor(app);
-    const { actor: ben } = await signedUpActor(app);
+    const { ana, ben, groupId, anaId, benId } = await groupOfAnaAndBen('Flat 3B');
 
-    const created = await callOperation(app, 'createGroup', {
-      headers: headersFor(ana, `tg:${ana}:flat`),
-      body: { name: 'Flat 3B' },
-    });
-    const { id: groupId, owner_member_id: anaId } = created.body as {
-      id: string;
-      owner_member_id: string;
-    };
-    const invite = await callOperation(app, 'getInviteCode', {
-      params: { group_id: groupId },
-      headers: headersFor(ana),
-    });
-    const { code } = invite.body as { code: string };
-    const joined = await callOperation(app, 'joinGroup', {
-      headers: headersFor(ben, `tg:${ben}:join`),
-      body: { invite_code: code, first_name: 'Ben', last_initial: 'N' },
-    });
-
-    expect(joined.status).toBe(201);
-    const { member } = joined.body as { member: { id: string } };
     const pulled = await callOperation(app, 'leaseNotifications');
     expect(pulled.body).toMatchObject([
       {
         type: 'member_joined',
         recipient: { kind: 'user', external_id: ana },
-        data: { group: { id: groupId, name: 'Flat 3B' }, member: { id: member.id, name: 'Ben' } },
+        data: { group: { id: groupId, name: 'Flat 3B' }, member: { id: benId, name: 'Ben' } },
       },
     ]);
     for (const actor of [ana, ben]) {
@@ -191,7 +196,7 @@ describe('write then read', () => {
         owner_member_id: anaId,
         members: [
           { id: anaId, name: 'Ana', is_placeholder: false },
-          { id: member.id, name: 'Ben', is_placeholder: false },
+          { id: benId, name: 'Ben', is_placeholder: false },
         ],
       });
       const { groups } = directory.body as { groups: { id: string; members: object[] }[] };
@@ -204,7 +209,7 @@ describe('write then read', () => {
           is_placeholder: false,
         },
         {
-          id: member.id,
+          id: benId,
           name: 'Ben',
           username: `user${ben}`,
           is_me: actor === ben,
@@ -220,22 +225,7 @@ describe('write then read', () => {
       // By then, no Notification from an earlier test is under a lease, so this acks them too.
       const leasedAt = Date.now() + 60 * 60 * 1000;
       now = new Date(leasedAt).toISOString();
-      const { actor: ana } = await signedUpActor(app);
-      const { actor: ben } = await signedUpActor(app);
-      const created = await callOperation(app, 'createGroup', {
-        headers: headersFor(ana, `tg:${ana}:flat`),
-        body: { name: 'Flat 3B' },
-      });
-      const { id: groupId } = created.body as { id: string };
-      const invite = await callOperation(app, 'getInviteCode', {
-        params: { group_id: groupId },
-        headers: headersFor(ana),
-      });
-      const { code } = invite.body as { code: string };
-      await callOperation(app, 'joinGroup', {
-        headers: headersFor(ben, `tg:${ben}:join`),
-        body: { invite_code: code, first_name: 'Ben', last_initial: null },
-      });
+      const { ana } = await groupOfAnaAndBen('Flat 3B');
 
       const pulled = await callOperation(app, 'leaseNotifications');
       const notifications = pulled.body as { id: string; recipient: object }[];
@@ -254,23 +244,7 @@ describe('write then read', () => {
   );
 
   it('Ben renames the Group that Ana made, a pull tells Ana, and both read the new name', async () => {
-    const { actor: ana } = await signedUpActor(app);
-    const { actor: ben } = await signedUpActor(app);
-    const created = await callOperation(app, 'createGroup', {
-      headers: headersFor(ana, `tg:${ana}:flat`),
-      body: { name: 'flat 3b' },
-    });
-    const { id: groupId } = created.body as { id: string };
-    const invite = await callOperation(app, 'getInviteCode', {
-      params: { group_id: groupId },
-      headers: headersFor(ana),
-    });
-    const { code } = invite.body as { code: string };
-    const joined = await callOperation(app, 'joinGroup', {
-      headers: headersFor(ben, `tg:${ben}:join`),
-      body: { invite_code: code, first_name: 'Ben', last_initial: 'N' },
-    });
-    const { member } = joined.body as { member: { id: string } };
+    const { ana, ben, groupId, benId } = await groupOfAnaAndBen('flat 3b');
     // Leases what the join wrote, so the next pull has only what the rename writes.
     await callOperation(app, 'leaseNotifications');
 
@@ -296,7 +270,7 @@ describe('write then read', () => {
           group: { id: groupId, name: 'Flat 3B' },
           old_name: 'flat 3b',
           new_name: 'Flat 3B',
-          renamed_by: { id: member.id, name: 'Ben' },
+          renamed_by: { id: benId, name: 'Ben' },
         },
       },
     ]);
