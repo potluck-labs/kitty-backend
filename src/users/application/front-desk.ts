@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { PrivacyNotice } from '../domain/privacy-notice.js';
-import { noticeToAccept } from '../domain/user.js';
+import { newUntrackedMoney, noticeToAccept } from '../domain/user.js';
 import { lockActingUser } from './acting-user.js';
 import { KeepUsername, type KeepUsernameRequest } from './keep-username.js';
 import { PRIVACY_NOTICES } from './privacy-notices.js';
@@ -42,6 +42,14 @@ export class UsersFrontDesk {
   }
 
   /**
+   * The id each of these Users has in this Channel, by User id. A User with no identity there is
+   * not in the map.
+   */
+  channelUserIdsOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
+    return this.users.channelUserIdsOf(userIds, channel);
+  }
+
+  /**
    * The privacy notice version the User must accept before they act, or undefined when they
    * accepted the one in force.
    */
@@ -57,6 +65,25 @@ export class UsersFrontDesk {
    */
   keepActorsUsername(request: KeepUsernameRequest): Promise<void> {
     return this.keepUsername.execute(request);
+  }
+
+  /**
+   * Holds the acting User until the unit of work ends (local ADR 0008), for a use case that
+   * checks a rule on what they have, such as how many Groups they are in. Call it before anything else in
+   * the unit of work.
+   */
+  async lockUser(userId: Id): Promise<void> {
+    await lockActingUser(this.users, userId);
+  }
+
+  /**
+   * Adds a Placeholder Member's own Untracked money (ADR 0012), which no User ever sees. The
+   * caller picks its id, because the Member's row names it (local ADR 0003). Call this after the
+   * Member is saved, in the same unit of work.
+   */
+  addPlaceholderUntrackedMoney(request: { memberId: Id; accountId: Id }): Promise<void> {
+    const untrackedMoney = newUntrackedMoney(request.accountId);
+    return this.users.addPlaceholderUntrackedMoney(request.memberId, untrackedMoney);
   }
 
   /**

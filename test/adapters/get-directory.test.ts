@@ -5,6 +5,7 @@ import {
   GROUP_REPOSITORY,
   type GroupRepository,
 } from '../../src/groups/application/group-repository.js';
+import { newInviteCode } from '../../src/groups/domain/invite-code.js';
 import {
   CATEGORY_REPOSITORY,
   type CategoryRepository,
@@ -68,6 +69,8 @@ describe('the directory against Postgres', () => {
         name,
         ownerUserId: groupOwner.userId,
         personalUserId: null,
+        inviteCode: newInviteCode(systemRandom),
+        chatLinks: [],
         members: [groupOwner, ...others].map((member) => ({
           id: newId(systemClock, systemRandom),
           userId: member.userId,

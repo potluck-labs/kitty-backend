@@ -28,19 +28,34 @@ export async function startPostgres(): Promise<StartedPostgreSqlContainer> {
 
 /**
  * Runs every migration with dbmate inside the container. With `dumpSchema`, dbmate then writes
- * the schema file, which `readSchemaFile` returns.
+ * the schema file, which `readSchemaFile` returns. With `before`, it stops before the migration
+ * with that version, so a test can store rows for that migration to change.
  */
 export async function migrate(
   postgres: StartedPostgreSqlContainer,
-  { dumpSchema = false }: { dumpSchema?: boolean } = {},
+  { dumpSchema = false, before }: { dumpSchema?: boolean; before?: string } = {},
 ): Promise<void> {
   const url = `postgres://${OWNER}:${postgres.getPassword()}@127.0.0.1:5432/${DATABASE}?sslmode=disable`;
+  let migrationsDir = MIGRATIONS_DIR;
+  if (before !== undefined) {
+    migrationsDir = `/tmp/migrations-before-${before}`;
+    // The file names start with the version, so they compare as versions do.
+    await execOrThrow(postgres, 'Copying the earlier migrations', [
+      'bash',
+      '-c',
+      `mkdir "$2" && cd "$1" && for file in *.sql; do [[ "$file" > "$3" ]] || cp "$file" "$2"; done`,
+      'bash',
+      MIGRATIONS_DIR,
+      migrationsDir,
+      before,
+    ]);
+  }
   await execOrThrow(postgres, 'dbmate', [
     'dbmate',
     '--url',
     url,
     '--migrations-dir',
-    MIGRATIONS_DIR,
+    migrationsDir,
     '--schema-file',
     SCHEMA_FILE,
     ...(dumpSchema ? [] : ['--no-dump-schema']),

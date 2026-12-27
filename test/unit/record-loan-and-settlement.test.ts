@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NotBuilt } from '../../src/ledger/application/not-built.js';
+import { NotBuilt } from '../../src/shared/not-built.js';
 import { RecordLoan } from '../../src/ledger/application/record-loan.js';
 import { RecordSettlement } from '../../src/ledger/application/record-settlement.js';
 import {
@@ -68,6 +68,14 @@ describe.each([
   it.each([
     { side: 'gives', fields: {} },
     { side: 'gets', fields: { fromMemberId: 'ben-in-flat', toMemberId: 'ana-in-flat' } },
+    {
+      side: 'gives a Placeholder Member',
+      fields: { groupId: 'home', fromMemberId: 'ana-in-home', toMemberId: 'dad-in-home' },
+    },
+    {
+      side: 'gets from a Placeholder Member',
+      fields: { groupId: 'home', fromMemberId: 'dad-in-home', toMemberId: 'ana-in-home' },
+    },
   ])('is not built yet when the sender $side the money', async ({ fields }) => {
     await expect(record(fields)).rejects.toThrow(NotBuilt);
   });

@@ -8,7 +8,10 @@ import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
 
 export interface GetDirectoryRequest {
   userId: Id;
-  /** The Channel that asks. Members are named by their usernames in it. */
+  /**
+   * The Channel that asks. Members are named by their usernames in it, and
+   * `hasChat` is about the chats in it.
+   */
   channel: Channel;
 }
 
@@ -60,14 +63,16 @@ export class GetDirectory {
     const user = await findActingUser(this.users, userId);
     const groups = await this.groups.currentGroupsOf(userId);
     // One lookup for the Members of every Group, not one for each Member.
-    const memberUserIds = groups.flatMap(({ members }) => members.map((member) => member.userId));
+    const memberUserIds = groups
+      .flatMap(({ members }) => members.map((member) => member.userId))
+      .filter((memberUserId) => memberUserId !== null);
     const usernames = await this.users.usernamesOf([...new Set(memberUserIds)], channel);
 
     return {
       userId,
       timeZone: user.timeZone,
       groups: await Promise.all(
-        groups.map((group) => this.directoryGroup(group, userId, usernames)),
+        groups.map((group) => this.directoryGroup(group, { userId, channel, usernames })),
       ),
       accounts: user.accounts.map((account) => ({
         id: account.id,
@@ -81,22 +86,19 @@ export class GetDirectory {
 
   private async directoryGroup(
     group: CurrentGroup,
-    userId: Id,
-    usernames: ReadonlyMap<Id, string>,
+    asked: { userId: Id; channel: Channel; usernames: ReadonlyMap<Id, string> },
   ): Promise<DirectoryGroup> {
     return {
       id: group.id,
       name: group.name,
       isPersonal: group.isPersonal,
-      // Channel chats come in milestone 3, so no Group has one yet.
-      hasChat: false,
+      hasChat: group.chatChannels.includes(asked.channel),
       members: group.members.map((member) => ({
         id: member.id,
         name: member.name,
-        username: usernames.get(member.userId) ?? null,
-        isMe: member.userId === userId,
-        // Every Member is a User until Groups can have Placeholder Members.
-        isPlaceholder: false,
+        username: member.userId === null ? null : (asked.usernames.get(member.userId) ?? null),
+        isMe: member.userId === asked.userId,
+        isPlaceholder: member.userId === null,
       })),
       categories: await this.ledger.categoriesOf(group.id),
     };

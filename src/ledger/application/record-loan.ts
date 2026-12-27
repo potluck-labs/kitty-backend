@@ -2,10 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import { GroupsFrontDesk } from '../../groups/application/front-desk.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import type { Id } from '../../shared/ids.js';
+import { NotBuilt } from '../../shared/not-built.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
 import { checkLoan, type LoanFields } from '../domain/loan-and-settlement.js';
-import { NotBuilt } from './not-built.js';
 
 export interface RecordLoanRequest extends LoanFields {
   readonly userId: Id;
@@ -13,7 +13,7 @@ export interface RecordLoanRequest extends LoanFields {
 
 /**
  * Refuses a Loan that breaks a rule. One that breaks none is `NotBuilt`, because its Postings come
- * in milestone 4. No Group has two Members before milestone 3, so until then no request gets there.
+ * in milestone 4.
  */
 @Injectable()
 export class RecordLoan {

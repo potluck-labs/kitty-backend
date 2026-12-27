@@ -1,5 +1,7 @@
 import type { GroupRepository } from '../../src/groups/application/group-repository.js';
-import type { Group } from '../../src/groups/domain/group.js';
+import type { LinkCodeRepository } from '../../src/groups/application/link-code-repository.js';
+import { ChatAlreadyLinked, chatLinkIn, type Group } from '../../src/groups/domain/group.js';
+import type { LinkCode } from '../../src/groups/domain/link-code.js';
 import type {
   AccountBalances,
   AccountSums,
@@ -17,13 +19,26 @@ import type {
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Posting } from '../../src/ledger/domain/posting.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
+import type {
+  AckBatch,
+  ChatMove,
+  LeaseRequest,
+  NotificationOutbox,
+  RenewalRequest,
+} from '../../src/notifications/application/notification-outbox.js';
+import type { AckResult, Notification } from '../../src/notifications/domain/notification.js';
 import type { Channel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
 import type { Random } from '../../src/shared/random.js';
 import type { UnitOfWork } from '../../src/shared/unit-of-work.js';
 import type { UserRepository } from '../../src/users/application/user-repository.js';
-import { AlreadyRegistered, type ChannelIdentity, type User } from '../../src/users/domain/user.js';
+import {
+  type Account,
+  AlreadyRegistered,
+  type ChannelIdentity,
+  type User,
+} from '../../src/users/domain/user.js';
 
 // In-memory fakes for use-case tests (ADR 0007). Each behaves as its database adapter does.
 
@@ -57,6 +72,7 @@ export const passThroughUnitOfWork: UnitOfWork = {
 export class InMemoryUsers implements UserRepository {
   private readonly users = new Map<Id, User>();
   private readonly deletedAccounts = new Set<Id>();
+  private readonly placeholderUntrackedMoney = new Map<Id, Account>();
   private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
 
   add(user: User): Promise<void> {
@@ -161,6 +177,36 @@ export class InMemoryUsers implements UserRepository {
     return Promise.resolve(usernames);
   }
 
+  channelUserIdsOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
+    // A string, as in `usernamesOf`.
+    const wanted: string = channel;
+    return Promise.resolve(
+      new Map(
+        [...this.users.values()]
+          .filter(({ id }) => userIds.includes(id))
+          .flatMap(({ id, channelIdentities }) =>
+            channelIdentities
+              .filter((identity) => identity.channel === wanted)
+              .map((identity) => [id, identity.channelUserId]),
+          ),
+      ),
+    );
+  }
+
+  addPlaceholderUntrackedMoney(memberId: Id, untrackedMoney: Account): Promise<void> {
+    // What the unique constraint refuses.
+    if (this.placeholderUntrackedMoney.has(memberId)) {
+      return Promise.reject(new Error('The Placeholder Member has its Untracked money already.'));
+    }
+    this.placeholderUntrackedMoney.set(memberId, untrackedMoney);
+    return Promise.resolve();
+  }
+
+  /** The Untracked money of this Placeholder Member, which no use case reads yet. */
+  untrackedMoneyOfPlaceholder(memberId: Id): Account | undefined {
+    return this.placeholderUntrackedMoney.get(memberId);
+  }
+
   /** Marks an Account as deleted, as `deleted_at` does in its row. */
   deleteAccount(id: Id): void {
     this.deletedAccounts.add(id);
@@ -182,26 +228,109 @@ export class InMemoryUsers implements UserRepository {
 }
 
 export class InMemoryGroups implements GroupRepository {
+  /** @param linkCodes Where `lockByLinkCode` looks, for a test that links a chat. */
+  constructor(private readonly linkCodes = new InMemoryLinkCodes()) {}
+
   private readonly groups = new Map<Id, Group>();
+  private readonly ended = new Set<Id>();
 
   add(group: Group): Promise<void> {
+    if (this.hasTakenChat(group)) return Promise.reject(new ChatAlreadyLinked());
     this.groups.set(group.id, structuredClone(group));
+    return Promise.resolve();
+  }
+
+  save(group: Group): Promise<void> {
+    const stored = this.groups.get(group.id);
+    if (stored === undefined) return Promise.reject(new Error('No Group has this id.'));
+    // Only a new chat gets the refusal. The unique constraint on a chat's new id is a plain error.
+    const moved = group.chatLinks.filter((link) => chatLinkIn(stored, link.channel));
+    if (this.hasTakenChat({ ...group, chatLinks: moved })) {
+      return Promise.reject(new Error("The chat's new id is linked to another Group."));
+    }
+    if (this.hasTakenChat(group)) return Promise.reject(new ChatAlreadyLinked());
+    // Only the name, new Members, the names of Members, and the chats are written, as the adapter
+    // does. A chat that stays keeps its title.
+    const newMembers = group.members.filter(
+      (member) => !stored.members.some(({ id }) => id === member.id),
+    );
+    const oldMembers = stored.members.map((member) => {
+      const { name, nameKey } = group.members.find(({ id }) => id === member.id) ?? member;
+      return { ...member, name, nameKey };
+    });
+    const members = [...oldMembers, ...structuredClone(newMembers)];
+    const newLinks = group.chatLinks.filter((link) => !chatLinkIn(stored, link.channel));
+    const keptLinks = stored.chatLinks.flatMap((link) => {
+      const kept = chatLinkIn(group, link.channel);
+      return kept === undefined ? [] : [{ ...link, chatId: kept.chatId }];
+    });
+    const chatLinks = [...keptLinks, ...structuredClone(newLinks)];
+    this.groups.set(group.id, { ...stored, name: group.name, members, chatLinks });
     return Promise.resolve();
   }
 
   findById(id: Id): Promise<Group | undefined> {
     const group = this.groups.get(id);
-    return Promise.resolve(group === undefined ? undefined : this.loaded(group));
+    return Promise.resolve(
+      group === undefined || this.ended.has(id) ? undefined : this.loaded(group),
+    );
+  }
+
+  lockById(id: Id): Promise<Group | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    return this.findById(id);
+  }
+
+  lockByInviteCode(code: string): Promise<Group | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    const group = [...this.groups.values()].find(({ inviteCode }) => inviteCode === code);
+    return group === undefined ? Promise.resolve(undefined) : this.findById(group.id);
+  }
+
+  lockByLinkCode(code: string): Promise<Group | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    const groupId = this.linkCodes.groupIdOf(code);
+    return groupId === undefined ? Promise.resolve(undefined) : this.findById(groupId);
+  }
+
+  lockByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    return this.findByChat(channel, chatId);
+  }
+
+  async findByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
+    const [group] = this.linkedTo(channel, chatId);
+    return group === undefined ? undefined : this.findById(group.id);
+  }
+
+  /** What the unique constraint refuses. It also sees the link of an ended Group. */
+  private hasTakenChat(group: Group): boolean {
+    return group.chatLinks.some(({ channel, chatId }) =>
+      this.linkedTo(channel, chatId).some(({ id }) => id !== group.id),
+    );
+  }
+
+  /** The Groups linked to this chat, an ended one too. The database allows only one. */
+  private linkedTo(channel: string, chatId: string): Group[] {
+    return [...this.groups.values()].filter((group) =>
+      group.chatLinks.some((link) => link.channel === channel && link.chatId === chatId),
+    );
   }
 
   listForUser(userId: Id): Promise<Group[]> {
-    // A `Group` here has only current Members and hasn't ended, so there is nothing to leave out.
+    // A `Group` here has only current Members, so there are no Former Members to leave out.
     return Promise.resolve(
       [...this.groups.values()]
+        .filter((group) => !this.ended.has(group.id))
         .filter((group) => group.members.some((member) => member.userId === userId))
         .map((group) => this.loaded(group))
         .sort(byId),
     );
+  }
+
+  /** Ends a Group, which no use case does yet. */
+  end(id: Id): void {
+    this.ended.add(id);
   }
 
   /** A copy with the Members in the order the adapter reads them. */
@@ -212,6 +341,119 @@ export class InMemoryGroups implements GroupRepository {
 
   all(): Group[] {
     return [...this.groups.values()];
+  }
+}
+
+export class InMemoryLinkCodes implements LinkCodeRepository {
+  private readonly linkCodes = new Map<string, LinkCode>();
+  private readonly cancelled = new Set<string>();
+
+  add(linkCode: LinkCode): Promise<void> {
+    for (const { code, groupId, usedAt } of this.linkCodes.values()) {
+      if (groupId === linkCode.groupId && usedAt === null) this.cancelled.add(code);
+    }
+    this.linkCodes.set(linkCode.code, structuredClone(linkCode));
+    return Promise.resolve();
+  }
+
+  find(code: string): Promise<LinkCode | undefined> {
+    return Promise.resolve(
+      this.cancelled.has(code) ? undefined : structuredClone(this.linkCodes.get(code)),
+    );
+  }
+
+  /** The Group of this code, also of a cancelled one, as `lockByLinkCode` finds it. */
+  groupIdOf(code: string): Id | undefined {
+    return this.linkCodes.get(code)?.groupId;
+  }
+
+  save({ code, usedAt }: LinkCode): Promise<void> {
+    const stored = this.linkCodes.get(code);
+    if (stored === undefined) return Promise.reject(new Error('No Link code has this text.'));
+    this.linkCodes.set(code, { ...stored, usedAt });
+    return Promise.resolve();
+  }
+}
+
+export class InMemoryOutbox implements NotificationOutbox {
+  private notifications: Notification[] = [];
+  private readonly leasedUntil = new Map<Id, Date>();
+  private readonly acks = new Map<Id, { result: AckResult; ackedAt: Date }>();
+
+  add(notifications: readonly Notification[]): Promise<void> {
+    this.notifications.push(...structuredClone(notifications));
+    return Promise.resolve();
+  }
+
+  lease({ channel, limit, now, leasedUntil }: LeaseRequest): Promise<Notification[]> {
+    // A string, because the lint rule sees that the only Channel always equals itself.
+    const wanted: string = channel;
+    const leased = this.notifications
+      .filter((notification) => notification.channel === wanted)
+      .filter(({ id }) => !this.acks.has(id))
+      .filter(({ id }) => (this.leasedUntil.get(id) ?? now) <= now)
+      .sort(byId)
+      .slice(0, limit);
+    for (const { id } of leased) this.leasedUntil.set(id, leasedUntil);
+    return Promise.resolve(structuredClone(leased));
+  }
+
+  renew({ channel, ids, now, leasedUntil }: RenewalRequest): Promise<ReadonlySet<Id>> {
+    const wanted: string = channel;
+    const renewed = this.notifications
+      .filter((notification) => notification.channel === wanted)
+      .filter(({ id }) => ids.includes(id) && !this.acks.has(id))
+      .filter(({ id }) => {
+        const until = this.leasedUntil.get(id);
+        return until !== undefined && until > now && until <= leasedUntil;
+      })
+      .map(({ id }) => id);
+    for (const id of renewed) this.leasedUntil.set(id, leasedUntil);
+    return Promise.resolve(new Set(renewed));
+  }
+
+  ack({ channel, results, now }: AckBatch): Promise<void> {
+    const wanted: string = channel;
+    for (const notification of this.notifications) {
+      const result = results.get(notification.id);
+      if (result === undefined || notification.channel !== wanted) continue;
+      if (!this.acks.has(notification.id)) this.acks.set(notification.id, { result, ackedAt: now });
+    }
+    return Promise.resolve();
+  }
+
+  moveToNewChatId({ channel, oldChatId, newChatId }: ChatMove): Promise<void> {
+    const wanted: string = channel;
+    this.notifications = this.notifications.map((notification) => {
+      const { id, recipient } = notification;
+      const moves =
+        notification.channel === wanted &&
+        !this.acks.has(id) &&
+        recipient.kind === 'group' &&
+        recipient.externalChatId === oldChatId;
+      return moves
+        ? { ...notification, recipient: { ...recipient, externalChatId: newChatId } }
+        : notification;
+    });
+    return Promise.resolve();
+  }
+
+  deleteAckedUntil(time: Date): Promise<void> {
+    this.notifications = this.notifications.filter(({ id }) => {
+      const ack = this.acks.get(id);
+      return ack === undefined || ack.ackedAt > time;
+    });
+    return Promise.resolve();
+  }
+
+  /** The ack that counts for the Notification, if there is one. */
+  ackOf(id: Id): { result: AckResult; ackedAt: Date } | undefined {
+    return this.acks.get(id);
+  }
+
+  /** Every Notification that isn't deleted, in the order they were written. */
+  all(): Notification[] {
+    return structuredClone(this.notifications);
   }
 }
 

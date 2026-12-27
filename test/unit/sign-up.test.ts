@@ -94,6 +94,8 @@ describe('sign-up', () => {
       name: 'Personal',
       ownerUserId: userId,
       personalUserId: userId,
+      inviteCode: null,
+      chatLinks: [],
       members: [
         { id: expect.stringMatching(UUIDV7) as unknown, userId, name: 'Ana', nameKey: 'ana' },
       ],

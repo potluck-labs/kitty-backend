@@ -36,12 +36,14 @@ export interface Accounts {
   name: string;
   name_key: string;
   opened_at: Timestamp | null;
-  user_id: string;
+  placeholder_member_id: string | null;
+  user_id: string | null;
 }
 
 export interface Books {
   id: string;
-  user_id: string;
+  placeholder_member_id: string | null;
+  user_id: string | null;
 }
 
 export interface Categories {
@@ -58,6 +60,13 @@ export interface ChannelIdentities {
   id: string;
   user_id: string;
   username: string | null;
+}
+
+export interface ChatLinks {
+  channel: string;
+  chat_id: string;
+  group_id: string;
+  title: string;
 }
 
 export interface Groups {
@@ -79,6 +88,13 @@ export interface IdempotentResponses {
   status: number | null;
 }
 
+export interface InviteCodes {
+  code: string;
+  expires_at: Timestamp | null;
+  group_id: string;
+  revoked_at: Timestamp | null;
+}
+
 export interface LedgerAccounts {
   account_id: string | null;
   book_id: string;
@@ -87,19 +103,43 @@ export interface LedgerAccounts {
   kind: string;
 }
 
+export interface LinkCodes {
+  cancelled_at: Timestamp | null;
+  code: string;
+  expires_at: Timestamp;
+  group_id: string;
+  used_at: Timestamp | null;
+}
+
 export interface Members {
   group_id: string;
   id: string;
   left_at: Timestamp | null;
   name: string;
   name_key: string;
-  user_id: string;
+  untracked_money_id: string | null;
+  user_id: string | null;
 }
 
 export interface NoticeAcceptances {
   accepted_at: Timestamp;
   user_id: string;
   version: number;
+}
+
+export interface Notifications {
+  ack_result: string | null;
+  acked_at: Timestamp | null;
+  channel: string;
+  created_at: Timestamp;
+  data: Json;
+  id: string;
+  leased_until: Timestamp | null;
+  recipient_external_id: string;
+  recipient_group_id: string | null;
+  recipient_kind: string;
+  recipient_user_id: string | null;
+  type: string;
 }
 
 export interface Postings {
@@ -148,11 +188,15 @@ export interface DB {
   books: Books;
   categories: Categories;
   channel_identities: ChannelIdentities;
+  chat_links: ChatLinks;
   groups: Groups;
   idempotent_responses: IdempotentResponses;
+  invite_codes: InviteCodes;
   ledger_accounts: LedgerAccounts;
+  link_codes: LinkCodes;
   members: Members;
   notice_acceptances: NoticeAcceptances;
+  notifications: Notifications;
   postings: Postings;
   transaction_revisions: TransactionRevisions;
   transactions: Transactions;

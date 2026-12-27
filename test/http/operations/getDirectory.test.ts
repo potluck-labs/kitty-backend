@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CreateGroup } from '../../../src/groups/application/create-group.js';
 import { headersFor, newActor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
@@ -58,6 +59,25 @@ describe('GET /v1/me/directory', () => {
       ],
       accounts: [
         { id, name: 'Untracked', is_default: false, is_untracked: true, is_closed: false },
+      ],
+    });
+  });
+
+  it('says which Groups have a chat', async () => {
+    const { actor, userId } = await signedUpActor(app);
+    const createGroup = app.get(CreateGroup, { strict: false });
+    const chat = { chatId: '-1001', title: 'Flat 3B' };
+    await createGroup.execute({ userId, channel: 'telegram', chat });
+    await createGroup.execute({ userId, channel: 'telegram', name: 'Lisbon trip' });
+
+    const response = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      groups: [
+        { name: 'Personal', has_chat: false },
+        { name: 'Flat 3B', has_chat: true },
+        { name: 'Lisbon trip', has_chat: false },
       ],
     });
   });

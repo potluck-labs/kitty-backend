@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NotBuilt } from '../../src/ledger/application/not-built.js';
+import { NotBuilt } from '../../src/shared/not-built.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../src/shared/refusals.js';
 import { NOW, OPENED_AT, usersWhoRecord } from '../support/users-who-record.js';
@@ -355,6 +355,29 @@ describe('recording an Expense', () => {
 
       expect(transactions.all()).toEqual([]);
       expect(books.categoryTotalOf('ana', 'flat-rent')).toBeUndefined();
+    });
+
+    it.each([
+      { who: 'who paid it', payerMemberId: 'dad-in-home', member_ids: ['ana-in-home'] },
+      {
+        who: 'who has a Share',
+        payerMemberId: 'ana-in-home',
+        member_ids: ['ana-in-home', 'dad-in-home'],
+      },
+      {
+        who: 'who is Payer and has the only Share',
+        payerMemberId: 'dad-in-home',
+        member_ids: ['dad-in-home'],
+      },
+    ])('a Placeholder Member $who, is not built yet', async ({ payerMemberId, member_ids }) => {
+      const { record, transactions } = await setUp();
+      const inHome = { groupId: 'home', categoryId: 'home-rent' };
+
+      await expect(
+        record({ ...inHome, payerMemberId, split: { kind: 'equal', member_ids } }),
+      ).rejects.toThrow(NotBuilt);
+
+      expect(transactions.all()).toEqual([]);
     });
   });
 

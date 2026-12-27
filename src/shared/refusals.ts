@@ -44,6 +44,37 @@ export class NotFound extends Error {
 }
 
 /**
+ * No Group that is still active has the Invite code. Becomes `404 invite_code_unknown`. It says
+ * the same for a code that never was one, so nobody learns which codes were real.
+ */
+export class InviteCodeUnknown extends Error {
+  constructor() {
+    super('No Group has this Invite code.');
+    this.name = 'InviteCodeUnknown';
+  }
+}
+
+/**
+ * No Group that is still active has the Link code, or a newer code cancelled it. Becomes
+ * `404 link_code_unknown`. It says the same for a code that never was one, so nobody learns which
+ * codes were real.
+ */
+export class LinkCodeUnknown extends Error {
+  constructor() {
+    super('No Group has this Link code.');
+    this.name = 'LinkCodeUnknown';
+  }
+}
+
+/** No Group is linked to the chat. Becomes `404 chat_not_linked`. */
+export class ChatNotLinked extends Error {
+  constructor() {
+    super('No Group is linked to this chat.');
+    this.name = 'ChatNotLinked';
+  }
+}
+
+/**
  * The User sees everything the request names, but a rule doesn't let them do this with it. Becomes
  * `403 not_permitted`.
  */

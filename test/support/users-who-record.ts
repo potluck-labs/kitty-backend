@@ -34,7 +34,8 @@ export const NOW = new Date('2026-12-25T09:00:00.000Z');
  * Each has a Personal Group, such as `ana-personal`, with the Member `ana-member` and the Category
  * `ana-eating-out`. Ana and Ben also share the Group `flat`, with the Members `ana-in-flat` and
  * `ben-in-flat` and the Category `flat-rent`. Ana, Ben, and Dan share the Group `trip`, with the
- * Members `ana-in-trip`, `ben-in-trip`, and `dan-in-trip`.
+ * Members `ana-in-trip`, `ben-in-trip`, and `dan-in-trip`. Ana shares the Group `home` with the
+ * Placeholder Member `dad-in-home`. She is `ana-in-home` there, and it has the Category `home-rent`.
  */
 export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
   const users = new InMemoryUsers();
@@ -88,6 +89,8 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
     name: 'Flat',
     ownerUserId: 'ben',
     personalUserId: null,
+    inviteCode: 'flat-code',
+    chatLinks: [],
     members: [
       { id: 'ana-in-flat', userId: 'ana', name: 'Ana', nameKey: 'ana' },
       { id: 'ben-in-flat', userId: 'ben', name: 'Ben', nameKey: 'ben' },
@@ -99,12 +102,33 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
     name: 'Trip',
     ownerUserId: 'ana',
     personalUserId: null,
+    inviteCode: 'trip-code',
+    chatLinks: [],
     members: [
       { id: 'ana-in-trip', userId: 'ana', name: 'Ana', nameKey: 'ana' },
       { id: 'ben-in-trip', userId: 'ben', name: 'Ben', nameKey: 'ben' },
       { id: 'dan-in-trip', userId: 'dan', name: 'Dan', nameKey: 'dan' },
     ],
   });
+  await groups.add({
+    id: 'home',
+    name: 'Home',
+    ownerUserId: 'ana',
+    personalUserId: null,
+    inviteCode: 'home-code',
+    chatLinks: [],
+    members: [
+      { id: 'ana-in-home', userId: 'ana', name: 'Ana', nameKey: 'ana' },
+      {
+        id: 'dad-in-home',
+        userId: null,
+        untrackedMoneyId: 'dad-untracked',
+        name: 'Dad',
+        nameKey: 'dad',
+      },
+    ],
+  });
+  await categories.add([category('home-rent', 'Rent', 'home')]);
   return {
     users: new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []),
     groups: new GroupsFrontDesk(groups, clock, random),

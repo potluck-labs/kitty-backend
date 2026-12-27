@@ -78,15 +78,17 @@ CREATE TABLE public.account_openings (
 
 CREATE TABLE public.accounts (
     id uuid NOT NULL,
-    user_id uuid NOT NULL,
+    user_id uuid,
     name text NOT NULL,
     name_key text NOT NULL,
     closed_at timestamp with time zone,
     deleted_at timestamp with time zone,
     opened_at timestamp with time zone,
+    placeholder_member_id uuid,
     CONSTRAINT accounts_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT accounts_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 64))),
-    CONSTRAINT accounts_name_key_check CHECK ((name_key <> ''::text))
+    CONSTRAINT accounts_name_key_check CHECK ((name_key <> ''::text)),
+    CONSTRAINT accounts_one_owner CHECK ((num_nonnulls(user_id, placeholder_member_id) = 1))
 );
 
 
@@ -96,8 +98,10 @@ CREATE TABLE public.accounts (
 
 CREATE TABLE public.books (
     id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    CONSTRAINT books_id_check CHECK ((uuid_extract_version(id) = 7))
+    user_id uuid,
+    placeholder_member_id uuid,
+    CONSTRAINT books_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT books_one_owner CHECK ((num_nonnulls(user_id, placeholder_member_id) = 1))
 );
 
 
@@ -132,6 +136,20 @@ CREATE TABLE public.channel_identities (
     CONSTRAINT channel_identities_channel_user_id_check CHECK ((channel_user_id <> ''::text)),
     CONSTRAINT channel_identities_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT channel_identities_username_check CHECK (((username <> ''::text) AND (username !~~ '@%'::text)))
+);
+
+
+--
+-- Name: chat_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chat_links (
+    group_id uuid NOT NULL,
+    channel text NOT NULL,
+    chat_id text NOT NULL,
+    title text NOT NULL,
+    CONSTRAINT chat_links_channel_check CHECK ((channel = 'telegram'::text)),
+    CONSTRAINT chat_links_chat_id_check CHECK ((chat_id <> ''::text))
 );
 
 
@@ -179,6 +197,19 @@ END),
 
 
 --
+-- Name: invite_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.invite_codes (
+    code text NOT NULL,
+    group_id uuid NOT NULL,
+    expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    CONSTRAINT invite_codes_code_check CHECK ((code ~ '^[A-Za-z0-9_-]{22,32}$'::text))
+);
+
+
+--
 -- Name: ledger_accounts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -195,19 +226,36 @@ CREATE TABLE public.ledger_accounts (
 
 
 --
+-- Name: link_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.link_codes (
+    code text NOT NULL,
+    group_id uuid NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    used_at timestamp with time zone,
+    cancelled_at timestamp with time zone,
+    CONSTRAINT link_codes_code_check CHECK ((code ~ '^[A-Za-z0-9_-]{22,32}$'::text)),
+    CONSTRAINT link_codes_not_used_and_cancelled CHECK (((used_at IS NULL) OR (cancelled_at IS NULL)))
+);
+
+
+--
 -- Name: members; Type: TABLE; Schema: public; Owner: -
 --
 
 CREATE TABLE public.members (
     id uuid NOT NULL,
     group_id uuid NOT NULL,
-    user_id uuid NOT NULL,
+    user_id uuid,
     name text NOT NULL,
     name_key text NOT NULL,
     left_at timestamp with time zone,
+    untracked_money_id uuid,
     CONSTRAINT members_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT members_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 64))),
-    CONSTRAINT members_name_key_check CHECK ((name_key <> ''::text))
+    CONSTRAINT members_name_key_check CHECK ((name_key <> ''::text)),
+    CONSTRAINT members_user_or_placeholder CHECK (((user_id IS NULL) = (untracked_money_id IS NOT NULL)))
 );
 
 
@@ -220,6 +268,35 @@ CREATE TABLE public.notice_acceptances (
     version integer NOT NULL,
     accepted_at timestamp with time zone NOT NULL,
     CONSTRAINT notice_acceptances_version_check CHECK ((version >= 1))
+);
+
+
+--
+-- Name: notifications; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notifications (
+    id uuid NOT NULL,
+    channel text NOT NULL,
+    type text NOT NULL,
+    recipient_kind text NOT NULL,
+    recipient_user_id uuid,
+    recipient_external_id text NOT NULL,
+    data jsonb NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    leased_until timestamp with time zone,
+    acked_at timestamp with time zone,
+    ack_result text,
+    recipient_group_id uuid,
+    CONSTRAINT notifications_ack_has_a_time_and_a_result CHECK (((acked_at IS NULL) = (ack_result IS NULL))),
+    CONSTRAINT notifications_ack_result_check CHECK ((ack_result = ANY (ARRAY['delivered'::text, 'unreachable'::text]))),
+    CONSTRAINT notifications_channel_check CHECK ((channel = 'telegram'::text)),
+    CONSTRAINT notifications_data_check CHECK ((jsonb_typeof(data) = 'object'::text)),
+    CONSTRAINT notifications_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT notifications_recipient_external_id_check CHECK ((recipient_external_id <> ''::text)),
+    CONSTRAINT notifications_recipient_kind_check CHECK ((recipient_kind = ANY (ARRAY['user'::text, 'group'::text]))),
+    CONSTRAINT notifications_recipient_names_only_what_its_kind_needs CHECK ((((recipient_user_id IS NOT NULL) = (recipient_kind = 'user'::text)) AND ((recipient_group_id IS NOT NULL) = (recipient_kind = 'group'::text)))),
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['member_joined'::text, 'group_renamed'::text, 'chat_linked'::text, 'chat_unlinked'::text])))
 );
 
 
@@ -322,6 +399,14 @@ ALTER TABLE ONLY public.account_openings
 
 
 --
+-- Name: accounts accounts_id_placeholder_member_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.accounts
+    ADD CONSTRAINT accounts_id_placeholder_member_id_key UNIQUE (id, placeholder_member_id);
+
+
+--
 -- Name: accounts accounts_id_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -330,11 +415,27 @@ ALTER TABLE ONLY public.accounts
 
 
 --
+-- Name: accounts accounts_one_per_placeholder_member; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.accounts
+    ADD CONSTRAINT accounts_one_per_placeholder_member UNIQUE (placeholder_member_id);
+
+
+--
 -- Name: accounts accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.accounts
     ADD CONSTRAINT accounts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: books books_one_per_placeholder_member; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.books
+    ADD CONSTRAINT books_one_per_placeholder_member UNIQUE (placeholder_member_id);
 
 
 --
@@ -402,6 +503,22 @@ ALTER TABLE ONLY public.channel_identities
 
 
 --
+-- Name: chat_links chat_links_one_chat_per_group; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_links
+    ADD CONSTRAINT chat_links_one_chat_per_group PRIMARY KEY (group_id, channel);
+
+
+--
+-- Name: chat_links chat_links_one_group_per_chat; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_links
+    ADD CONSTRAINT chat_links_one_group_per_chat UNIQUE (channel, chat_id);
+
+
+--
 -- Name: groups groups_id_personal_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -434,6 +551,14 @@ ALTER TABLE ONLY public.idempotent_responses
 
 
 --
+-- Name: invite_codes invite_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invite_codes
+    ADD CONSTRAINT invite_codes_pkey PRIMARY KEY (code);
+
+
+--
 -- Name: ledger_accounts ledger_accounts_account_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -458,6 +583,14 @@ ALTER TABLE ONLY public.ledger_accounts
 
 
 --
+-- Name: link_codes link_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.link_codes
+    ADD CONSTRAINT link_codes_pkey PRIMARY KEY (code);
+
+
+--
 -- Name: members members_one_per_user_and_group; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -479,6 +612,14 @@ ALTER TABLE ONLY public.members
 
 ALTER TABLE ONLY public.notice_acceptances
     ADD CONSTRAINT notice_acceptances_pkey PRIMARY KEY (user_id, version);
+
+
+--
+-- Name: notifications notifications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_pkey PRIMARY KEY (id);
 
 
 --
@@ -543,6 +684,13 @@ CREATE INDEX idempotent_responses_created_at_idx ON public.idempotent_responses 
 
 
 --
+-- Name: invite_codes_one_active_per_group; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX invite_codes_one_active_per_group ON public.invite_codes USING btree (group_id) WHERE (revoked_at IS NULL);
+
+
+--
 -- Name: ledger_accounts_one_of_each_kind_per_book; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -550,10 +698,31 @@ CREATE UNIQUE INDEX ledger_accounts_one_of_each_kind_per_book ON public.ledger_a
 
 
 --
+-- Name: link_codes_one_open_per_group; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX link_codes_one_open_per_group ON public.link_codes USING btree (group_id) WHERE ((used_at IS NULL) AND (cancelled_at IS NULL));
+
+
+--
 -- Name: members_name_key; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX members_name_key ON public.members USING btree (group_id, name_key) WHERE (left_at IS NULL);
+
+
+--
+-- Name: notifications_acked_at_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX notifications_acked_at_idx ON public.notifications USING btree (acked_at) WHERE (acked_at IS NOT NULL);
+
+
+--
+-- Name: notifications_not_acked_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX notifications_not_acked_idx ON public.notifications USING btree (channel, id) WHERE (acked_at IS NULL);
 
 
 --
@@ -600,11 +769,27 @@ ALTER TABLE ONLY public.account_openings
 
 
 --
+-- Name: accounts accounts_placeholder_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.accounts
+    ADD CONSTRAINT accounts_placeholder_member_id_fkey FOREIGN KEY (placeholder_member_id) REFERENCES public.members(id);
+
+
+--
 -- Name: accounts accounts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.accounts
     ADD CONSTRAINT accounts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: books books_placeholder_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.books
+    ADD CONSTRAINT books_placeholder_member_id_fkey FOREIGN KEY (placeholder_member_id) REFERENCES public.members(id);
 
 
 --
@@ -632,6 +817,14 @@ ALTER TABLE ONLY public.channel_identities
 
 
 --
+-- Name: chat_links chat_links_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_links
+    ADD CONSTRAINT chat_links_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id);
+
+
+--
 -- Name: groups groups_owner_is_a_member; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -653,6 +846,14 @@ ALTER TABLE ONLY public.groups
 
 ALTER TABLE ONLY public.groups
     ADD CONSTRAINT groups_personal_user_id_fkey FOREIGN KEY (personal_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: invite_codes invite_codes_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invite_codes
+    ADD CONSTRAINT invite_codes_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id);
 
 
 --
@@ -680,11 +881,27 @@ ALTER TABLE ONLY public.ledger_accounts
 
 
 --
+-- Name: link_codes link_codes_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.link_codes
+    ADD CONSTRAINT link_codes_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id);
+
+
+--
 -- Name: members members_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.members
     ADD CONSTRAINT members_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id);
+
+
+--
+-- Name: members members_untracked_money_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.members
+    ADD CONSTRAINT members_untracked_money_fkey FOREIGN KEY (untracked_money_id, id) REFERENCES public.accounts(id, placeholder_member_id) DEFERRABLE INITIALLY DEFERRED;
 
 
 --
@@ -701,6 +918,22 @@ ALTER TABLE ONLY public.members
 
 ALTER TABLE ONLY public.notice_acceptances
     ADD CONSTRAINT notice_acceptances_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: notifications notifications_recipient_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_recipient_group_id_fkey FOREIGN KEY (recipient_group_id) REFERENCES public.groups(id);
+
+
+--
+-- Name: notifications notifications_recipient_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_recipient_user_id_fkey FOREIGN KEY (recipient_user_id) REFERENCES public.users(id);
 
 
 --
@@ -807,4 +1040,14 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261224120000'),
     ('20261225120000'),
     ('20261225130000'),
-    ('20261225140000');
+    ('20261225140000'),
+    ('20261227120000'),
+    ('20261227130000'),
+    ('20261227140000'),
+    ('20261227150000'),
+    ('20261227160000'),
+    ('20261227170000'),
+    ('20261227180000'),
+    ('20261227190000'),
+    ('20261227200000'),
+    ('20261227210000');

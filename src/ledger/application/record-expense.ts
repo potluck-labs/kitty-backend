@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { GroupsFrontDesk } from '../../groups/application/front-desk.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import { type Id, newId } from '../../shared/ids.js';
+import { NotBuilt } from '../../shared/not-built.js';
 import { RANDOM, type Random } from '../../shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
@@ -10,7 +11,6 @@ import { checkExpense, type ExpenseFields, newExpense, sharesOf } from '../domai
 import type { SenderAccount } from '../domain/sender.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
-import { NotBuilt } from './not-built.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
 import { type ExpenseView, expenseView } from './transaction-view.js';
 
@@ -47,8 +47,7 @@ export class RecordExpense {
         now,
       );
       const shares = sharesOf(fields, checked, this.random);
-      // What one Member owes another needs Postings that come in milestone 4. No Group has a second
-      // Member before milestone 3, so until then no request gets here.
+      // What one Member owes another needs Postings that come in milestone 4.
       const partyIds = [checked.payer.id, ...shares.map(({ memberId }) => memberId)];
       if (partyIds.some((id) => id !== checked.recordedBy.id)) throw new NotBuilt();
 

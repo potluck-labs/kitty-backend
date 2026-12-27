@@ -1,6 +1,7 @@
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
+import { validNameKey } from '../../shared/name-rules.js';
 import {
   AccountClosed,
   Conflict,
@@ -8,7 +9,6 @@ import {
   NotFound,
   ValidationFailed,
 } from '../../shared/refusals.js';
-import { canBeStoredAsSent } from '../../shared/stored-text.js';
 import { currentNotice, type PrivacyNotice } from './privacy-notice.js';
 import { isTimeZoneName } from './time-zone.js';
 
@@ -17,9 +17,6 @@ export const DEFAULT_TIME_ZONE = 'Europe/Berlin';
 
 /** The name of Untracked money. The contract reserves "untracked" for it. */
 export const UNTRACKED_MONEY_NAME = 'Untracked';
-
-/** The most characters an Account name has, counted as code points, as `char_length` does. */
-const MAX_ACCOUNT_NAME_LENGTH = 64;
 
 /** The most Accounts a User has. Closed ones count, but Untracked money and deleted ones don't. */
 const MAX_ACCOUNTS = 20;
@@ -40,7 +37,10 @@ export interface NoticeAcceptance {
   readonly acceptedAt: Date;
 }
 
-/** A place that holds the User's money. Untracked money is one too. */
+/**
+ * A place that holds the money of a User or a Placeholder Member. Untracked money is one too, and
+ * the only one that a Placeholder Member has.
+ */
 export interface Account {
   readonly id: Id;
   readonly name: string;
@@ -119,16 +119,19 @@ export function newUser({
       { id: ids.channelIdentity, channel, channelUserId, username: storedUsername(username) },
     ],
     noticeAcceptances: [{ version: noticeVersion, acceptedAt }],
-    accounts: [
-      {
-        id: ids.untrackedMoney,
-        name: UNTRACKED_MONEY_NAME,
-        nameKey: matchKey(UNTRACKED_MONEY_NAME),
-        openedAt: null,
-        closedAt: null,
-      },
-    ],
+    accounts: [newUntrackedMoney(ids.untrackedMoney)],
     newlyDeletedAccounts: [],
+  };
+}
+
+/** The Untracked money of a new User or a new Placeholder Member. It never opened (ADR 0012). */
+export function newUntrackedMoney(id: Id): Account {
+  return {
+    id,
+    name: UNTRACKED_MONEY_NAME,
+    nameKey: matchKey(UNTRACKED_MONEY_NAME),
+    openedAt: null,
+    closedAt: null,
   };
 }
 
@@ -265,10 +268,7 @@ function withAccount(
 
 /** The match key of a name an Account may have next to the User's others. Any other name fails. */
 function accountNameKey(name: string, others: readonly Account[]): string {
-  const key = matchKey(name);
-  if (key === '' || Array.from(name).length > MAX_ACCOUNT_NAME_LENGTH || !canBeStoredAsSent(name)) {
-    throw new ValidationFailed([{ field: 'name', code: 'name_invalid' }]);
-  }
+  const key = validNameKey(name);
   if (key === matchKey(UNTRACKED_MONEY_NAME)) {
     throw new ValidationFailed([{ field: 'name', code: 'name_reserved' }]);
   }

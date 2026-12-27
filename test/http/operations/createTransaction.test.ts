@@ -5,6 +5,8 @@ import {
   GROUP_REPOSITORY,
   type GroupRepository,
 } from '../../../src/groups/application/group-repository.js';
+import { newInviteCode } from '../../../src/groups/domain/invite-code.js';
+import { systemRandom } from '../../../src/shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../../src/shared/unit-of-work.js';
 import { AddAccount } from '../../../src/users/application/add-account.js';
 import { CloseAccount } from '../../../src/users/application/close-account.js';
@@ -87,13 +89,17 @@ describe('POST /v1/transactions', () => {
       return { id: uuidv7(), userId, name, nameKey: name.toLowerCase() };
     });
     // The key that says the Group owner is a Member is checked at commit.
-    await app
-      .get<UnitOfWork>(UNIT_OF_WORK, { strict: false })
-      .allOrNothing(() =>
-        app
-          .get<GroupRepository>(GROUP_REPOSITORY, { strict: false })
-          .add({ id, name: 'Trip', ownerUserId: userIds[0], personalUserId: null, members }),
-      );
+    await app.get<UnitOfWork>(UNIT_OF_WORK, { strict: false }).allOrNothing(() =>
+      app.get<GroupRepository>(GROUP_REPOSITORY, { strict: false }).add({
+        id,
+        name: 'Trip',
+        ownerUserId: userIds[0],
+        personalUserId: null,
+        inviteCode: newInviteCode(systemRandom),
+        chatLinks: [],
+        members,
+      }),
+    );
     return { id, memberOf: (userId: string) => members.find((m) => m.userId === userId)?.id };
   }
 
