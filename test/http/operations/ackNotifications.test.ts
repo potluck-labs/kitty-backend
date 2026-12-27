@@ -62,7 +62,9 @@ describe('POST /v1/notifications/acks', () => {
     const leased = await app
       .get(LeaseNotifications, { strict: false })
       .execute({ channel: 'telegram', limit: 50 });
-    const id = leased.find(({ recipient }) => recipient.userId === ana.userId)?.id;
+    const id = leased.find(
+      ({ recipient }) => recipient.kind === 'user' && recipient.userId === ana.userId,
+    )?.id;
     if (id === undefined) throw new Error('The join wrote no Notification for Ana.');
     return id;
   }

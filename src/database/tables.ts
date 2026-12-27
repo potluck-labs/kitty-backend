@@ -125,6 +125,7 @@ export interface Notifications {
   id: string;
   leased_until: Timestamp | null;
   recipient_external_id: string;
+  recipient_group_id: string | null;
   recipient_kind: string;
   recipient_user_id: string | null;
   type: string;

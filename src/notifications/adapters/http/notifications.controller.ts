@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import { channelOf } from '../../../http/api-key.js';
 import { AckNotifications } from '../../application/ack-notifications.js';
 import { LeaseNotifications } from '../../application/lease-notifications.js';
-import type { Ack, Notification } from '../../domain/notification.js';
+import type { Ack, Notification, Recipient } from '../../domain/notification.js';
 
 /** The contract's `limit` when the request leaves it out. */
 const DEFAULT_LIMIT = 50;
@@ -43,12 +43,19 @@ function notificationBody({ id, type, recipient, createdAt, data }: Notification
   return {
     id,
     type,
-    recipient: {
-      kind: recipient.kind,
-      user_id: recipient.userId,
-      external_id: recipient.externalId,
-    },
+    recipient: recipientBody(recipient),
     created_at: createdAt.toISOString(),
     data,
   };
+}
+
+/** The contract's `NotificationRecipient`. */
+function recipientBody(recipient: Recipient) {
+  return recipient.kind === 'user'
+    ? { kind: recipient.kind, user_id: recipient.userId, external_id: recipient.externalId }
+    : {
+        kind: recipient.kind,
+        group_id: recipient.groupId,
+        external_chat_id: recipient.externalChatId,
+      };
 }

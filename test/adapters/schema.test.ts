@@ -375,6 +375,56 @@ describe('the schema', () => {
     });
   });
 
+  describe('Notifications', () => {
+    /** Two ids that exist, for the recipient of a Notification. */
+    async function userAndGroup() {
+      const { userId } = await signUp();
+      return { user: userId, group: await addGroup(userId, 'Ana') };
+    }
+
+    /** A Notification whose recipient has this kind and names these ids. */
+    function addNotification(kind: string, ids: { user?: string; group?: string }) {
+      return app
+        .insertInto('notifications')
+        .values({
+          id: uuidv7(),
+          channel: 'telegram',
+          type: 'chat_linked',
+          recipient_kind: kind,
+          recipient_user_id: ids.user ?? null,
+          recipient_group_id: ids.group ?? null,
+          recipient_external_id: '-1001',
+          data: '{}',
+          created_at: new Date(),
+        })
+        .execute();
+    }
+
+    it('takes a User or a Group as the recipient, each with its own id', async () => {
+      const { user, group } = await userAndGroup();
+
+      await expect(addNotification('user', { user })).resolves.toBeDefined();
+      await expect(addNotification('group', { group })).resolves.toBeDefined();
+    });
+
+    it("refuses a recipient that names another kind's id, both ids, or none", async () => {
+      const { user, group } = await userAndGroup();
+
+      for (const [kind, ids] of [
+        ['user', { group }],
+        ['group', { user }],
+        ['user', { user, group }],
+        ['group', { user, group }],
+        ['user', {}],
+        ['group', {}],
+      ] as const) {
+        await expect(addNotification(kind, ids)).rejects.toMatchObject({
+          constraint: 'notifications_recipient_names_only_what_its_kind_needs',
+        });
+      }
+    });
+  });
+
   describe('Categories', () => {
     it('refuses a Category name that matches another in the Group', async () => {
       const { personalGroupId } = await signUp();

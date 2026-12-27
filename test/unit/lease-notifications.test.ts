@@ -21,7 +21,7 @@ async function setUp(...userIds: string[]) {
     setClock: (time: string) => (now = new Date(time)),
     lease: async (limit = 50) => {
       const leased = await useCase.execute({ channel: 'telegram', limit });
-      return leased.map(({ recipient }) => recipient.userId);
+      return leased.map(({ recipient }) => (recipient.kind === 'user' ? recipient.userId : null));
     },
   };
 }
