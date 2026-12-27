@@ -23,12 +23,25 @@ const MAX_GROUPS = 50;
 /** The most current Members a Group has. */
 const MAX_MEMBERS = 50;
 
-/** A User's place in one Group. */
-export interface Member {
+/** A person's place in one Group. Only a Placeholder Member has no `userId`. */
+export type Member = UserMember | PlaceholderMember;
+
+interface NamedMember {
   readonly id: Id;
-  readonly userId: Id;
   readonly name: string;
   readonly nameKey: string;
+}
+
+/** A Member with a User behind it. */
+export interface UserMember extends NamedMember {
+  readonly userId: Id;
+}
+
+/** A Member with no User behind it (ADR 0011). */
+export interface PlaceholderMember extends NamedMember {
+  readonly userId: null;
+  /** Its own Untracked money (ADR 0012), an Account that the users module keeps. */
+  readonly untrackedMoneyId: Id;
 }
 
 /** The link between a Group and its Channel chat in one Channel. */

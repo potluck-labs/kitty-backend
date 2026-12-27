@@ -118,6 +118,36 @@ describe('the directory', () => {
     expect(await chatIn('other' as Channel)).toBe(false);
   });
 
+  it('marks a Placeholder Member, who has no username and is not the sender', async () => {
+    const { groupRepository, getDirectory, signUpAna } = kitty();
+    const { userId } = await signUpAna('ana');
+    await groupRepository.add({
+      id: 'home',
+      name: 'Home',
+      ownerUserId: userId,
+      personalUserId: null,
+      inviteCode: 'home-code',
+      chatLinks: [],
+      members: [
+        { id: 'ana-in-home', userId, name: 'Ana', nameKey: 'ana' },
+        {
+          id: 'dad-in-home',
+          userId: null,
+          untrackedMoneyId: 'dad-untracked',
+          name: 'Dad',
+          nameKey: 'dad',
+        },
+      ],
+    });
+
+    const { groups } = await getDirectory.execute({ userId, channel: 'telegram' });
+
+    expect(groups.find(({ id }) => id === 'home')?.members).toEqual([
+      { id: 'ana-in-home', name: 'Ana', username: 'ana', isMe: true, isPlaceholder: false },
+      { id: 'dad-in-home', name: 'Dad', username: null, isMe: false, isPlaceholder: true },
+    ]);
+  });
+
   it('gives a null username for a User without one', async () => {
     const { getDirectory, signUpAna } = kitty();
     const { userId } = await signUpAna(undefined);

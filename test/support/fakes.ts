@@ -32,7 +32,12 @@ import type { Id } from '../../src/shared/ids.js';
 import type { Random } from '../../src/shared/random.js';
 import type { UnitOfWork } from '../../src/shared/unit-of-work.js';
 import type { UserRepository } from '../../src/users/application/user-repository.js';
-import { AlreadyRegistered, type ChannelIdentity, type User } from '../../src/users/domain/user.js';
+import {
+  type Account,
+  AlreadyRegistered,
+  type ChannelIdentity,
+  type User,
+} from '../../src/users/domain/user.js';
 
 // In-memory fakes for use-case tests (ADR 0007). Each behaves as its database adapter does.
 
@@ -66,6 +71,7 @@ export const passThroughUnitOfWork: UnitOfWork = {
 export class InMemoryUsers implements UserRepository {
   private readonly users = new Map<Id, User>();
   private readonly deletedAccounts = new Set<Id>();
+  private readonly placeholderUntrackedMoney = new Map<Id, Account>();
   private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
 
   add(user: User): Promise<void> {
@@ -184,6 +190,20 @@ export class InMemoryUsers implements UserRepository {
           ),
       ),
     );
+  }
+
+  addPlaceholderUntrackedMoney(memberId: Id, untrackedMoney: Account): Promise<void> {
+    // What the unique constraint refuses.
+    if (this.placeholderUntrackedMoney.has(memberId)) {
+      return Promise.reject(new Error('The Placeholder Member has its Untracked money already.'));
+    }
+    this.placeholderUntrackedMoney.set(memberId, untrackedMoney);
+    return Promise.resolve();
+  }
+
+  /** The Untracked money of this Placeholder Member, which no use case reads yet. */
+  untrackedMoneyOfPlaceholder(memberId: Id): Account | undefined {
+    return this.placeholderUntrackedMoney.get(memberId);
   }
 
   /** Marks an Account as deleted, as `deleted_at` does in its row. */

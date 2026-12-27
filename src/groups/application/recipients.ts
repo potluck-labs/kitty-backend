@@ -7,7 +7,7 @@ import { chatLinkIn, type Group } from '../domain/group.js';
 /**
  * Whom a Notification to the Group goes to. When the Group has a chat in the Channel, that is the
  * chat and no Member. Otherwise it is each current User Member except the actor, without those who
- * have no identity in the Channel.
+ * have no identity in the Channel. A Placeholder Member never gets one.
  */
 export async function recipientsIn(
   group: Group,
@@ -17,7 +17,10 @@ export async function recipientsIn(
   if (chat !== undefined) {
     return [{ kind: 'group', groupId: group.id, externalChatId: chat.chatId }];
   }
-  const userIds = group.members.map(({ userId }) => userId).filter((userId) => userId !== actor);
+  const userIds = group.members
+    .map(({ userId }) => userId)
+    .filter((userId) => userId !== null)
+    .filter((userId) => userId !== actor);
   const externalIds = await users.channelUserIdsOf(userIds, channel);
   return userIds.flatMap((userId) => {
     const externalId = externalIds.get(userId);

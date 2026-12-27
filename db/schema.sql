@@ -78,15 +78,17 @@ CREATE TABLE public.account_openings (
 
 CREATE TABLE public.accounts (
     id uuid NOT NULL,
-    user_id uuid NOT NULL,
+    user_id uuid,
     name text NOT NULL,
     name_key text NOT NULL,
     closed_at timestamp with time zone,
     deleted_at timestamp with time zone,
     opened_at timestamp with time zone,
+    placeholder_member_id uuid,
     CONSTRAINT accounts_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT accounts_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 64))),
-    CONSTRAINT accounts_name_key_check CHECK ((name_key <> ''::text))
+    CONSTRAINT accounts_name_key_check CHECK ((name_key <> ''::text)),
+    CONSTRAINT accounts_one_owner CHECK ((num_nonnulls(user_id, placeholder_member_id) = 1))
 );
 
 
@@ -96,8 +98,10 @@ CREATE TABLE public.accounts (
 
 CREATE TABLE public.books (
     id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    CONSTRAINT books_id_check CHECK ((uuid_extract_version(id) = 7))
+    user_id uuid,
+    placeholder_member_id uuid,
+    CONSTRAINT books_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT books_one_owner CHECK ((num_nonnulls(user_id, placeholder_member_id) = 1))
 );
 
 
@@ -243,13 +247,15 @@ CREATE TABLE public.link_codes (
 CREATE TABLE public.members (
     id uuid NOT NULL,
     group_id uuid NOT NULL,
-    user_id uuid NOT NULL,
+    user_id uuid,
     name text NOT NULL,
     name_key text NOT NULL,
     left_at timestamp with time zone,
+    untracked_money_id uuid,
     CONSTRAINT members_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT members_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 64))),
-    CONSTRAINT members_name_key_check CHECK ((name_key <> ''::text))
+    CONSTRAINT members_name_key_check CHECK ((name_key <> ''::text)),
+    CONSTRAINT members_user_or_placeholder CHECK (((user_id IS NULL) = (untracked_money_id IS NOT NULL)))
 );
 
 
@@ -393,6 +399,14 @@ ALTER TABLE ONLY public.account_openings
 
 
 --
+-- Name: accounts accounts_id_placeholder_member_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.accounts
+    ADD CONSTRAINT accounts_id_placeholder_member_id_key UNIQUE (id, placeholder_member_id);
+
+
+--
 -- Name: accounts accounts_id_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -401,11 +415,27 @@ ALTER TABLE ONLY public.accounts
 
 
 --
+-- Name: accounts accounts_one_per_placeholder_member; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.accounts
+    ADD CONSTRAINT accounts_one_per_placeholder_member UNIQUE (placeholder_member_id);
+
+
+--
 -- Name: accounts accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.accounts
     ADD CONSTRAINT accounts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: books books_one_per_placeholder_member; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.books
+    ADD CONSTRAINT books_one_per_placeholder_member UNIQUE (placeholder_member_id);
 
 
 --
@@ -739,11 +769,27 @@ ALTER TABLE ONLY public.account_openings
 
 
 --
+-- Name: accounts accounts_placeholder_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.accounts
+    ADD CONSTRAINT accounts_placeholder_member_id_fkey FOREIGN KEY (placeholder_member_id) REFERENCES public.members(id);
+
+
+--
 -- Name: accounts accounts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.accounts
     ADD CONSTRAINT accounts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: books books_placeholder_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.books
+    ADD CONSTRAINT books_placeholder_member_id_fkey FOREIGN KEY (placeholder_member_id) REFERENCES public.members(id);
 
 
 --
@@ -848,6 +894,14 @@ ALTER TABLE ONLY public.link_codes
 
 ALTER TABLE ONLY public.members
     ADD CONSTRAINT members_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id);
+
+
+--
+-- Name: members members_untracked_money_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.members
+    ADD CONSTRAINT members_untracked_money_fkey FOREIGN KEY (untracked_money_id, id) REFERENCES public.accounts(id, placeholder_member_id) DEFERRABLE INITIALLY DEFERRED;
 
 
 --
@@ -993,4 +1047,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261227150000'),
     ('20261227160000'),
     ('20261227170000'),
-    ('20261227180000');
+    ('20261227180000'),
+    ('20261227200000');

@@ -36,12 +36,14 @@ export interface Accounts {
   name: string;
   name_key: string;
   opened_at: Timestamp | null;
-  user_id: string;
+  placeholder_member_id: string | null;
+  user_id: string | null;
 }
 
 export interface Books {
   id: string;
-  user_id: string;
+  placeholder_member_id: string | null;
+  user_id: string | null;
 }
 
 export interface Categories {
@@ -115,7 +117,8 @@ export interface Members {
   left_at: Timestamp | null;
   name: string;
   name_key: string;
-  user_id: string;
+  untracked_money_id: string | null;
+  user_id: string | null;
 }
 
 export interface NoticeAcceptances {
