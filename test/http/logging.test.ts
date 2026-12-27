@@ -353,21 +353,34 @@ describe('logs', () => {
   });
 
   it.each([
-    { what: 'a path that no route matches', path: `/v1/chats/${LISTED_VALUES.chatId}/nothing` },
-    { what: 'a path that is badly encoded', path: `/v1/chats/${LISTED_VALUES.chatId}%zz` },
-    { what: 'a body that is not JSON', path: '/v1/groups', body: LISTED_VALUES.groupName },
-  ])('hold no listed value and no URL for $what', async ({ path, body }) => {
+    {
+      what: 'a path that no route matches',
+      path: `/v1/chats/${LISTED_VALUES.chatId}/nothing`,
+      status: 404,
+    },
+    {
+      what: 'a path that is badly encoded',
+      path: `/v1/chats/${LISTED_VALUES.chatId}%zz`,
+      status: 400,
+    },
+    {
+      what: 'a body that is not JSON',
+      path: '/v1/groups',
+      body: LISTED_VALUES.groupName,
+      status: 400,
+    },
+  ])('hold no listed value and no URL for $what', async ({ path, body, status }) => {
     const flowLines = lines.length;
 
     // Not through `callOperation`: these are no operations of the contract.
     const pending = request(app.getHttpServer())
       .post(path)
       .set({ Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`, 'Content-Type': 'application/json' });
-    const { status } = await pending.send(body);
+    const response = await pending.send(body);
 
     // Taken out again, so the other tests see only the lines of the flows.
     const written = lines.splice(flowLines);
-    expect(status).toBeGreaterThanOrEqual(400);
+    expect(response.status).toBe(status);
     expect(written.length).toBeGreaterThan(0);
     expect(leaksIn(written)).toEqual([]);
     expect(urlsIn(written)).toEqual([]);
@@ -396,6 +409,32 @@ describe('logs', () => {
       amount: LISTED_VALUES.expenseAmount,
       merchant: LISTED_VALUES.merchant,
       note: LISTED_VALUES.note,
+      origin_chat_id: LISTED_VALUES.chatId,
+    });
+
+    const logged = lines.splice(flowLines);
+    expect(logged).toHaveLength(1);
+    expect(leaksIn(logged)).toEqual([]);
+  });
+
+  it('mask what the requests, responses, and headers of the Group flow hold', () => {
+    const flowLines = lines.length;
+
+    new Logger('Groups').error('Could not answer', {
+      'idempotency-key': `tg:${LISTED_VALUES.chatId}:1`,
+      invite_code: issuedCode('inviteCode'),
+      first_name: LISTED_VALUES.otherFirstName,
+      last_initial: LISTED_VALUES.otherFirstName,
+      link_code: issuedCode('linkCode'),
+      code: issuedCode('linkCode'),
+      new_chat_id: LISTED_VALUES.otherChatId,
+      chat: { chat_id: LISTED_VALUES.chatId, title: LISTED_VALUES.chatTitle },
+      members: [{ name: LISTED_VALUES.placeholderName, username: LISTED_VALUES.otherUsername }],
+      recipient: {
+        external_id: LISTED_VALUES.otherTelegramId,
+        external_chat_id: LISTED_VALUES.chatId,
+      },
+      data: { group: { name: LISTED_VALUES.groupName }, chat_title: LISTED_VALUES.otherChatTitle },
     });
 
     const logged = lines.splice(flowLines);
