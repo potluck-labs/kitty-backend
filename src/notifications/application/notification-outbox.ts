@@ -11,7 +11,7 @@ export interface LeaseRequest {
   leasedUntil: Date;
 }
 
-export interface AckRequest {
+export interface AckBatch {
   channel: Channel;
   /** How delivery ended, by the id of the Notification. */
   results: ReadonlyMap<Id, AckResult>;
@@ -27,15 +27,15 @@ export interface NotificationOutbox {
   add(notifications: readonly Notification[]): Promise<void>;
   /**
    * Leases the oldest Notifications of the Channel that are not acked and under no lease at
-   * `now`, and returns them, the oldest first. Two calls at once never lease the same one, and neither waits for the
-   * other: a call passes over what another one is leasing.
+   * `now`, and returns them, the oldest first. Two calls at once never lease the same one, and
+   * neither waits for the other: a call passes over what another one is leasing.
    */
   lease(request: LeaseRequest): Promise<Notification[]>;
   /**
    * Acks the Channel's Notifications, also those whose lease ran out. Ignores an id that is
    * already acked, also by a call at the same time, and one that the Channel doesn't have.
    */
-  ack(request: AckRequest): Promise<void>;
+  ack(batch: AckBatch): Promise<void>;
   /** Deletes every Channel's Notifications that were acked at `time` or earlier. */
   deleteAckedUntil(time: Date): Promise<void>;
 }

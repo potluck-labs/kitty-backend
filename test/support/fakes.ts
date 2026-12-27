@@ -18,7 +18,7 @@ import type { Category } from '../../src/ledger/domain/category.js';
 import type { Posting } from '../../src/ledger/domain/posting.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type {
-  AckRequest,
+  AckBatch,
   LeaseRequest,
   NotificationOutbox,
 } from '../../src/notifications/application/notification-outbox.js';
@@ -309,7 +309,7 @@ export class InMemoryOutbox implements NotificationOutbox {
     return Promise.resolve(structuredClone(leased));
   }
 
-  ack({ channel, results, now }: AckRequest): Promise<void> {
+  ack({ channel, results, now }: AckBatch): Promise<void> {
     const wanted: string = channel;
     for (const notification of this.notifications) {
       const result = results.get(notification.id);
