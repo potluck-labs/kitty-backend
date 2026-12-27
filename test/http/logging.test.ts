@@ -1,4 +1,5 @@
 import { Console } from 'node:console';
+import { inspect } from 'node:util';
 import { Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
@@ -109,6 +110,24 @@ function urlsIn(lines: readonly string[]): string[] {
   return lines
     .flatMap((line) => line.match(/[^\s"{},()]*[/?][^\s"{},()]*/g) ?? [])
     .filter((text) => !ROUTES.some((route) => `${route}/`.startsWith(text.replace(/\/?$/, '/'))));
+}
+
+/**
+ * What these log lines hold that can be a request or response body: another key, an object, or an
+ * object or list written as text. Nest logs each route as `{/v1/groups, POST}`, so a brace before
+ * a path is fine.
+ */
+function bodiesIn(lines: readonly string[]): string[] {
+  return lines.flatMap((line) =>
+    Object.entries(JSON.parse(line) as Record<string, unknown>)
+      .filter(
+        ([key, value]) =>
+          !LINE_KEYS.includes(key) ||
+          (typeof value === 'object' && value !== null) ||
+          (typeof value === 'string' && /\{(?!\/)|\[/.test(value)),
+      )
+      .map(([key, value]) => `${key}: ${JSON.stringify(value)}`),
+  );
 }
 
 /** The ways a message could write a listed value: text as it is, and an amount in cents or euros. */
@@ -372,7 +391,7 @@ describe('logs', () => {
   ])('hold no listed value and no URL for $what', async ({ path, body, status }) => {
     const flowLines = lines.length;
 
-    // Not through `callOperation`: these are no operations of the contract.
+    // Not through `callOperation`: the contract has no request like these.
     const pending = request(app.getHttpServer())
       .post(path)
       .set({ Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`, 'Content-Type': 'application/json' });
@@ -387,15 +406,7 @@ describe('logs', () => {
   });
 
   it('never carry a request or response body', () => {
-    for (const line of lines) {
-      const fields = Object.entries(JSON.parse(line) as Record<string, unknown>);
-
-      const unexpected = fields.filter(
-        ([key, value]) => !LINE_KEYS.includes(key) || (typeof value === 'object' && value !== null),
-      );
-
-      expect(unexpected, line).toEqual([]);
-    }
+    expect(bodiesIn(lines)).toEqual([]);
   });
 
   it('mask what a request body holds when code logs one as an object', () => {
@@ -435,6 +446,27 @@ describe('logs', () => {
         external_chat_id: LISTED_VALUES.chatId,
       },
       data: { group: { name: LISTED_VALUES.groupName }, chat_title: LISTED_VALUES.otherChatTitle },
+    });
+
+    const logged = lines.splice(flowLines);
+    expect(logged).toHaveLength(1);
+    expect(leaksIn(logged)).toEqual([]);
+  });
+
+  it('mask what an object of the backend holds when code logs one', () => {
+    const flowLines = lines.length;
+
+    new Logger('Groups').error('Could not save', {
+      group: {
+        inviteCode: issuedCode('inviteCode'),
+        chatLinks: [{ chatId: LISTED_VALUES.chatId, title: LISTED_VALUES.chatTitle }],
+      },
+      linkCode: issuedCode('linkCode'),
+      firstName: LISTED_VALUES.firstName,
+      externalId: LISTED_VALUES.telegramId,
+      openingBalance: LISTED_VALUES.openingBalance,
+      timeZone: LISTED_VALUES.timeZone,
+      idempotencyKey: `tg:${LISTED_VALUES.otherChatId}:1`,
     });
 
     const logged = lines.splice(flowLines);
@@ -482,12 +514,16 @@ describe('logs', () => {
       for (const frame of others) expect(frame).toMatch(/^ {4}at /);
     });
 
-    it('hold no stack when its message changed after the stack was written', async () => {
+    it.each([
+      { what: 'changed', message: 'Could not record the Transaction' },
+      { what: 'was emptied', message: '' },
+      { what: 'was cut to its first line', message: 'Could not record' },
+    ])('hold no stack when its message $what after the stack was written', async ({ message }) => {
       const { written, entry } = await logged(() => {
-        const error = new Error(`Could not record\n    at ${LISTED_VALUES.note}`);
+        const error = new Error(`Could not record\n    at ${LISTED_VALUES.note} (note.ts:1:1)`);
         // Reading the stack writes it, with the message as it is now.
         expect(error.stack).toContain(LISTED_VALUES.note);
-        error.message = 'Could not record the Transaction';
+        error.message = message;
         return error;
       });
 
@@ -529,6 +565,18 @@ describe('logs', () => {
       'http://backend/v1/groups',
     ])('with the URL %s in a message', (url) => {
       expect(urlsIn(logged(`Could not answer ${url} in time`))).toEqual([url]);
+    });
+
+    const ids = { group_id: '01890a5d-ac96-774b-bcce-b302099a8057' };
+
+    it.each([
+      { what: 'a body', message: JSON.stringify(ids) },
+      { what: 'a body inside a longer message', message: `Sent ${JSON.stringify(ids)} again` },
+      { what: 'a body on several lines', message: JSON.stringify(ids, null, 2) },
+      { what: 'a body that is a list', message: `Sent ${JSON.stringify([ids.group_id])}` },
+      { what: 'a body as Node prints it', message: inspect(ids) },
+    ])('with $what as a string', ({ message }) => {
+      expect(bodiesIn(logged(message))).toEqual([`message: ${JSON.stringify(message)}`]);
     });
   });
 });
