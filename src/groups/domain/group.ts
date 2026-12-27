@@ -185,6 +185,8 @@ export function chatLinkIn(group: Group, channel: Channel): ChatLink | undefined
 
 /** The Group with one more chat. Throws `GroupAlreadyLinked` when it has one in that Channel. */
 export function withChatLink(group: Group, link: ChatLink): Group {
+  // A Personal Group gets no Link code, so this is a bug in the backend.
+  if (group.personalUserId !== null) throw new Error('A Personal Group never has a chat.');
   if (chatLinkIn(group, link.channel) !== undefined) throw new GroupAlreadyLinked();
   return { ...group, chatLinks: [...group.chatLinks, link] };
 }
