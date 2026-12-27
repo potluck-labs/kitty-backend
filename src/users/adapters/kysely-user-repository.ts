@@ -246,6 +246,19 @@ export class KyselyUserRepository implements UserRepository {
     return new Map(rows.map((row) => [row.user_id, row.username]));
   }
 
+  async channelUserIdsOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
+    // Postgres has no empty `in ()`.
+    if (userIds.length === 0) return new Map();
+    const rows = await this.database
+      .get()
+      .selectFrom('channel_identities')
+      .select(['user_id', 'channel_user_id'])
+      .where('user_id', 'in', userIds)
+      .where('channel', '=', channel)
+      .execute();
+    return new Map(rows.map((row) => [row.user_id, row.channel_user_id]));
+  }
+
   async idOfChannelIdentity(channel: Channel, channelUserId: string): Promise<Id | undefined> {
     const row = await this.database
       .get()

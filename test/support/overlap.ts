@@ -39,6 +39,7 @@ export async function overlap<First, Second>(
       findById: (id) => users.findById(id),
       lockById: (id) => users.lockById(id),
       usernamesOf: (userIds, channel) => users.usernamesOf(userIds, channel),
+      channelUserIdsOf: (userIds, channel) => users.channelUserIdsOf(userIds, channel),
       idOfChannelIdentity: (channel, channelUserId) =>
         users.idOfChannelIdentity(channel, channelUserId),
     });

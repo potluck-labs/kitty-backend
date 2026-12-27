@@ -6,6 +6,7 @@ import { GroupsModule } from './groups/groups.module.js';
 import { HealthModule } from './health/health.module.js';
 import { HttpEdgeModule } from './http/http-edge.module.js';
 import { LedgerModule } from './ledger/ledger.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import type { Clock } from './shared/clock.js';
 import type { Random } from './shared/random.js';
 import { SharedModule } from './shared/shared.module.js';
@@ -32,6 +33,7 @@ export class AppModule {
         UsersModule,
         GroupsModule,
         LedgerModule,
+        NotificationsModule,
       ],
     };
   }

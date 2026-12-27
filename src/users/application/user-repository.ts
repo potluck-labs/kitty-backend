@@ -43,6 +43,11 @@ export interface UserRepository {
    * is not in the map.
    */
   usernamesOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>>;
+  /**
+   * The Channel's own ids of these Users, by User id. A User with no identity in this Channel is
+   * not in the map.
+   */
+  channelUserIdsOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>>;
   /** The id of the User who has this Channel identity, if any. */
   idOfChannelIdentity(channel: Channel, channelUserId: string): Promise<Id | undefined>;
 }

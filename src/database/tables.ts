@@ -109,6 +109,18 @@ export interface NoticeAcceptances {
   version: number;
 }
 
+export interface Notifications {
+  channel: string;
+  created_at: Timestamp;
+  data: Json;
+  id: string;
+  leased_until: Timestamp | null;
+  recipient_external_id: string;
+  recipient_kind: string;
+  recipient_user_id: string | null;
+  type: string;
+}
+
 export interface Postings {
   account_opening_id: string | null;
   amount: number;
@@ -161,6 +173,7 @@ export interface DB {
   ledger_accounts: LedgerAccounts;
   members: Members;
   notice_acceptances: NoticeAcceptances;
+  notifications: Notifications;
   postings: Postings;
   transaction_revisions: TransactionRevisions;
   transactions: Transactions;
