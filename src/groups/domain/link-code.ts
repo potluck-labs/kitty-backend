@@ -42,3 +42,17 @@ export function newLinkCode({ group, channel, now, random }: NewLinkCode): LinkC
     usedAt: null,
   };
 }
+
+/**
+ * The Link code after it links a chat at `now`. Refuses one that was used before, and one that has
+ * expired.
+ */
+export function usedLinkCode(linkCode: LinkCode, now: Date): LinkCode {
+  if (linkCode.usedAt !== null) {
+    throw new Conflict('link_code_used', 'The Link code was used already.');
+  }
+  if (now >= linkCode.expiresAt) {
+    throw new Conflict('link_code_expired', 'The Link code has expired.');
+  }
+  return { ...linkCode, usedAt: now };
+}

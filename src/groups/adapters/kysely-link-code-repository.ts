@@ -60,4 +60,13 @@ export class KyselyLinkCodeRepository implements LinkCodeRepository {
           usedAt: row.used_at,
         };
   }
+
+  async save(linkCode: LinkCode): Promise<void> {
+    await this.database
+      .get()
+      .updateTable('link_codes')
+      .set({ used_at: linkCode.usedAt })
+      .where('code', '=', linkCode.code)
+      .execute();
+  }
 }

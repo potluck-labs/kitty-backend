@@ -183,6 +183,12 @@ export function chatLinkIn(group: Group, channel: Channel): ChatLink | undefined
   return group.chatLinks.find((link) => link.channel === wanted);
 }
 
+/** The Group with one more chat. Throws `GroupAlreadyLinked` when it has one in that Channel. */
+export function withChatLink(group: Group, link: ChatLink): Group {
+  if (chatLinkIn(group, link.channel) !== undefined) throw new GroupAlreadyLinked();
+  return { ...group, chatLinks: [...group.chatLinks, link] };
+}
+
 /**
  * The Group with another name. Refuses a Personal Group, which keeps the name it was made with,
  * whatever the new name is. Throws a named error when the name breaks a rule.

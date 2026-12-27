@@ -7,7 +7,6 @@
 export const UNBUILT_OPERATIONS: readonly string[] = [
   'getExport',
   'eraseMe',
-  'linkChat',
   'migrateChat',
   'unlinkChat',
   'rotateInviteCode',

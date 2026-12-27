@@ -54,6 +54,7 @@ export class KyselyGroupRepository implements GroupRepository {
     await this.insertMembers(group)
       .onConflict((conflict) => conflict.column('id').doNothing())
       .execute();
+    await this.insertChatLinks(group);
   }
 
   async findById(id: Id): Promise<Group | undefined> {
@@ -151,6 +152,7 @@ export class KyselyGroupRepository implements GroupRepository {
       );
   }
 
+  /** Saves the chats the Group has no row for yet, and leaves the others as they are. */
   private async insertChatLinks(group: Group): Promise<void> {
     // Kysely has no empty `values ()`.
     if (group.chatLinks.length === 0) return;
@@ -166,6 +168,7 @@ export class KyselyGroupRepository implements GroupRepository {
             title: link.title,
           })),
         )
+        .onConflict((conflict) => conflict.columns(['group_id', 'channel']).doNothing())
         .execute();
     } catch (error) {
       // The chat has a link that `findByChat` didn't return: another request saved it since then,

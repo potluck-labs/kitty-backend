@@ -1,6 +1,6 @@
 import type { GroupRepository } from '../../src/groups/application/group-repository.js';
 import type { LinkCodeRepository } from '../../src/groups/application/link-code-repository.js';
-import { ChatAlreadyLinked, type Group } from '../../src/groups/domain/group.js';
+import { ChatAlreadyLinked, chatLinkIn, type Group } from '../../src/groups/domain/group.js';
 import type { LinkCode } from '../../src/groups/domain/link-code.js';
 import type {
   AccountBalances,
@@ -211,11 +211,7 @@ export class InMemoryGroups implements GroupRepository {
   private readonly ended = new Set<Id>();
 
   add(group: Group): Promise<void> {
-    // As the unique constraint does, which also sees the link of an ended Group.
-    const taken = group.chatLinks.some(({ channel, chatId }) =>
-      this.linkedTo(channel, chatId).some(({ id }) => id !== group.id),
-    );
-    if (taken) return Promise.reject(new ChatAlreadyLinked());
+    if (this.hasTakenChat(group)) return Promise.reject(new ChatAlreadyLinked());
     this.groups.set(group.id, structuredClone(group));
     return Promise.resolve();
   }
@@ -223,12 +219,15 @@ export class InMemoryGroups implements GroupRepository {
   save(group: Group): Promise<void> {
     const stored = this.groups.get(group.id);
     if (stored === undefined) return Promise.reject(new Error('No Group has this id.'));
-    // Only the name and new Members are written, as the adapter does.
+    if (this.hasTakenChat(group)) return Promise.reject(new ChatAlreadyLinked());
+    // Only the name, new Members, and new chats are written, as the adapter does.
     const newMembers = group.members.filter(
       (member) => !stored.members.some(({ id }) => id === member.id),
     );
     const members = [...stored.members, ...structuredClone(newMembers)];
-    this.groups.set(group.id, { ...stored, name: group.name, members });
+    const newLinks = group.chatLinks.filter((link) => !chatLinkIn(stored, link.channel));
+    const chatLinks = [...stored.chatLinks, ...structuredClone(newLinks)];
+    this.groups.set(group.id, { ...stored, name: group.name, members, chatLinks });
     return Promise.resolve();
   }
 
@@ -253,6 +252,13 @@ export class InMemoryGroups implements GroupRepository {
   async findByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
     const [group] = this.linkedTo(channel, chatId);
     return group === undefined ? undefined : this.findById(group.id);
+  }
+
+  /** What the unique constraint refuses. It also sees the link of an ended Group. */
+  private hasTakenChat(group: Group): boolean {
+    return group.chatLinks.some(({ channel, chatId }) =>
+      this.linkedTo(channel, chatId).some(({ id }) => id !== group.id),
+    );
   }
 
   /** The Groups linked to this chat, an ended one too. The database allows only one. */
@@ -304,6 +310,13 @@ export class InMemoryLinkCodes implements LinkCodeRepository {
   lock(code: string): Promise<LinkCode | undefined> {
     // Nothing else runs here meanwhile, so there is no lock to take.
     return Promise.resolve(structuredClone(this.linkCodes.get(code)));
+  }
+
+  save({ code, usedAt }: LinkCode): Promise<void> {
+    const stored = this.linkCodes.get(code);
+    if (stored === undefined) return Promise.reject(new Error('No Link code has this text.'));
+    this.linkCodes.set(code, { ...stored, usedAt });
+    return Promise.resolve();
   }
 }
 

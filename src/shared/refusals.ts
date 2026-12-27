@@ -54,6 +54,18 @@ export class InviteCodeUnknown extends Error {
   }
 }
 
+/**
+ * No Group that is still active has the Link code, or a newer code cancelled it. Becomes
+ * `404 link_code_unknown`. It says the same for a code that never was one, so nobody learns which
+ * codes were real.
+ */
+export class LinkCodeUnknown extends Error {
+  constructor() {
+    super('No Group has this Link code.');
+    this.name = 'LinkCodeUnknown';
+  }
+}
+
 /** No Group is linked to the chat. Becomes `404 chat_not_linked`. */
 export class ChatNotLinked extends Error {
   constructor() {

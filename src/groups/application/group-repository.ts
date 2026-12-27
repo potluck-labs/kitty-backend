@@ -10,8 +10,9 @@ export interface GroupRepository {
    */
   add(group: Group): Promise<void>;
   /**
-   * Saves a Group that `lockById` or `lockByInviteCode` loaded in this unit of work. Its name and
-   * new Members are all that can have changed, until a use case changes something else.
+   * Saves a Group that `lockById` or `lockByInviteCode` loaded in this unit of work. Its name, new
+   * Members, and new chats are all that can have changed, until a use case changes something else.
+   * Throws `ChatAlreadyLinked` for a new chat, as `add` does.
    */
   save(group: Group): Promise<void>;
   /** The Group with this id, or undefined when there is none or it has ended. */
