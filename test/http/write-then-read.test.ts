@@ -178,6 +178,66 @@ describe('write then read', () => {
     }
   });
 
+  it('Ben renames the Group that Ana made, a pull tells Ana, and both read the new name', async () => {
+    const { actor: ana } = await signedUpActor(app);
+    const { actor: ben } = await signedUpActor(app);
+    const created = await callOperation(app, 'createGroup', {
+      headers: headersFor(ana, `tg:${ana}:flat`),
+      body: { name: 'flat 3b' },
+    });
+    const { id: groupId } = created.body as { id: string };
+    const invite = await callOperation(app, 'getInviteCode', {
+      params: { group_id: groupId },
+      headers: headersFor(ana),
+    });
+    const { code } = invite.body as { code: string };
+    const joined = await callOperation(app, 'joinGroup', {
+      headers: headersFor(ben, `tg:${ben}:join`),
+      body: { invite_code: code, first_name: 'Ben', last_initial: 'N' },
+    });
+    const { member } = joined.body as { member: { id: string } };
+    // Leases what the join wrote, so the next pull has only what the rename writes.
+    await callOperation(app, 'leaseNotifications');
+
+    const rename = () =>
+      callOperation(app, 'renameGroup', {
+        params: { group_id: groupId },
+        headers: headersFor(ben, `tg:${ben}:rename`),
+        body: { name: 'Flat 3B' },
+      });
+    const renamed = await rename();
+    const retried = await rename();
+    const pulled = await callOperation(app, 'leaseNotifications');
+
+    expect(renamed.status).toBe(200);
+    expect(retried.text).toBe(renamed.text);
+    expect(pulled.body).toEqual([
+      {
+        id: expect.any(String) as string,
+        type: 'group_renamed',
+        recipient: { kind: 'user', user_id: expect.any(String) as string, external_id: ana },
+        created_at: expect.any(String) as string,
+        data: {
+          group: { id: groupId, name: 'Flat 3B' },
+          old_name: 'flat 3b',
+          new_name: 'Flat 3B',
+          renamed_by: { id: member.id, name: 'Ben' },
+        },
+      },
+    ]);
+    for (const actor of [ana, ben]) {
+      const read = await callOperation(app, 'getGroup', {
+        params: { group_id: groupId },
+        headers: headersFor(actor),
+      });
+      const directory = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
+
+      expect(read.body).toEqual(renamed.body);
+      const { groups } = directory.body as { groups: { id: string; name: string }[] };
+      expect(groups.find(({ id }) => id === groupId)?.name).toBe('Flat 3B');
+    }
+  });
+
   it('GET /v1/me/accounts shows the Accounts that POST /v1/me/accounts made', async () => {
     const { actor } = await signedUpActor(app);
 

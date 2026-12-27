@@ -1,11 +1,12 @@
-import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
-import { ActingUser, NeedsUser } from '../../../http/actor.js';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { type ActingIdentity, ActingUser, Actor, NeedsUser } from '../../../http/actor.js';
 import type { Id } from '../../../shared/ids.js';
 import { NotBuilt } from '../../../shared/not-built.js';
 import { CreateGroup } from '../../application/create-group.js';
 import { GetGroup } from '../../application/get-group.js';
 import { GetInviteCode } from '../../application/get-invite-code.js';
 import type { GroupView } from '../../application/group-view.js';
+import { RenameGroup } from '../../application/rename-group.js';
 
 /** The body of `POST /v1/groups`. The request check has held it to one of its two forms. */
 type CreateGroupRequest =
@@ -13,9 +14,14 @@ type CreateGroupRequest =
   /** From `/start@kitty_bot` in a chat with no link. */
   | { chat: { chat_id: string; title: string } };
 
+/** The body of `PATCH /v1/groups/{group_id}`. The request check has held it to `NameRequest`. */
+interface NameRequest {
+  name: string;
+}
+
 /**
- * `/v1/groups`: makes a Group for the acting User, and reads one they are a Member of, or its
- * Invite code.
+ * `/v1/groups`: makes a Group for the acting User, reads or renames one they are a Member of, and
+ * reads its Invite code.
  */
 @Controller('v1/groups')
 export class GroupsController {
@@ -23,6 +29,7 @@ export class GroupsController {
     private readonly createGroup: CreateGroup,
     private readonly getGroup: GetGroup,
     private readonly getInviteCode: GetInviteCode,
+    private readonly renameGroup: RenameGroup,
   ) {}
 
   @Post()
@@ -39,6 +46,18 @@ export class GroupsController {
   @NeedsUser()
   async get(@ActingUser() userId: Id, @Param('group_id') groupId: Id) {
     return groupBody(await this.getGroup.execute({ userId, groupId }));
+  }
+
+  @Patch(':group_id')
+  @NeedsUser()
+  async rename(
+    @ActingUser() userId: Id,
+    @Actor() actor: ActingIdentity,
+    @Param('group_id') groupId: Id,
+    @Body() body: NameRequest,
+  ) {
+    const { channel } = actor;
+    return groupBody(await this.renameGroup.execute({ userId, channel, groupId, name: body.name }));
   }
 
   @Get(':group_id/invite-code')
