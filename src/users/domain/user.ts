@@ -37,7 +37,10 @@ export interface NoticeAcceptance {
   readonly acceptedAt: Date;
 }
 
-/** A place that holds the User's money. Untracked money is one too. */
+/**
+ * A place that holds the money of a User or a Placeholder Member. Untracked money is one too, and
+ * the only one that a Placeholder Member has.
+ */
 export interface Account {
   readonly id: Id;
   readonly name: string;
