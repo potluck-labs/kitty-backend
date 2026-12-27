@@ -27,6 +27,7 @@ export interface ActingIdentity {
 }
 
 const NEEDS_USER = Symbol('NeedsUser');
+const NEEDS_USER_IF_ACTOR = Symbol('NeedsUserIfActor');
 const NOTICE_EXEMPT = Symbol('NoticeExempt');
 const USER = Symbol('User');
 
@@ -37,6 +38,14 @@ type ActorRequest = Request & { [USER]?: Id };
  * User, and refuses an actor with no User with `403 actor_not_registered`.
  */
 export const NeedsUser = (): MethodDecorator & ClassDecorator => SetMetadata(NEEDS_USER, true);
+
+/**
+ * Declares that a route acts for a User when the request has `Kitty-Actor`, with the same refusals
+ * as `NeedsUser`, and is a Channel call when it has none. Only for routes whose operation takes
+ * `Kitty-Actor` but doesn't require it.
+ */
+export const NeedsUserIfActor = (): MethodDecorator & ClassDecorator =>
+  SetMetadata(NEEDS_USER_IF_ACTOR, true);
 
 /**
  * Declares that a route that needs a User never gets `403 notice_not_accepted`, so a User who
@@ -60,6 +69,22 @@ export const ActingUser = createParamDecorator((_data: unknown, context: Executi
   if (userId === undefined) throw new Error('The route reads the acting User without NeedsUser.');
   return userId;
 });
+
+/**
+ * The acting User's id, or `null` for a Channel call. Only for routes marked with
+ * `NeedsUserIfActor`.
+ */
+export const ActingUserOrNull = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): Id | null => {
+    const request = context.switchToHttp().getRequest<ActorRequest>();
+    const userId = request[USER];
+    // Never taken for a Channel call, which needs no permission.
+    if (userId === undefined && request.headers['kitty-actor'] !== undefined) {
+      throw new Error('The route reads the acting User without NeedsUserIfActor.');
+    }
+    return userId ?? null;
+  },
+);
 
 /**
  * Keeps the actor's latest username through the users front desk, on every request with
@@ -93,7 +118,8 @@ export class ActorUsernameGuard implements CanActivate {
 /**
  * Resolves `Kitty-Actor` to a User through the users front desk (ADR 0007), so use cases receive
  * a User, not a Channel's id. It runs only on routes marked with `NeedsUser`, after the request
- * check, so the header is there. Then, unless the route is marked with `NoticeExempt`, it refuses
+ * check, so the header is there, and on requests with the header to routes marked with
+ * `NeedsUserIfActor`. Then, unless the route is marked with `NoticeExempt`, it refuses
  * a User who hasn't accepted the privacy notice in force with `403 notice_not_accepted`. Guards
  * run before the idempotency interceptor, so neither refusal is stored for a retry.
  */
@@ -105,9 +131,12 @@ export class ActorGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    if (!this.isMarked(NEEDS_USER, context)) return true;
-
     const request = context.switchToHttp().getRequest<ActorRequest>();
+    const needsUser =
+      this.isMarked(NEEDS_USER, context) ||
+      (this.isMarked(NEEDS_USER_IF_ACTOR, context) && request.headers['kitty-actor'] !== undefined);
+    if (!needsUser) return true;
+
     const { channel, channelUserId } = actingIdentity(request);
     const userId = await this.users.userIdOf(channel, channelUserId);
     if (userId === undefined) throw new ActorNotRegistered();

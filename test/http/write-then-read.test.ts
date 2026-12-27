@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import type { Kysely } from 'kysely';
@@ -451,6 +452,109 @@ describe('write then read', () => {
     });
     expect(read.body).toEqual(linked.body);
     expect(group.body).toMatchObject({ id: groupId, chat });
+  });
+
+  describe('DELETE /v1/chats/{chat_id}', () => {
+    /** Links this chat to the Group with a new Link code, as this Member. */
+    async function linkChat(actor: string, groupId: string, chat: object) {
+      const issued = await callOperation(app, 'createChatLinkCode', {
+        params: { group_id: groupId },
+        headers: headersFor(actor, `tg:${actor}:code:${randomUUID()}`),
+      });
+      const { code } = issued.body as { code: string };
+      const linked = await callOperation(app, 'linkChat', {
+        headers: headersFor(actor, `tg:${actor}:link:${randomUUID()}`),
+        body: { link_code: code, ...chat },
+      });
+      expect(linked.status).toBe(201);
+    }
+
+    /** Checks that no read shows the chat, and that the Group is still there. */
+    async function expectNoChat(actor: string, groupId: string, chatId: string) {
+      const headers = headersFor(actor);
+      const chat = await callOperation(app, 'getChat', { params: { chat_id: chatId }, headers });
+      expect(chat.status).toBe(404);
+      expect(chat.body).toMatchObject({ code: 'chat_not_linked' });
+      const group = await callOperation(app, 'getGroup', {
+        params: { group_id: groupId },
+        headers,
+      });
+      expect(group.body).toMatchObject({ id: groupId, chat: null });
+      const directory = await callOperation(app, 'getDirectory', { headers });
+      const { groups } = directory.body as { groups: { id: string }[] };
+      expect(groups.find(({ id }) => id === groupId)).toMatchObject({ has_chat: false });
+    }
+
+    it('from Ben, a pull tells the old chat, which can then be linked again', async () => {
+      const { ana, ben, groupId, benId } = await groupOfAnaAndBen('Flat 3B');
+      const chat = { chat_id: '-1005001', title: 'The flat' };
+      await linkChat(ana, groupId, chat);
+      // Leases what the join and the link wrote, so the next pull has only what the unlink writes.
+      await callOperation(app, 'leaseNotifications');
+
+      const unlinked = await callOperation(app, 'unlinkChat', {
+        params: { chat_id: chat.chat_id },
+        headers: headersFor(ben, `tg:${ben}:unlink`),
+      });
+
+      expect(unlinked.status).toBe(204);
+      await expectNoChat(ana, groupId, chat.chat_id);
+      const pulled = await callOperation(app, 'leaseNotifications');
+      expect(pulled.body).toEqual([
+        {
+          id: expect.any(String) as string,
+          type: 'chat_unlinked',
+          recipient: { kind: 'group', group_id: groupId, external_chat_id: chat.chat_id },
+          created_at: expect.any(String) as string,
+          data: {
+            group: { id: groupId, name: 'Flat 3B' },
+            chat_title: 'The flat',
+            unlinked_by: { id: benId, name: 'Ben' },
+            reason: null,
+          },
+        },
+      ]);
+
+      await linkChat(ana, groupId, chat);
+      const again = await callOperation(app, 'getChat', {
+        params: { chat_id: chat.chat_id },
+        headers: headersFor(ben),
+      });
+      expect(again.body).toMatchObject({ group: { id: groupId } });
+    });
+
+    it('as a Channel call, a pull tells Ana and Ben privately', async () => {
+      const { ana, ben, groupId } = await groupOfAnaAndBen('Flat 3B');
+      const chat = { chat_id: '-1005002', title: 'The flat' };
+      await linkChat(ana, groupId, chat);
+      await callOperation(app, 'leaseNotifications');
+
+      const unlinked = await callOperation(app, 'unlinkChat', {
+        params: { chat_id: chat.chat_id },
+        headers: {
+          Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`,
+          'Idempotency-Key': 'tg:unlink:-1005002',
+        },
+      });
+
+      expect(unlinked.status).toBe(204);
+      await expectNoChat(ben, groupId, chat.chat_id);
+      const pulled = await callOperation(app, 'leaseNotifications');
+      const notifications = pulled.body as { type: string; recipient: object; data: object }[];
+      // Written at the same time, so in no fixed order.
+      const toEach = [ana, ben].map((externalId) =>
+        notifications.filter(
+          ({ recipient }) => 'external_id' in recipient && recipient.external_id === externalId,
+        ),
+      );
+      const expected = {
+        type: 'chat_unlinked',
+        recipient: { kind: 'user' },
+        data: { chat_title: 'The flat', unlinked_by: null, reason: null },
+      };
+      expect(notifications).toHaveLength(2);
+      expect(toEach).toMatchObject([[expected], [expected]]);
+    });
   });
 
   describe('PUT /v1/chats/{chat_id}', () => {
