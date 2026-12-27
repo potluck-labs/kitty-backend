@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { JoinGroup } from '../../src/groups/application/join-group.js';
-import type { Group } from '../../src/groups/domain/group.js';
+import { type Group, withPlaceholderMember } from '../../src/groups/domain/group.js';
 import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import type { Id } from '../../src/shared/ids.js';
 import { matchKey } from '../../src/shared/match-key.js';
@@ -207,6 +207,31 @@ describe('joining a Group', () => {
     });
     expect((await groups.findById('full'))?.members).toHaveLength(50);
     await expect(join({})).resolves.toMatchObject({ warnings: [] });
+  });
+
+  it('counts a Placeholder Member to the 50 Members', async () => {
+    const { join, groups } = await setUp();
+    const dad = { id: 'dad', untrackedMoneyId: 'dad-untracked', name: 'Dad' };
+    await groups.add(withPlaceholderMember(groupOf(names(49)), dad).group);
+
+    await expect(join({})).rejects.toMatchObject({
+      code: 'limit_reached',
+      limit: 'group_members',
+    });
+  });
+
+  it("avoids a Placeholder Member's name, and writes no Notification for it", async () => {
+    const { join, groups, outbox, signUpAs } = await setUp();
+    const ana = await signUpAs('1001', 'Ana');
+    const otherBen = { id: 'other-ben', untrackedMoneyId: 'other-ben-untracked', name: 'Ben' };
+    await groups.add(withPlaceholderMember(withMember(groupOf(['Owner']), ana), otherBen).group);
+
+    const { member } = await join({ lastInitial: 'N' });
+
+    expect(member.name).toBe('Ben N.');
+    expect(outbox.all().map(({ recipient }) => recipient)).toEqual([
+      { kind: 'user', userId: ana, externalId: '1001' },
+    ]);
   });
 
   it('warns with same_group_name when another current Group of the sender matches', async () => {

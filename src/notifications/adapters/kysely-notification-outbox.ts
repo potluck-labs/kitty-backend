@@ -6,6 +6,7 @@ import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type {
   AckBatch,
+  ChatMove,
   LeaseRequest,
   NotificationOutbox,
   RenewalRequest,
@@ -116,6 +117,29 @@ export class KyselyNotificationOutbox implements NotificationOutbox {
       .from('due')
       .whereRef('notifications.id', '=', 'due.id')
       .set((update) => ({ acked_at: now, ack_result: update.ref('due.result') }))
+      .execute();
+  }
+
+  async moveToNewChatId({ channel, oldChatId, newChatId }: ChatMove): Promise<void> {
+    await this.database
+      .get()
+      .with('due', (db) =>
+        db
+          .selectFrom('notifications')
+          .select('id')
+          .where('channel', '=', channel)
+          .where('recipient_kind', '=', 'group')
+          .where('recipient_external_id', '=', oldChatId)
+          .where('acked_at', 'is', null)
+          // In the same order as `ack` and `renew`, so none of them blocks another for good. When
+          // it waits for an ack, it checks the row again, and leaves it out.
+          .orderBy('id')
+          .forUpdate(),
+      )
+      .updateTable('notifications')
+      .from('due')
+      .whereRef('notifications.id', '=', 'due.id')
+      .set({ recipient_external_id: newChatId })
       .execute();
   }
 

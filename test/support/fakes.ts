@@ -21,6 +21,7 @@ import type { Posting } from '../../src/ledger/domain/posting.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type {
   AckBatch,
+  ChatMove,
   LeaseRequest,
   NotificationOutbox,
   RenewalRequest,
@@ -32,7 +33,12 @@ import type { Id } from '../../src/shared/ids.js';
 import type { Random } from '../../src/shared/random.js';
 import type { UnitOfWork } from '../../src/shared/unit-of-work.js';
 import type { UserRepository } from '../../src/users/application/user-repository.js';
-import { AlreadyRegistered, type ChannelIdentity, type User } from '../../src/users/domain/user.js';
+import {
+  type Account,
+  AlreadyRegistered,
+  type ChannelIdentity,
+  type User,
+} from '../../src/users/domain/user.js';
 
 // In-memory fakes for use-case tests (ADR 0007). Each behaves as its database adapter does.
 
@@ -66,6 +72,7 @@ export const passThroughUnitOfWork: UnitOfWork = {
 export class InMemoryUsers implements UserRepository {
   private readonly users = new Map<Id, User>();
   private readonly deletedAccounts = new Set<Id>();
+  private readonly placeholderUntrackedMoney = new Map<Id, Account>();
   private readonly usernamesAsLoaded = new WeakMap<ChannelIdentity, string | null>();
 
   add(user: User): Promise<void> {
@@ -186,6 +193,20 @@ export class InMemoryUsers implements UserRepository {
     );
   }
 
+  addPlaceholderUntrackedMoney(memberId: Id, untrackedMoney: Account): Promise<void> {
+    // What the unique constraint refuses.
+    if (this.placeholderUntrackedMoney.has(memberId)) {
+      return Promise.reject(new Error('The Placeholder Member has its Untracked money already.'));
+    }
+    this.placeholderUntrackedMoney.set(memberId, untrackedMoney);
+    return Promise.resolve();
+  }
+
+  /** The Untracked money of this Placeholder Member, which no use case reads yet. */
+  untrackedMoneyOfPlaceholder(memberId: Id): Account | undefined {
+    return this.placeholderUntrackedMoney.get(memberId);
+  }
+
   /** Marks an Account as deleted, as `deleted_at` does in its row. */
   deleteAccount(id: Id): void {
     this.deletedAccounts.add(id);
@@ -222,14 +243,23 @@ export class InMemoryGroups implements GroupRepository {
   save(group: Group): Promise<void> {
     const stored = this.groups.get(group.id);
     if (stored === undefined) return Promise.reject(new Error('No Group has this id.'));
+    // Only a new chat gets the refusal. The unique constraint on a chat's new id is a plain error.
+    const moved = group.chatLinks.filter((link) => chatLinkIn(stored, link.channel));
+    if (this.hasTakenChat({ ...group, chatLinks: moved })) {
+      return Promise.reject(new Error("The chat's new id is linked to another Group."));
+    }
     if (this.hasTakenChat(group)) return Promise.reject(new ChatAlreadyLinked());
-    // Only the name, new Members, and new chats are written, as the adapter does.
+    // Only the name, new Members, new chats, and the ids of chats are written, as the adapter does.
     const newMembers = group.members.filter(
       (member) => !stored.members.some(({ id }) => id === member.id),
     );
     const members = [...stored.members, ...structuredClone(newMembers)];
     const newLinks = group.chatLinks.filter((link) => !chatLinkIn(stored, link.channel));
-    const chatLinks = [...stored.chatLinks, ...structuredClone(newLinks)];
+    const oldLinks = stored.chatLinks.map((link) => ({
+      ...link,
+      chatId: chatLinkIn(group, link.channel)?.chatId ?? link.chatId,
+    }));
+    const chatLinks = [...oldLinks, ...structuredClone(newLinks)];
     this.groups.set(group.id, { ...stored, name: group.name, members, chatLinks });
     return Promise.resolve();
   }
@@ -256,6 +286,11 @@ export class InMemoryGroups implements GroupRepository {
     // Nothing else runs here meanwhile, so there is no lock to take.
     const groupId = this.linkCodes.groupIdOf(code);
     return groupId === undefined ? Promise.resolve(undefined) : this.findById(groupId);
+  }
+
+  lockByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    return this.findByChat(channel, chatId);
   }
 
   async findByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
@@ -379,6 +414,22 @@ export class InMemoryOutbox implements NotificationOutbox {
       if (result === undefined || notification.channel !== wanted) continue;
       if (!this.acks.has(notification.id)) this.acks.set(notification.id, { result, ackedAt: now });
     }
+    return Promise.resolve();
+  }
+
+  moveToNewChatId({ channel, oldChatId, newChatId }: ChatMove): Promise<void> {
+    const wanted: string = channel;
+    this.notifications = this.notifications.map((notification) => {
+      const { id, recipient } = notification;
+      const moves =
+        notification.channel === wanted &&
+        !this.acks.has(id) &&
+        recipient.kind === 'group' &&
+        recipient.externalChatId === oldChatId;
+      return moves
+        ? { ...notification, recipient: { ...recipient, externalChatId: newChatId } }
+        : notification;
+    });
     return Promise.resolve();
   }
 

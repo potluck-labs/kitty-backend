@@ -44,6 +44,8 @@ export async function overlap<First, Second>(
       lockById: (id) => users.lockById(id),
       usernamesOf: (userIds, channel) => users.usernamesOf(userIds, channel),
       channelUserIdsOf: (userIds, channel) => users.channelUserIdsOf(userIds, channel),
+      addPlaceholderUntrackedMoney: (memberId, untrackedMoney) =>
+        users.addPlaceholderUntrackedMoney(memberId, untrackedMoney),
       idOfChannelIdentity: (channel, channelUserId) =>
         users.idOfChannelIdentity(channel, channelUserId),
     });
@@ -99,6 +101,7 @@ export async function overlapWritingGroup<First, Second>(
       lockById: (id) => groups.lockById(id),
       lockByInviteCode: (code) => groups.lockByInviteCode(code),
       lockByLinkCode: (code) => groups.lockByLinkCode(code),
+      lockByChat: (channel, chatId) => groups.lockByChat(channel, chatId),
       findById: (id) => groups.findById(id),
       findByChat: (channel, chatId) => groups.findByChat(channel, chatId),
       listForUser: (userId) => groups.listForUser(userId),

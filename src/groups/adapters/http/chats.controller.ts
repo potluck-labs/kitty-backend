@@ -1,8 +1,11 @@
-import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import { type ActingIdentity, ActingUser, Actor, NeedsUser } from '../../../http/actor.js';
+import { channelOf } from '../../../http/api-key.js';
 import type { Id } from '../../../shared/ids.js';
 import { GetChat } from '../../application/get-chat.js';
 import { LinkChat } from '../../application/link-chat.js';
+import { MigrateChat } from '../../application/migrate-chat.js';
 import { storableText } from './storable-text.js';
 
 /** The body of `POST /v1/chats`. The request check has held it to `LinkChatRequest`. */
@@ -12,12 +15,18 @@ interface LinkChatRequest {
   title: string;
 }
 
+/** The body of `PUT /v1/chats/{chat_id}`. The request check has held it to `MigrateChatRequest`. */
+interface MigrateChatRequest {
+  new_chat_id: string;
+}
+
 /** `/v1/chats`: the Channel's chats that Groups are linked to. */
 @Controller('v1/chats')
 export class ChatsController {
   constructor(
     private readonly getChat: GetChat,
     private readonly linkChat: LinkChat,
+    private readonly migrateChat: MigrateChat,
   ) {}
 
   @Post()
@@ -43,5 +52,20 @@ export class ChatsController {
   async get(@Actor() actor: ActingIdentity, @Param('chat_id') chatId: string) {
     const group = await this.getChat.execute({ channel: actor.channel, chatId });
     return { chat_id: chatId, group };
+  }
+
+  /** A Channel call, with the API key but no `Kitty-Actor`. */
+  @Put(':chat_id')
+  async migrate(
+    @Req() request: Request,
+    @Param('chat_id') chatId: string,
+    @Body() { new_chat_id: newChatId }: MigrateChatRequest,
+  ) {
+    const group = await this.migrateChat.execute({
+      channel: channelOf(request),
+      chatId,
+      newChatId: storableText('/new_chat_id', newChatId),
+    });
+    return { chat_id: newChatId, group };
   }
 }

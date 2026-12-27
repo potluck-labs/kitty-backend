@@ -180,6 +180,7 @@ describe('the outbox against Postgres', () => {
       lease: (request) => outbox.lease(request),
       renew: (request) => outbox.renew(request),
       ack: (request) => outbox.ack(request),
+      moveToNewChatId: (move) => outbox.moveToNewChatId(move),
       deleteAckedUntil: (time) => outbox.deleteAckedUntil(time),
     };
     const failingJoin = new JoinGroup(

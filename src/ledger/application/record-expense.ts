@@ -47,8 +47,7 @@ export class RecordExpense {
         now,
       );
       const shares = sharesOf(fields, checked, this.random);
-      // What one Member owes another needs Postings that come in milestone 4. No Group has a second
-      // Member before milestone 3, so until then no request gets here.
+      // What one Member owes another needs Postings that come in milestone 4.
       const partyIds = [checked.payer.id, ...shares.map(({ memberId }) => memberId)];
       if (partyIds.some((id) => id !== checked.recordedBy.id)) throw new NotBuilt();
 

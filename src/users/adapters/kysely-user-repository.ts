@@ -5,9 +5,17 @@ import { CurrentDatabase } from '../../database/transactions.js';
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { UserRepository } from '../application/user-repository.js';
-import { AlreadyRegistered, type ChannelIdentity, type User } from '../domain/user.js';
+import {
+  type Account,
+  AlreadyRegistered,
+  type ChannelIdentity,
+  type User,
+} from '../domain/user.js';
 
-/** Users in `users`, `channel_identities`, `notice_acceptances`, and `accounts`. */
+/**
+ * Users in `users`, `channel_identities`, `notice_acceptances`, and `accounts`, which also has
+ * the Untracked money of Placeholder Members.
+ */
 @Injectable()
 export class KyselyUserRepository implements UserRepository {
   /**
@@ -150,12 +158,21 @@ export class KyselyUserRepository implements UserRepository {
         user.accounts.map((account) => ({
           id: account.id,
           user_id: user.id,
-          name: account.name,
-          name_key: account.nameKey,
-          opened_at: account.openedAt,
-          closed_at: account.closedAt,
+          ...accountColumns(account),
         })),
       );
+  }
+
+  async addPlaceholderUntrackedMoney(memberId: Id, untrackedMoney: Account): Promise<void> {
+    await this.database
+      .get()
+      .insertInto('accounts')
+      .values({
+        id: untrackedMoney.id,
+        placeholder_member_id: memberId,
+        ...accountColumns(untrackedMoney),
+      })
+      .execute();
   }
 
   async lockById(id: Id): Promise<User | undefined> {
@@ -269,4 +286,14 @@ export class KyselyUserRepository implements UserRepository {
       .executeTakeFirst();
     return row?.user_id;
   }
+}
+
+/** What an Account's row says about the Account itself, and not about who it belongs to. */
+function accountColumns(account: Account) {
+  return {
+    name: account.name,
+    name_key: account.nameKey,
+    opened_at: account.openedAt,
+    closed_at: account.closedAt,
+  };
 }

@@ -37,7 +37,10 @@ export interface NoticeAcceptance {
   readonly acceptedAt: Date;
 }
 
-/** A place that holds the User's money. Untracked money is one too. */
+/**
+ * A place that holds the money of a User or a Placeholder Member. Untracked money is one too, and
+ * the only one that a Placeholder Member has.
+ */
 export interface Account {
   readonly id: Id;
   readonly name: string;
@@ -116,16 +119,19 @@ export function newUser({
       { id: ids.channelIdentity, channel, channelUserId, username: storedUsername(username) },
     ],
     noticeAcceptances: [{ version: noticeVersion, acceptedAt }],
-    accounts: [
-      {
-        id: ids.untrackedMoney,
-        name: UNTRACKED_MONEY_NAME,
-        nameKey: matchKey(UNTRACKED_MONEY_NAME),
-        openedAt: null,
-        closedAt: null,
-      },
-    ],
+    accounts: [newUntrackedMoney(ids.untrackedMoney)],
     newlyDeletedAccounts: [],
+  };
+}
+
+/** The Untracked money of a new User or a new Placeholder Member. It never opened (ADR 0012). */
+export function newUntrackedMoney(id: Id): Account {
+  return {
+    id,
+    name: UNTRACKED_MONEY_NAME,
+    nameKey: matchKey(UNTRACKED_MONEY_NAME),
+    openedAt: null,
+    closedAt: null,
   };
 }
 

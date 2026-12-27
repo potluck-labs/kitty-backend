@@ -4,6 +4,7 @@ import { GroupsController } from './adapters/http/groups.controller.js';
 import { MembershipsController } from './adapters/http/memberships.controller.js';
 import { KyselyGroupRepository } from './adapters/kysely-group-repository.js';
 import { KyselyLinkCodeRepository } from './adapters/kysely-link-code-repository.js';
+import { AddPlaceholderMember } from './application/add-placeholder-member.js';
 import { CreateChatLinkCode } from './application/create-chat-link-code.js';
 import { CreateGroup } from './application/create-group.js';
 import { GroupsFrontDesk } from './application/front-desk.js';
@@ -14,6 +15,7 @@ import { GROUP_REPOSITORY } from './application/group-repository.js';
 import { JoinGroup } from './application/join-group.js';
 import { LinkChat } from './application/link-chat.js';
 import { LINK_CODE_REPOSITORY } from './application/link-code-repository.js';
+import { MigrateChat } from './application/migrate-chat.js';
 import { RenameGroup } from './application/rename-group.js';
 
 /**
@@ -26,6 +28,7 @@ import { RenameGroup } from './application/rename-group.js';
   providers: [
     { provide: GROUP_REPOSITORY, useClass: KyselyGroupRepository },
     { provide: LINK_CODE_REPOSITORY, useClass: KyselyLinkCodeRepository },
+    AddPlaceholderMember,
     CreateChatLinkCode,
     CreateGroup,
     GetChat,
@@ -33,6 +36,7 @@ import { RenameGroup } from './application/rename-group.js';
     GetInviteCode,
     JoinGroup,
     LinkChat,
+    MigrateChat,
     RenameGroup,
     GroupsFrontDesk,
   ],
