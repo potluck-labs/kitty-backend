@@ -4,6 +4,7 @@ import type { Id } from '../../../shared/ids.js';
 import { NotBuilt } from '../../../shared/not-built.js';
 import { CreateGroup } from '../../application/create-group.js';
 import { GetGroup } from '../../application/get-group.js';
+import { GetInviteCode } from '../../application/get-invite-code.js';
 import type { GroupView } from '../../application/group-view.js';
 
 /** The body of `POST /v1/groups`. The request check has held it to one of its two forms. */
@@ -12,12 +13,16 @@ type CreateGroupRequest =
   /** From `/start@kitty_bot` in a chat with no link. */
   | { chat: { chat_id: string; title: string } };
 
-/** `/v1/groups`: makes a Group for the acting User, and reads one they are a Member of. */
+/**
+ * `/v1/groups`: makes a Group for the acting User, and reads one they are a Member of, or its
+ * Invite code.
+ */
 @Controller('v1/groups')
 export class GroupsController {
   constructor(
     private readonly createGroup: CreateGroup,
     private readonly getGroup: GetGroup,
+    private readonly getInviteCode: GetInviteCode,
   ) {}
 
   @Post()
@@ -34,6 +39,12 @@ export class GroupsController {
   @NeedsUser()
   async get(@ActingUser() userId: Id, @Param('group_id') groupId: Id) {
     return groupBody(await this.getGroup.execute({ userId, groupId }));
+  }
+
+  @Get(':group_id/invite-code')
+  @NeedsUser()
+  async inviteCode(@ActingUser() userId: Id, @Param('group_id') groupId: Id) {
+    return { code: await this.getInviteCode.execute({ userId, groupId }) };
   }
 }
 

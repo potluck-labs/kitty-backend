@@ -44,6 +44,17 @@ export class NotFound extends Error {
 }
 
 /**
+ * No Group that is still active has the Invite code. Becomes `404 invite_code_unknown`. It says
+ * the same for a code that never was one, so nobody learns which codes were real.
+ */
+export class InviteCodeUnknown extends Error {
+  constructor() {
+    super('No Group has this Invite code.');
+    this.name = 'InviteCodeUnknown';
+  }
+}
+
+/**
  * The User sees everything the request names, but a rule doesn't let them do this with it. Becomes
  * `403 not_permitted`.
  */

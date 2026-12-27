@@ -5,8 +5,19 @@ import type { Group } from '../domain/group.js';
 export interface GroupRepository {
   /** Saves a new Group with its Members. */
   add(group: Group): Promise<void>;
+  /**
+   * Saves a Group that `lockByInviteCode` loaded in this unit of work. New Members are all that
+   * can have changed, until a use case changes something else.
+   */
+  save(group: Group): Promise<void>;
   /** The Group with this id, or undefined when there is none or it has ended. */
   findById(id: Id): Promise<Group | undefined>;
+  /**
+   * The Group with this Invite code, held until this unit of work ends (local ADR 0012), or
+   * undefined when no Group that is still active has it. A use case that also locks a User does
+   * that first.
+   */
+  lockByInviteCode(code: string): Promise<Group | undefined>;
   /**
    * Every Group that hasn't ended and where the User is a current Member, the oldest first.
    */

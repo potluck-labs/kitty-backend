@@ -101,6 +101,7 @@ describe('the schema', () => {
         'channel_identities',
         'groups',
         'idempotent_responses',
+        'invite_codes',
         'ledger_accounts',
         'members',
         'notice_acceptances',
@@ -304,6 +305,25 @@ describe('the schema', () => {
       await expect(addMember(groupId, ana.userId, 'Ana again')).rejects.toMatchObject({
         constraint: 'members_one_per_user_and_group',
       });
+    });
+
+    it('refuses a second Invite code for a Group until the first is revoked', async () => {
+      const ana = await signUp();
+      const groupId = await addGroup(ana.userId, 'Ana');
+      const [first, second] = ['a'.repeat(24), 'b'.repeat(24)];
+      await app.insertInto('invite_codes').values({ code: first, group_id: groupId }).execute();
+      const addSecond = () =>
+        app.insertInto('invite_codes').values({ code: second, group_id: groupId }).execute();
+
+      await expect(addSecond()).rejects.toMatchObject({
+        constraint: 'invite_codes_one_active_per_group',
+      });
+      await app
+        .updateTable('invite_codes')
+        .set({ revoked_at: new Date() })
+        .where('code', '=', first)
+        .execute();
+      await expect(addSecond()).resolves.toBeDefined();
     });
   });
 

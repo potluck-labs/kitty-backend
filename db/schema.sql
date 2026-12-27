@@ -179,6 +179,19 @@ END),
 
 
 --
+-- Name: invite_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.invite_codes (
+    code text NOT NULL,
+    group_id uuid NOT NULL,
+    expires_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    CONSTRAINT invite_codes_code_check CHECK ((code ~ '^[A-Za-z0-9_-]{22,32}$'::text))
+);
+
+
+--
 -- Name: ledger_accounts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -434,6 +447,14 @@ ALTER TABLE ONLY public.idempotent_responses
 
 
 --
+-- Name: invite_codes invite_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invite_codes
+    ADD CONSTRAINT invite_codes_pkey PRIMARY KEY (code);
+
+
+--
 -- Name: ledger_accounts ledger_accounts_account_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -540,6 +561,13 @@ CREATE UNIQUE INDEX channel_identities_username_key ON public.channel_identities
 --
 
 CREATE INDEX idempotent_responses_created_at_idx ON public.idempotent_responses USING btree (created_at);
+
+
+--
+-- Name: invite_codes_one_active_per_group; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX invite_codes_one_active_per_group ON public.invite_codes USING btree (group_id) WHERE (revoked_at IS NULL);
 
 
 --
@@ -653,6 +681,14 @@ ALTER TABLE ONLY public.groups
 
 ALTER TABLE ONLY public.groups
     ADD CONSTRAINT groups_personal_user_id_fkey FOREIGN KEY (personal_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: invite_codes invite_codes_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.invite_codes
+    ADD CONSTRAINT invite_codes_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id);
 
 
 --
@@ -807,4 +843,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261224120000'),
     ('20261225120000'),
     ('20261225130000'),
-    ('20261225140000');
+    ('20261225140000'),
+    ('20261227120000');

@@ -28,7 +28,7 @@ import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js'
 import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
-import { overlapMakingGroup } from '../support/overlap.js';
+import { overlapWritingGroup } from '../support/overlap.js';
 
 /** Making a Group with the real database adapters, logged in as `kitty_app`. */
 describe('making a Group against Postgres', () => {
@@ -124,7 +124,7 @@ describe('making a Group against Postgres', () => {
     // The Personal Group is the first, so this leaves room for one more.
     for (let number = 2; number <= 49; number++) await create(ana, `Group ${number}`);
 
-    const [fiftieth, refusal] = await overlapMakingGroup(
+    const [fiftieth, refusal] = await overlapWritingGroup(
       backend,
       (pausing) =>
         createGroupWith({ groupRepository: pausing }).execute({ userId: ana, name: 'Lisbon trip' }),
