@@ -6,6 +6,7 @@ import { AckNotifications } from './application/ack-notifications.js';
 import { NotificationsFrontDesk } from './application/front-desk.js';
 import { LeaseNotifications } from './application/lease-notifications.js';
 import { NOTIFICATION_OUTBOX } from './application/notification-outbox.js';
+import { RenewNotificationLeases } from './application/renew-notification-leases.js';
 
 /**
  * The notifications module (ADR 0007): the outbox. Global, so other modules reach its front desk
@@ -17,6 +18,7 @@ import { NOTIFICATION_OUTBOX } from './application/notification-outbox.js';
   providers: [
     { provide: NOTIFICATION_OUTBOX, useClass: KyselyNotificationOutbox },
     LeaseNotifications,
+    RenewNotificationLeases,
     AckNotifications,
     NotificationCleanup,
     NotificationsFrontDesk,
