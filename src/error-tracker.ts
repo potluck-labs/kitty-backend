@@ -2,9 +2,10 @@ import * as Sentry from '@sentry/node';
 
 /**
  * The backend reports unexpected errors to Sentry, on its EU data region. An event follows
- * the log rule: it names a User only by internal id, never by name, Telegram id, username, or
- * amount. So the SDK collects nothing about people or requests, and `scrubEvent` removes what
- * it collects anyway before an event leaves.
+ * the Log rule: it names a User or a Placeholder Member only by internal id, never by name,
+ * Channel id, Username, or amount. It also holds no Group name, chat title, chat id, or code that
+ * lets someone into a Group. So the SDK collects nothing about people or requests, and `scrubEvent`
+ * removes what it collects anyway before an event leaves.
  */
 export interface ErrorTrackerOptions {
   /** With none, nothing is sent. */
@@ -97,8 +98,14 @@ export function scrubEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
   return scrubbed;
 }
 
+/**
+ * The SDK reads the frames from the text of the stack, which begins with the message. It can take a
+ * later line of the message for a frame, so the stack of a message with several lines goes too. The
+ * log line about the error still has its frames.
+ */
 function withoutMessage(exception: Sentry.Exception): Sentry.Exception {
   const kept = { ...exception };
+  if (exception.value?.includes('\n')) delete kept.stacktrace;
   delete kept.value;
   return kept;
 }
