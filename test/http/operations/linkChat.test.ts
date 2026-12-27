@@ -95,6 +95,27 @@ describe('POST /v1/chats', () => {
     expect(retry.body).toEqual(first.body);
   });
 
+  it('refuses the same key with a different body with 422 idempotency_key_reused', async () => {
+    const { actor, code } = await groupMaker();
+    const body = chatWith(code);
+    await linkChat(actor, body, `tg:${actor}:link`);
+
+    const reused = await linkChat(actor, { ...body, title: 'The house' }, `tg:${actor}:link`);
+
+    expect(reused.status).toBe(422);
+    expect(reused.body).toMatchObject({ status: 422, code: 'idempotency_key_reused' });
+  });
+
+  it('refuses a request without the API key with 401 invalid_api_key', async () => {
+    const { actor, code } = await groupMaker();
+    const headers = { 'Kitty-Actor': actor, 'Idempotency-Key': `tg:${actor}:no-api-key` };
+
+    const response = await callOperation(app, 'linkChat', { headers, body: chatWith(code) });
+
+    expect(response.status).toBe(401);
+    expect(response.body).toMatchObject({ status: 401, code: 'invalid_api_key' });
+  });
+
   it('refuses an unknown, a cancelled, and an Invite code with 404 link_code_unknown', async () => {
     const { actor, userId, groupId, code: cancelled } = await groupMaker();
     await issue(userId, groupId);
