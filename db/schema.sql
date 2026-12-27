@@ -281,15 +281,16 @@ CREATE TABLE public.notifications (
     leased_until timestamp with time zone,
     acked_at timestamp with time zone,
     ack_result text,
+    recipient_group_id uuid,
     CONSTRAINT notifications_ack_has_a_time_and_a_result CHECK (((acked_at IS NULL) = (ack_result IS NULL))),
     CONSTRAINT notifications_ack_result_check CHECK ((ack_result = ANY (ARRAY['delivered'::text, 'unreachable'::text]))),
     CONSTRAINT notifications_channel_check CHECK ((channel = 'telegram'::text)),
     CONSTRAINT notifications_data_check CHECK ((jsonb_typeof(data) = 'object'::text)),
     CONSTRAINT notifications_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT notifications_recipient_external_id_check CHECK ((recipient_external_id <> ''::text)),
-    CONSTRAINT notifications_recipient_kind_check CHECK ((recipient_kind = 'user'::text)),
-    CONSTRAINT notifications_recipient_names_only_what_its_kind_needs CHECK (((recipient_user_id IS NOT NULL) = (recipient_kind = 'user'::text))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['member_joined'::text, 'group_renamed'::text])))
+    CONSTRAINT notifications_recipient_kind_check CHECK ((recipient_kind = ANY (ARRAY['user'::text, 'group'::text]))),
+    CONSTRAINT notifications_recipient_names_only_what_its_kind_needs CHECK ((((recipient_user_id IS NOT NULL) = (recipient_kind = 'user'::text)) AND ((recipient_group_id IS NOT NULL) = (recipient_kind = 'group'::text)))),
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['member_joined'::text, 'group_renamed'::text, 'chat_linked'::text])))
 );
 
 
@@ -866,6 +867,14 @@ ALTER TABLE ONLY public.notice_acceptances
 
 
 --
+-- Name: notifications notifications_recipient_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_recipient_group_id_fkey FOREIGN KEY (recipient_group_id) REFERENCES public.groups(id);
+
+
+--
 -- Name: notifications notifications_recipient_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -983,4 +992,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261227140000'),
     ('20261227150000'),
     ('20261227160000'),
+    ('20261227170000'),
     ('20261227180000');

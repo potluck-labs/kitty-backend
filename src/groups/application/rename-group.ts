@@ -19,7 +19,7 @@ export interface RenameGroupRequest {
   name: string;
 }
 
-/** Gives a Group another name, and tells the other Members. */
+/** Gives a Group another name, and tells the Group. */
 @Injectable()
 export class RenameGroup {
   constructor(

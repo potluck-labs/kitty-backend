@@ -28,9 +28,7 @@ export class KyselyNotificationOutbox implements NotificationOutbox {
           id,
           channel,
           type,
-          recipient_kind: recipient.kind,
-          recipient_user_id: recipient.userId,
-          recipient_external_id: recipient.externalId,
+          ...recipientColumns(recipient),
           data: JSON.stringify(data),
           created_at: createdAt,
         })),
@@ -137,8 +135,30 @@ function notificationOf(row: Selectable<Notifications>): Notification {
   };
 }
 
+function recipientColumns(recipient: Recipient) {
+  return recipient.kind === 'user'
+    ? {
+        recipient_kind: recipient.kind,
+        recipient_user_id: recipient.userId,
+        recipient_group_id: null,
+        recipient_external_id: recipient.externalId,
+      }
+    : {
+        recipient_kind: recipient.kind,
+        recipient_user_id: null,
+        recipient_group_id: recipient.groupId,
+        recipient_external_id: recipient.externalChatId,
+      };
+}
+
 function recipientOf(row: Selectable<Notifications>): Recipient {
-  // A CHECK gives every row with a User as its recipient a User id.
-  if (row.recipient_user_id === null) throw new Error('The Notification has no recipient.');
-  return { kind: 'user', userId: row.recipient_user_id, externalId: row.recipient_external_id };
+  const {
+    recipient_user_id: userId,
+    recipient_group_id: groupId,
+    recipient_external_id: externalId,
+  } = row;
+  // A CHECK gives every row the id that its kind needs, and no other.
+  if (userId !== null) return { kind: 'user', userId, externalId };
+  if (groupId !== null) return { kind: 'group', groupId, externalChatId: externalId };
+  throw new Error('The Notification has no recipient.');
 }

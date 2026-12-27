@@ -24,19 +24,40 @@ interface GroupRenamed {
   };
 }
 
+/** A Member linked the Group to a chat. */
+interface ChatLinked {
+  readonly type: 'chat_linked';
+  readonly data: {
+    readonly group: NamedRef;
+    readonly chat_title: string;
+    readonly linked_by: NamedRef;
+  };
+}
+
 /**
  * What a Notification tells, by its type. `data` has the shape the contract gives it, because it
  * is stored and sent as it is.
  */
-export type NotificationContent = MemberJoined | GroupRenamed;
+export type NotificationContent = MemberJoined | GroupRenamed | ChatLinked;
 
-/** Whom a Notification goes to: a User, in their private chat. */
-export interface Recipient {
+/** A User, in their private chat. */
+interface UserRecipient {
   readonly kind: 'user';
   readonly userId: Id;
   /** The User's own id in the Channel, such as a Telegram user id. */
   readonly externalId: string;
 }
+
+/** A Group, in its linked chat. */
+interface GroupRecipient {
+  readonly kind: 'group';
+  readonly groupId: Id;
+  /** The Channel's own id for the chat, as it was when the Notification was written. */
+  readonly externalChatId: string;
+}
+
+/** Whom a Notification goes to. */
+export type Recipient = UserRecipient | GroupRecipient;
 
 /**
  * A message to one recipient, which one Channel delivers. The recipient and the content are fixed

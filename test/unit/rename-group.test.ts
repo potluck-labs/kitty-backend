@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { RenameGroup } from '../../src/groups/application/rename-group.js';
+import type { ChatLink } from '../../src/groups/domain/group.js';
 import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import type { Id } from '../../src/shared/ids.js';
 import { matchKey } from '../../src/shared/match-key.js';
@@ -20,11 +21,14 @@ import {
 
 const NOW = new Date('2026-12-27T09:00:00.000Z');
 
+const CHAT: ChatLink = { channel: 'telegram', chatId: '-1001', title: 'The flat' };
+
 /**
  * Renaming a Group over the fakes. Ana, Ben, Cem, and Dee are the Members of "flat 3b". Dee has no
- * identity in the Channel, so nothing can reach them there.
+ * identity in the Channel, so nothing can reach them there. The Group has no chat, unless the test
+ * gives it one.
  */
-async function setUp() {
+async function setUp({ chatLinks = [] }: { chatLinks?: ChatLink[] } = {}) {
   const users = new InMemoryUsers();
   const groups = new InMemoryGroups();
   const outbox = new InMemoryOutbox();
@@ -62,7 +66,7 @@ async function setUp() {
     ownerUserId: ana.userId,
     personalUserId: null,
     inviteCode: 'flat-code',
-    chatLinks: [{ channel: 'telegram', chatId: '-1001', title: 'The flat' }],
+    chatLinks,
     members: [
       member('Ana', ana.userId),
       member('Ben', ben.userId),
@@ -97,7 +101,7 @@ async function setUp() {
 
 describe('renaming a Group', () => {
   it('gives the Group its new name, for a Member who is not its Group owner', async () => {
-    const { rename, groups } = await setUp();
+    const { rename, groups } = await setUp({ chatLinks: [CHAT] });
 
     const renamed = await rename('Lisbon trip');
 
@@ -179,6 +183,19 @@ describe('renaming a Group', () => {
     expect(outbox.all()).toEqual([
       { ...written, recipient: { kind: 'user', userId: ana, externalId: '1001' } },
       { ...written, recipient: { kind: 'user', userId: cem, externalId: '1003' } },
+    ]);
+  });
+
+  it('writes one group_renamed to the chat of a Group that has one, and none to a Member', async () => {
+    const { rename, outbox } = await setUp({ chatLinks: [CHAT] });
+
+    await rename('Lisbon trip');
+
+    expect(outbox.all()).toMatchObject([
+      {
+        type: 'group_renamed',
+        recipient: { kind: 'group', groupId: 'flat', externalChatId: '-1001' },
+      },
     ]);
   });
 
