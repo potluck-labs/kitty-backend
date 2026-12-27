@@ -1,5 +1,5 @@
 import type { GroupRepository } from '../../src/groups/application/group-repository.js';
-import type { Group } from '../../src/groups/domain/group.js';
+import { ChatAlreadyLinked, type Group } from '../../src/groups/domain/group.js';
 import type {
   AccountBalances,
   AccountSums,
@@ -18,10 +18,11 @@ import type { Category } from '../../src/ledger/domain/category.js';
 import type { Posting } from '../../src/ledger/domain/posting.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type {
+  AckBatch,
   LeaseRequest,
   NotificationOutbox,
 } from '../../src/notifications/application/notification-outbox.js';
-import type { Notification } from '../../src/notifications/domain/notification.js';
+import type { AckResult, Notification } from '../../src/notifications/domain/notification.js';
 import type { Channel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
@@ -207,6 +208,11 @@ export class InMemoryGroups implements GroupRepository {
   private readonly ended = new Set<Id>();
 
   add(group: Group): Promise<void> {
+    // As the unique constraint does, which also sees the link of an ended Group.
+    const taken = group.chatLinks.some(({ channel, chatId }) =>
+      this.linkedTo(channel, chatId).some(({ id }) => id !== group.id),
+    );
+    if (taken) return Promise.reject(new ChatAlreadyLinked());
     this.groups.set(group.id, structuredClone(group));
     return Promise.resolve();
   }
@@ -214,12 +220,12 @@ export class InMemoryGroups implements GroupRepository {
   save(group: Group): Promise<void> {
     const stored = this.groups.get(group.id);
     if (stored === undefined) return Promise.reject(new Error('No Group has this id.'));
-    // Only new Members are written, as the adapter does.
+    // Only the name and new Members are written, as the adapter does.
     const newMembers = group.members.filter(
       (member) => !stored.members.some(({ id }) => id === member.id),
     );
     const members = [...stored.members, ...structuredClone(newMembers)];
-    this.groups.set(group.id, { ...stored, members });
+    this.groups.set(group.id, { ...stored, name: group.name, members });
     return Promise.resolve();
   }
 
@@ -230,10 +236,27 @@ export class InMemoryGroups implements GroupRepository {
     );
   }
 
+  lockById(id: Id): Promise<Group | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    return this.findById(id);
+  }
+
   lockByInviteCode(code: string): Promise<Group | undefined> {
     // Nothing else runs here meanwhile, so there is no lock to take.
     const group = [...this.groups.values()].find(({ inviteCode }) => inviteCode === code);
     return group === undefined ? Promise.resolve(undefined) : this.findById(group.id);
+  }
+
+  async findByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
+    const [group] = this.linkedTo(channel, chatId);
+    return group === undefined ? undefined : this.findById(group.id);
+  }
+
+  /** The Groups linked to this chat, an ended one too. The database allows only one. */
+  private linkedTo(channel: string, chatId: string): Group[] {
+    return [...this.groups.values()].filter((group) =>
+      group.chatLinks.some((link) => link.channel === channel && link.chatId === chatId),
+    );
   }
 
   listForUser(userId: Id): Promise<Group[]> {
@@ -264,8 +287,9 @@ export class InMemoryGroups implements GroupRepository {
 }
 
 export class InMemoryOutbox implements NotificationOutbox {
-  private readonly notifications: Notification[] = [];
+  private notifications: Notification[] = [];
   private readonly leasedUntil = new Map<Id, Date>();
+  private readonly acks = new Map<Id, { result: AckResult; ackedAt: Date }>();
 
   add(notifications: readonly Notification[]): Promise<void> {
     this.notifications.push(...structuredClone(notifications));
@@ -277,6 +301,7 @@ export class InMemoryOutbox implements NotificationOutbox {
     const wanted: string = channel;
     const leased = this.notifications
       .filter((notification) => notification.channel === wanted)
+      .filter(({ id }) => !this.acks.has(id))
       .filter(({ id }) => (this.leasedUntil.get(id) ?? now) <= now)
       .sort(byId)
       .slice(0, limit);
@@ -284,7 +309,30 @@ export class InMemoryOutbox implements NotificationOutbox {
     return Promise.resolve(structuredClone(leased));
   }
 
-  /** Every Notification, in the order they were written. */
+  ack({ channel, results, now }: AckBatch): Promise<void> {
+    const wanted: string = channel;
+    for (const notification of this.notifications) {
+      const result = results.get(notification.id);
+      if (result === undefined || notification.channel !== wanted) continue;
+      if (!this.acks.has(notification.id)) this.acks.set(notification.id, { result, ackedAt: now });
+    }
+    return Promise.resolve();
+  }
+
+  deleteAckedUntil(time: Date): Promise<void> {
+    this.notifications = this.notifications.filter(({ id }) => {
+      const ack = this.acks.get(id);
+      return ack === undefined || ack.ackedAt > time;
+    });
+    return Promise.resolve();
+  }
+
+  /** The ack that counts for the Notification, if there is one. */
+  ackOf(id: Id): { result: AckResult; ackedAt: Date } | undefined {
+    return this.acks.get(id);
+  }
+
+  /** Every Notification that isn't deleted, in the order they were written. */
   all(): Notification[] {
     return structuredClone(this.notifications);
   }

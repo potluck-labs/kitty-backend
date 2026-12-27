@@ -8,10 +8,8 @@ export const UNBUILT_OPERATIONS: readonly string[] = [
   'getExport',
   'eraseMe',
   'linkChat',
-  'getChat',
   'migrateChat',
   'unlinkChat',
-  'renameGroup',
   'rotateInviteCode',
   'setGroupOwner',
   'createChatLinkCode',
@@ -33,5 +31,4 @@ export const UNBUILT_OPERATIONS: readonly string[] = [
   'getMyCategoryTotals',
   'getGroupMemberSpending',
   'renewNotificationLeases',
-  'ackNotifications',
 ];

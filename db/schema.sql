@@ -136,6 +136,20 @@ CREATE TABLE public.channel_identities (
 
 
 --
+-- Name: chat_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chat_links (
+    group_id uuid NOT NULL,
+    channel text NOT NULL,
+    chat_id text NOT NULL,
+    title text NOT NULL,
+    CONSTRAINT chat_links_channel_check CHECK ((channel = 'telegram'::text)),
+    CONSTRAINT chat_links_chat_id_check CHECK ((chat_id <> ''::text))
+);
+
+
+--
 -- Name: groups; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -250,13 +264,17 @@ CREATE TABLE public.notifications (
     data jsonb NOT NULL,
     created_at timestamp with time zone NOT NULL,
     leased_until timestamp with time zone,
+    acked_at timestamp with time zone,
+    ack_result text,
+    CONSTRAINT notifications_ack_has_a_time_and_a_result CHECK (((acked_at IS NULL) = (ack_result IS NULL))),
+    CONSTRAINT notifications_ack_result_check CHECK ((ack_result = ANY (ARRAY['delivered'::text, 'unreachable'::text]))),
     CONSTRAINT notifications_channel_check CHECK ((channel = 'telegram'::text)),
     CONSTRAINT notifications_data_check CHECK ((jsonb_typeof(data) = 'object'::text)),
     CONSTRAINT notifications_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT notifications_recipient_external_id_check CHECK ((recipient_external_id <> ''::text)),
     CONSTRAINT notifications_recipient_kind_check CHECK ((recipient_kind = 'user'::text)),
     CONSTRAINT notifications_recipient_names_only_what_its_kind_needs CHECK (((recipient_user_id IS NOT NULL) = (recipient_kind = 'user'::text))),
-    CONSTRAINT notifications_type_check CHECK ((type = 'member_joined'::text))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['member_joined'::text, 'group_renamed'::text])))
 );
 
 
@@ -439,6 +457,22 @@ ALTER TABLE ONLY public.channel_identities
 
 
 --
+-- Name: chat_links chat_links_one_chat_per_group; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_links
+    ADD CONSTRAINT chat_links_one_chat_per_group PRIMARY KEY (group_id, channel);
+
+
+--
+-- Name: chat_links chat_links_one_group_per_chat; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_links
+    ADD CONSTRAINT chat_links_one_group_per_chat UNIQUE (channel, chat_id);
+
+
+--
 -- Name: groups groups_id_personal_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -617,10 +651,17 @@ CREATE UNIQUE INDEX members_name_key ON public.members USING btree (group_id, na
 
 
 --
--- Name: notifications_channel_id_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: notifications_acked_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX notifications_channel_id_idx ON public.notifications USING btree (channel, id);
+CREATE INDEX notifications_acked_at_idx ON public.notifications USING btree (acked_at) WHERE (acked_at IS NOT NULL);
+
+
+--
+-- Name: notifications_not_acked_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX notifications_not_acked_idx ON public.notifications USING btree (channel, id) WHERE (acked_at IS NULL);
 
 
 --
@@ -696,6 +737,14 @@ ALTER TABLE ONLY public.categories
 
 ALTER TABLE ONLY public.channel_identities
     ADD CONSTRAINT channel_identities_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: chat_links chat_links_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_links
+    ADD CONSTRAINT chat_links_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id);
 
 
 --
@@ -892,4 +941,7 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261225130000'),
     ('20261225140000'),
     ('20261227120000'),
-    ('20261227130000');
+    ('20261227130000'),
+    ('20261227140000'),
+    ('20261227150000'),
+    ('20261227160000');

@@ -34,7 +34,7 @@ describe('GET /v1/groups/{group_id}', () => {
     const { actor, userId } = await signedUpActor(app);
     const trip = await app
       .get(CreateGroup, { strict: false })
-      .execute({ userId, name: 'Lisbon trip' });
+      .execute({ userId, channel: 'telegram', name: 'Lisbon trip' });
 
     const response = await getGroup(actor, trip.id);
 
@@ -46,6 +46,23 @@ describe('GET /v1/groups/{group_id}', () => {
       owner_member_id: trip.ownerMemberId,
       members: [{ id: trip.ownerMemberId, name: 'Ana', is_placeholder: false }],
       chat: null,
+    });
+  });
+
+  it('returns the chat that the Group is linked to', async () => {
+    const { actor, userId } = await signedUpActor(app);
+    const flat = await app.get(CreateGroup, { strict: false }).execute({
+      userId,
+      channel: 'telegram',
+      chat: { chatId: '-1001', title: 'Flat 3B' },
+    });
+
+    const response = await getGroup(actor, flat.id);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      name: 'Flat 3B',
+      chat: { chat_id: '-1001', title: 'Flat 3B' },
     });
   });
 
@@ -70,7 +87,7 @@ describe('GET /v1/groups/{group_id}', () => {
     const { actor: other } = await signedUpActor(app);
     const trip = await app
       .get(CreateGroup, { strict: false })
-      .execute({ userId, name: 'Lisbon trip' });
+      .execute({ userId, channel: 'telegram', name: 'Lisbon trip' });
 
     for (const groupId of [trip.id, '01930000-0000-7000-8000-000000000000']) {
       const response = await getGroup(other, groupId);

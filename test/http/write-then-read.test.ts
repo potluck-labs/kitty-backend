@@ -42,6 +42,32 @@ describe('write then read', () => {
     await postgres.stop();
   });
 
+  /** Ana and Ben sign up, Ana makes a Group with this name, and Ben joins it with its Invite code. */
+  async function groupOfAnaAndBen(name: string) {
+    const { actor: ana } = await signedUpActor(app);
+    const { actor: ben } = await signedUpActor(app);
+    const created = await callOperation(app, 'createGroup', {
+      headers: headersFor(ana, `tg:${ana}:flat`),
+      body: { name },
+    });
+    const { id: groupId, owner_member_id: anaId } = created.body as {
+      id: string;
+      owner_member_id: string;
+    };
+    const invite = await callOperation(app, 'getInviteCode', {
+      params: { group_id: groupId },
+      headers: headersFor(ana),
+    });
+    const { code } = invite.body as { code: string };
+    const joined = await callOperation(app, 'joinGroup', {
+      headers: headersFor(ben, `tg:${ben}:join`),
+      body: { invite_code: code, first_name: 'Ben', last_initial: 'N' },
+    });
+    expect(joined.status).toBe(201);
+    const { member } = joined.body as { member: { id: string } };
+    return { ana, ben, groupId, anaId, benId: member.id };
+  }
+
   it('Ana starts the bot and taps "I agree"', async () => {
     const ana = newActor();
 
@@ -111,36 +137,51 @@ describe('write then read', () => {
     expect(tripNames).toEqual(personalNames);
   });
 
-  it('Ana makes a Group, Ben joins it with its Invite code, and a pull tells Ana', async () => {
+  it('GET /v1/chats/{chat_id}, the Group, and the directory show the chat that POST /v1/groups linked', async () => {
     const { actor: ana } = await signedUpActor(app);
     const { actor: ben } = await signedUpActor(app);
+    const chat = { chat_id: '-1001234567890', title: 'Flat 3B' };
 
     const created = await callOperation(app, 'createGroup', {
-      headers: headersFor(ana, `tg:${ana}:flat`),
-      body: { name: 'Flat 3B' },
+      headers: headersFor(ana, `tg:${ana}:chat`),
+      body: { chat },
     });
-    const { id: groupId, owner_member_id: anaId } = created.body as {
-      id: string;
-      owner_member_id: string;
-    };
-    const invite = await callOperation(app, 'getInviteCode', {
-      params: { group_id: groupId },
+    const { id } = created.body as { id: string };
+    // Ben is in the chat, but isn't a Member of its Group.
+    const link = await callOperation(app, 'getChat', {
+      params: { chat_id: chat.chat_id },
+      headers: headersFor(ben),
+    });
+    const group = await callOperation(app, 'getGroup', {
+      params: { group_id: id },
       headers: headersFor(ana),
     });
-    const { code } = invite.body as { code: string };
-    const joined = await callOperation(app, 'joinGroup', {
-      headers: headersFor(ben, `tg:${ben}:join`),
-      body: { invite_code: code, first_name: 'Ben', last_initial: 'N' },
-    });
+    const directory = await callOperation(app, 'getDirectory', { headers: headersFor(ana) });
+    const pulled = await callOperation(app, 'leaseNotifications');
 
-    expect(joined.status).toBe(201);
-    const { member } = joined.body as { member: { id: string } };
+    expect(created.status).toBe(201);
+    expect(link.status).toBe(200);
+    expect(link.body).toEqual({ chat_id: chat.chat_id, group: { id, name: 'Flat 3B' } });
+    expect(group.body).toMatchObject({ id, name: 'Flat 3B', chat });
+    expect(directory.body).toMatchObject({
+      groups: [
+        { name: 'Personal', has_chat: false },
+        { id, has_chat: true },
+      ],
+    });
+    // The bot answers in the chat itself, so no Notification tells anyone about the Group.
+    expect(JSON.stringify(pulled.body)).not.toContain(id);
+  });
+
+  it('Ana makes a Group, Ben joins it with its Invite code, and a pull tells Ana', async () => {
+    const { ana, ben, groupId, anaId, benId } = await groupOfAnaAndBen('Flat 3B');
+
     const pulled = await callOperation(app, 'leaseNotifications');
     expect(pulled.body).toMatchObject([
       {
         type: 'member_joined',
         recipient: { kind: 'user', external_id: ana },
-        data: { group: { id: groupId, name: 'Flat 3B' }, member: { id: member.id, name: 'Ben' } },
+        data: { group: { id: groupId, name: 'Flat 3B' }, member: { id: benId, name: 'Ben' } },
       },
     ]);
     for (const actor of [ana, ben]) {
@@ -155,7 +196,7 @@ describe('write then read', () => {
         owner_member_id: anaId,
         members: [
           { id: anaId, name: 'Ana', is_placeholder: false },
-          { id: member.id, name: 'Ben', is_placeholder: false },
+          { id: benId, name: 'Ben', is_placeholder: false },
         ],
       });
       const { groups } = directory.body as { groups: { id: string; members: object[] }[] };
@@ -168,13 +209,81 @@ describe('write then read', () => {
           is_placeholder: false,
         },
         {
-          id: member.id,
+          id: benId,
           name: 'Ben',
           username: `user${ben}`,
           is_me: actor === ben,
           is_placeholder: false,
         },
       ]);
+    }
+  });
+
+  it.each(['delivered', 'unreachable'])(
+    'a pull no longer returns a Notification that POST /v1/notifications/acks acked as %s',
+    async (result) => {
+      // By then, no Notification from an earlier test is under a lease, so this acks them too.
+      const leasedAt = Date.now() + 60 * 60 * 1000;
+      now = new Date(leasedAt).toISOString();
+      const { ana } = await groupOfAnaAndBen('Flat 3B');
+
+      const pulled = await callOperation(app, 'leaseNotifications');
+      const notifications = pulled.body as { id: string; recipient: object }[];
+      const acked = await callOperation(app, 'ackNotifications', {
+        body: { acks: notifications.map(({ id }) => ({ id, result })) },
+      });
+      now = new Date(leasedAt + 5 * 60 * 1000).toISOString();
+      const pulledAgain = await callOperation(app, 'leaseNotifications');
+
+      expect(notifications.map(({ recipient }) => recipient)).toContainEqual(
+        expect.objectContaining({ external_id: ana }),
+      );
+      expect(acked.status).toBe(204);
+      expect(pulledAgain.body).toEqual([]);
+    },
+  );
+
+  it('Ben renames the Group that Ana made, a pull tells Ana, and both read the new name', async () => {
+    const { ana, ben, groupId, benId } = await groupOfAnaAndBen('flat 3b');
+    // Leases what the join wrote, so the next pull has only what the rename writes.
+    await callOperation(app, 'leaseNotifications');
+
+    const rename = () =>
+      callOperation(app, 'renameGroup', {
+        params: { group_id: groupId },
+        headers: headersFor(ben, `tg:${ben}:rename`),
+        body: { name: 'Flat 3B' },
+      });
+    const renamed = await rename();
+    const retried = await rename();
+    const pulled = await callOperation(app, 'leaseNotifications');
+
+    expect(renamed.status).toBe(200);
+    expect(retried.text).toBe(renamed.text);
+    expect(pulled.body).toEqual([
+      {
+        id: expect.any(String) as string,
+        type: 'group_renamed',
+        recipient: { kind: 'user', user_id: expect.any(String) as string, external_id: ana },
+        created_at: expect.any(String) as string,
+        data: {
+          group: { id: groupId, name: 'Flat 3B' },
+          old_name: 'flat 3b',
+          new_name: 'Flat 3B',
+          renamed_by: { id: benId, name: 'Ben' },
+        },
+      },
+    ]);
+    for (const actor of [ana, ben]) {
+      const read = await callOperation(app, 'getGroup', {
+        params: { group_id: groupId },
+        headers: headersFor(actor),
+      });
+      const directory = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
+
+      expect(read.body).toEqual(renamed.body);
+      const { groups } = directory.body as { groups: { id: string; name: string }[] };
+      expect(groups.find(({ id }) => id === groupId)?.name).toBe('Flat 3B');
     }
   });
 

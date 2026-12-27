@@ -1,23 +1,34 @@
+import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { Group } from '../domain/group.js';
 
-/** Saves and loads Groups whole, with their current Members (ADR 0007). */
+/** Saves and loads Groups whole, with their current Members and their chat links (ADR 0007). */
 export interface GroupRepository {
-  /** Saves a new Group with its Members. */
+  /**
+   * Saves a new Group with its Members and its chat. Throws `ChatAlreadyLinked` when the chat has
+   * a link already, also one that another request saved in the meantime.
+   */
   add(group: Group): Promise<void>;
   /**
-   * Saves a Group that `lockByInviteCode` loaded in this unit of work. New Members are all that
-   * can have changed, until a use case changes something else.
+   * Saves a Group that `lockById` or `lockByInviteCode` loaded in this unit of work. Its name and
+   * new Members are all that can have changed, until a use case changes something else.
    */
   save(group: Group): Promise<void>;
   /** The Group with this id, or undefined when there is none or it has ended. */
   findById(id: Id): Promise<Group | undefined>;
+  /**
+   * The same as `findById`, but the Group is held until this unit of work ends (local ADR 0012).
+   * A use case that also locks a User does that first.
+   */
+  lockById(id: Id): Promise<Group | undefined>;
   /**
    * The Group with this Invite code, held until this unit of work ends (local ADR 0012), or
    * undefined when no Group that is still active has it. A use case that also locks a User does
    * that first.
    */
   lockByInviteCode(code: string): Promise<Group | undefined>;
+  /** The Group linked to this chat in this Channel, or undefined when none is that is active. */
+  findByChat(channel: Channel, chatId: string): Promise<Group | undefined>;
   /**
    * Every Group that hasn't ended and where the User is a current Member, the oldest first.
    */

@@ -1,6 +1,8 @@
 import { Global, Module } from '@nestjs/common';
 import { NotificationsController } from './adapters/http/notifications.controller.js';
 import { KyselyNotificationOutbox } from './adapters/kysely-notification-outbox.js';
+import { NotificationCleanup } from './adapters/notification-cleanup.js';
+import { AckNotifications } from './application/ack-notifications.js';
 import { NotificationsFrontDesk } from './application/front-desk.js';
 import { LeaseNotifications } from './application/lease-notifications.js';
 import { NOTIFICATION_OUTBOX } from './application/notification-outbox.js';
@@ -15,6 +17,8 @@ import { NOTIFICATION_OUTBOX } from './application/notification-outbox.js';
   providers: [
     { provide: NOTIFICATION_OUTBOX, useClass: KyselyNotificationOutbox },
     LeaseNotifications,
+    AckNotifications,
+    NotificationCleanup,
     NotificationsFrontDesk,
   ],
   exports: [NotificationsFrontDesk],

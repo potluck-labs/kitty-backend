@@ -92,15 +92,21 @@ export async function overlapWritingGroup<First, Second>(
         await pause();
         await groups.save(group);
       },
+      lockById: (id) => groups.lockById(id),
       lockByInviteCode: (code) => groups.lockByInviteCode(code),
       findById: (id) => groups.findById(id),
+      findByChat: (channel, chatId) => groups.findByChat(channel, chatId),
       listForUser: (userId) => groups.listForUser(userId),
     });
   return overlapAtPause(backend, firstWith, second);
 }
 
-/** Runs `first` until it calls `pause`, which holds it until `second` is done or waits. */
-async function overlapAtPause<First, Second>(
+/**
+ * Runs `first` until it calls `pause`, which holds it until `second` is done or waits.
+ *
+ * @returns What each of them returned.
+ */
+export async function overlapAtPause<First, Second>(
   backend: Backend,
   first: (pause: () => Promise<void>) => Promise<First>,
   second: () => Promise<Second>,
@@ -122,7 +128,10 @@ async function overlapAtPause<First, Second>(
 }
 
 /** Waits until the work ends, either way, or a query waits for a lock. */
-async function doneOrWaiting(work: Promise<unknown>, database: Kysely<Database>): Promise<void> {
+export async function doneOrWaiting(
+  work: Promise<unknown>,
+  database: Kysely<Database>,
+): Promise<void> {
   const state = { done: false };
   void Promise.allSettled([work]).then(() => (state.done = true));
   while (!state.done) {

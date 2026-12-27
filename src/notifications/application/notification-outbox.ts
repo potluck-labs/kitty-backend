@@ -1,5 +1,6 @@
 import type { Channel } from '../../shared/channel.js';
-import type { Notification } from '../domain/notification.js';
+import type { Id } from '../../shared/ids.js';
+import type { AckResult, Notification } from '../domain/notification.js';
 
 export interface LeaseRequest {
   channel: Channel;
@@ -10,16 +11,33 @@ export interface LeaseRequest {
   leasedUntil: Date;
 }
 
-/** The Notifications that Channels still have to deliver (ADR 0005). */
+export interface AckBatch {
+  channel: Channel;
+  /** How delivery ended, by the id of the Notification. */
+  results: ReadonlyMap<Id, AckResult>;
+  now: Date;
+}
+
+/**
+ * The Notifications that Channels deliver (ADR 0005). An acked one stays for a while, but no
+ * call leases it again.
+ */
 export interface NotificationOutbox {
   /** Saves new Notifications, in the unit of work that is running. */
   add(notifications: readonly Notification[]): Promise<void>;
   /**
-   * Leases the oldest Notifications of the Channel that are under no lease at `now`, and returns
-   * them, the oldest first. Two calls at once never lease the same one, and neither waits for the
-   * other: a call passes over what another one is leasing.
+   * Leases the oldest Notifications of the Channel that are not acked and under no lease at
+   * `now`, and returns them, the oldest first. Two calls at once never lease the same one, and
+   * neither waits for the other: a call passes over what another one is leasing.
    */
   lease(request: LeaseRequest): Promise<Notification[]>;
+  /**
+   * Acks the Channel's Notifications, also those whose lease ran out. Ignores an id that is
+   * already acked, also by a call at the same time, and one that the Channel doesn't have.
+   */
+  ack(batch: AckBatch): Promise<void>;
+  /** Deletes every Channel's Notifications that were acked at `time` or earlier. */
+  deleteAckedUntil(time: Date): Promise<void>;
 }
 
 export const NOTIFICATION_OUTBOX = Symbol('NotificationOutbox');

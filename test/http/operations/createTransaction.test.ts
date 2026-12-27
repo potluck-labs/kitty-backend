@@ -96,6 +96,7 @@ describe('POST /v1/transactions', () => {
         ownerUserId: userIds[0],
         personalUserId: null,
         inviteCode: newInviteCode(systemRandom),
+        chatLinks: [],
         members,
       }),
     );

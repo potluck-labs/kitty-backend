@@ -60,6 +60,13 @@ export interface ChannelIdentities {
   username: string | null;
 }
 
+export interface ChatLinks {
+  channel: string;
+  chat_id: string;
+  group_id: string;
+  title: string;
+}
+
 export interface Groups {
   ended_at: Timestamp | null;
   id: string;
@@ -110,6 +117,8 @@ export interface NoticeAcceptances {
 }
 
 export interface Notifications {
+  ack_result: string | null;
+  acked_at: Timestamp | null;
   channel: string;
   created_at: Timestamp;
   data: Json;
@@ -167,6 +176,7 @@ export interface DB {
   books: Books;
   categories: Categories;
   channel_identities: ChannelIdentities;
+  chat_links: ChatLinks;
   groups: Groups;
   idempotent_responses: IdempotentResponses;
   invite_codes: InviteCodes;

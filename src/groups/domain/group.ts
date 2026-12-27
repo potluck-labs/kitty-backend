@@ -1,10 +1,15 @@
+import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
-import { validNameKey } from '../../shared/name-rules.js';
+import { cutToNameLength, validNameKey } from '../../shared/name-rules.js';
 import { Conflict, LimitReached, NotFound, ValidationFailed } from '../../shared/refusals.js';
+import { canBeStoredAsSent } from '../../shared/stored-text.js';
 
 /** The name every Personal Group gets. The contract reserves it. */
 export const PERSONAL_GROUP_NAME = 'Personal';
+
+/** The name of a Group made from a chat whose title gives no usable name. */
+const FALLBACK_GROUP_NAME = 'Group chat';
 
 /** The most Groups a User is in. Their Personal Group counts, but ended Groups don't. */
 const MAX_GROUPS = 50;
@@ -20,6 +25,15 @@ export interface Member {
   readonly nameKey: string;
 }
 
+/** The link between a Group and its Channel chat in one Channel. */
+export interface ChatLink {
+  readonly channel: Channel;
+  /** The Channel's own id for the chat. It can change, so it never identifies the link. */
+  readonly chatId: string;
+  /** The chat's title when it was linked. */
+  readonly title: string;
+}
+
 /** A set of people who record shared Transactions together. The aggregate root of the module. */
 export interface Group {
   readonly id: Id;
@@ -31,6 +45,8 @@ export interface Group {
   /** The code that many people can join with. `null` only on a Personal Group. */
   readonly inviteCode: string | null;
   readonly members: readonly Member[];
+  /** At most one for each Channel. A Personal Group never has one. */
+  readonly chatLinks: readonly ChatLink[];
 }
 
 export interface NewPersonalGroup {
@@ -50,14 +66,17 @@ export function newPersonalGroup({ ids, userId, firstName }: NewPersonalGroup): 
     personalUserId: userId,
     inviteCode: null,
     members: [{ id: ids.member, userId, name, nameKey: matchKey(name) }],
+    chatLinks: [],
   };
 }
 
 export interface NewGroup {
   readonly ids: { readonly group: Id; readonly member: Id };
   readonly inviteCode: string;
-  /** As the User typed it. */
+  /** As the User typed it, or from `groupNameFromTitle`. */
   readonly name: string;
+  /** The chat it is made from, or `null` for none. */
+  readonly chatLink: ChatLink | null;
   /** The maker. */
   readonly userId: Id;
   /** Every Group that hasn't ended and where the maker is a current Member. */
@@ -69,7 +88,8 @@ export interface NewGroup {
  * in their Personal Group. Throws a named error when the name breaks a rule or the User is in too
  * many Groups.
  */
-export function newGroup({ ids, inviteCode, name, userId, currentGroups }: NewGroup): Group {
+export function newGroup(request: NewGroup): Group {
+  const { ids, inviteCode, name, chatLink, userId, currentGroups } = request;
   checkGroupName(name);
   checkRoomForAnotherGroup(currentGroups);
   const maker = personalMember(currentGroups, userId);
@@ -80,7 +100,32 @@ export function newGroup({ ids, inviteCode, name, userId, currentGroups }: NewGr
     personalUserId: null,
     inviteCode,
     members: [{ id: ids.member, userId, name: maker.name, nameKey: maker.nameKey }],
+    chatLinks: chatLink === null ? [] : [chatLink],
   };
+}
+
+/**
+ * The name of a Group made from a chat with this title: the title, cut to the most characters a
+ * name has. It is "Group chat", the fallback, when what is left is no name a Group can have.
+ * Throws `ValidationFailed` for a title that can't be stored as it was sent.
+ */
+export function groupNameFromTitle(title: string): { name: string; isFallback: boolean } {
+  if (!canBeStoredAsSent(title)) {
+    throw new ValidationFailed([{ field: 'title', code: 'name_invalid' }]);
+  }
+  const name = cutToNameLength(title);
+  const key = matchKey(name);
+  return key === '' || key === matchKey(PERSONAL_GROUP_NAME)
+    ? { name: FALLBACK_GROUP_NAME, isFallback: true }
+    : { name, isFallback: false };
+}
+
+/** The chat has a link to a Group already. Becomes `409 chat_already_linked`. */
+export class ChatAlreadyLinked extends Conflict {
+  constructor() {
+    super('chat_already_linked', 'The chat is already linked to a Group.');
+    this.name = 'ChatAlreadyLinked';
+  }
 }
 
 /** Refuses a User who is already in as many Groups as they can be. */
@@ -110,10 +155,29 @@ function personalMember(currentGroups: readonly Group[], userId: Id): Member {
  * there is no Group, so the two look the same to them.
  */
 export function groupOfMember(group: Group | undefined, userId: Id): Group {
-  if (group === undefined || !group.members.some((member) => member.userId === userId)) {
-    throw new NotFound();
+  return groupAndMember(group, userId).group;
+}
+
+/** The same as `groupOfMember`, with the User's own Member in the Group. */
+export function groupAndMember(
+  group: Group | undefined,
+  userId: Id,
+): { group: Group; member: Member } {
+  const member = group?.members.find((candidate) => candidate.userId === userId);
+  if (group === undefined || member === undefined) throw new NotFound();
+  return { group, member };
+}
+
+/**
+ * The Group with another name. Refuses a Personal Group, which keeps the name it was made with,
+ * whatever the new name is. Throws a named error when the name breaks a rule.
+ */
+export function withName(group: Group, name: string): Group {
+  if (group.personalUserId !== null) {
+    throw new Conflict('personal_group_restricted', "A Personal Group can't be renamed.");
   }
-  return group;
+  checkGroupName(name);
+  return { ...group, name };
 }
 
 /** The Group's Invite code. Refuses a Personal Group, which no one else can join. */

@@ -91,6 +91,7 @@ function groupOf(
     ownerUserId: `${id}-user-0`,
     personalUserId: null,
     inviteCode: `${id}-code`,
+    chatLinks: [],
     members,
   };
 }
