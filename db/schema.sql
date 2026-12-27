@@ -296,7 +296,7 @@ CREATE TABLE public.notifications (
     CONSTRAINT notifications_recipient_external_id_check CHECK ((recipient_external_id <> ''::text)),
     CONSTRAINT notifications_recipient_kind_check CHECK ((recipient_kind = ANY (ARRAY['user'::text, 'group'::text]))),
     CONSTRAINT notifications_recipient_names_only_what_its_kind_needs CHECK ((((recipient_user_id IS NOT NULL) = (recipient_kind = 'user'::text)) AND ((recipient_group_id IS NOT NULL) = (recipient_kind = 'group'::text)))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['member_joined'::text, 'group_renamed'::text, 'chat_linked'::text])))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['member_joined'::text, 'group_renamed'::text, 'chat_linked'::text, 'chat_unlinked'::text])))
 );
 
 
@@ -1049,4 +1049,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261227170000'),
     ('20261227180000'),
     ('20261227190000'),
-    ('20261227200000');
+    ('20261227200000'),
+    ('20261227210000');

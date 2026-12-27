@@ -34,11 +34,24 @@ interface ChatLinked {
   };
 }
 
+/** The Group's chat was unlinked. */
+interface ChatUnlinked {
+  readonly type: 'chat_unlinked';
+  readonly data: {
+    readonly group: NamedRef;
+    readonly chat_title: string;
+    /** `null` when someone removed the bot from the chat. */
+    readonly unlinked_by: NamedRef | null;
+    /** The contract also has `last_member_left`, for a Group that ends. No Group ends yet. */
+    readonly reason: null;
+  };
+}
+
 /**
  * What a Notification tells, by its type. `data` has the shape the contract gives it, because it
  * is stored and sent as it is.
  */
-export type NotificationContent = MemberJoined | GroupRenamed | ChatLinked;
+export type NotificationContent = MemberJoined | GroupRenamed | ChatLinked | ChatUnlinked;
 
 /** A User, in their private chat. */
 interface UserRecipient {

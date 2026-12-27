@@ -258,7 +258,8 @@ describe('logs', () => {
   /**
    * The owner, who is signed up, makes a Group by name and one from a chat. Someone else signs up
    * and joins the first one, which then gets a Placeholder Member and a chat. After that, each of
-   * these writes is refused once, and so is looking up a chat with no link.
+   * these writes is refused once, and so is looking up a chat with no link. At last, the joiner
+   * unlinks the chat of the first Group, but may not unlink the other one's.
    */
   async function shareGroups() {
     const sendAsOwner = sendAs(OWNER);
@@ -304,6 +305,7 @@ describe('logs', () => {
       await sendAsOwner('createChatLinkCode', 409, undefined, ofGroup),
       await sendAsJoiner('linkChat', 409, link),
       await sendAsOwner('getChat', 404, undefined, { chat_id: LISTED_VALUES.unlinkedChatId }),
+      await sendAsJoiner('unlinkChat', 403, undefined, { chat_id: LISTED_VALUES.chatId }),
     ];
     expect(refusals).toMatchObject([
       { code: 'already_registered' },
@@ -314,7 +316,9 @@ describe('logs', () => {
       { code: 'group_already_linked' },
       { code: 'link_code_used' },
       { code: 'chat_not_linked' },
+      { code: 'not_permitted' },
     ]);
+    await sendAsJoiner('unlinkChat', 204, undefined, { chat_id: LISTED_VALUES.otherChatId });
   }
 
   it('are JSON lines', () => {
@@ -360,6 +364,8 @@ describe('logs', () => {
       ['POST', '/v1/groups/:group_id/chat-link-codes', 409],
       ['POST', '/v1/chats', 409],
       ['GET', '/v1/chats/:chat_id', 404],
+      ['DELETE', '/v1/chats/:chat_id', 403],
+      ['DELETE', '/v1/chats/:chat_id', 204],
     ]);
   });
 

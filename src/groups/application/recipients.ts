@@ -7,11 +7,12 @@ import { chatLinkIn, type Group } from '../domain/group.js';
 /**
  * Whom a Notification to the Group goes to. When the Group has a chat in the Channel, that is the
  * chat and no Member. Otherwise it is each current User Member except the actor, without those who
- * have no identity in the Channel. A Placeholder Member never gets one.
+ * have no identity in the Channel. A Placeholder Member never gets one. The actor is `null` when no
+ * User is behind the change, and then no User Member is left out.
  */
 export async function recipientsIn(
   group: Group,
-  { users, channel, actor }: { users: UsersFrontDesk; channel: Channel; actor: Id },
+  { users, channel, actor }: { users: UsersFrontDesk; channel: Channel; actor: Id | null },
 ): Promise<Recipient[]> {
   const chat = chatLinkIn(group, channel);
   if (chat !== undefined) {

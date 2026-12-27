@@ -199,10 +199,11 @@ export function groupAndMember(
 }
 
 /**
- * The Member who links a chat to the Group. Any current Member can. Throws `NotPermitted` for
- * anyone else, and not `NotFound`, because the Link code already told them that there is a Group.
+ * The Member who links a chat to the Group or unlinks it. Any current Member can. Throws
+ * `NotPermitted` for anyone else, and not `NotFound`, because the Link code or the chat already
+ * told them that there is a Group.
  */
-export function memberWhoLinks(group: Group, userId: Id): Member {
+export function memberWhoLinksOrUnlinks(group: Group, userId: Id): Member {
   const member = memberOf(group, userId);
   if (member === undefined) throw new NotPermitted();
   return member;
@@ -220,6 +221,14 @@ export function chatLinkIn(group: Group, channel: Channel): ChatLink | undefined
   return group.chatLinks.find((link) => link.channel === wanted);
 }
 
+/** The same as `chatLinkIn`, for a Group that was found by its chat in this Channel. */
+function knownChatLinkIn(group: Group, channel: Channel): ChatLink {
+  const link = chatLinkIn(group, channel);
+  // The Group was found by its chat, so this is a bug in the backend.
+  if (link === undefined) throw new Error('The Group has no chat in this Channel.');
+  return link;
+}
+
 /** The Group with one more chat. Throws `GroupAlreadyLinked` when it has one in that Channel. */
 export function withChatLink(group: Group, link: ChatLink): Group {
   // A Personal Group gets no Link code, so this is a bug in the backend.
@@ -228,11 +237,16 @@ export function withChatLink(group: Group, link: ChatLink): Group {
   return { ...group, chatLinks: [...group.chatLinks, link] };
 }
 
+/** The Group with no chat in this Channel, and the link that it had there. */
+export function withoutChatLink(group: Group, channel: Channel): { group: Group; link: ChatLink } {
+  const link = knownChatLinkIn(group, channel);
+  const chatLinks = group.chatLinks.filter((other) => other !== link);
+  return { group: { ...group, chatLinks }, link };
+}
+
 /** The Group whose chat in this Channel has a new id. It is the same chat, so its title stays. */
 export function withNewChatId(group: Group, channel: Channel, newChatId: string): Group {
-  const link = chatLinkIn(group, channel);
-  // The Group was found by its chat, so this is a bug in the backend.
-  if (link === undefined) throw new Error('The Group has no chat in this Channel.');
+  const link = knownChatLinkIn(group, channel);
   const chatLinks = group.chatLinks.map((other) =>
     other === link ? { ...link, chatId: newChatId } : other,
   );

@@ -56,6 +56,7 @@ export class KyselyGroupRepository implements GroupRepository {
       .where('id', '=', group.id)
       .execute();
     await this.saveMembers(group);
+    await this.deleteChatLinks(group);
     await this.updateChatIds(group);
     await this.insertChatLinks(group);
   }
@@ -104,7 +105,7 @@ export class KyselyGroupRepository implements GroupRepository {
   async lockByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
     const found = await this.findByChat(channel, chatId);
     const group = found && (await this.lockById(found.id));
-    // The chat can have got another id before this held the Group.
+    // The chat can have got another id, or been unlinked, before this held the Group.
     return group && chatLinkIn(group, channel)?.chatId === chatId ? group : undefined;
   }
 
@@ -185,6 +186,18 @@ export class KyselyGroupRepository implements GroupRepository {
           }))
           .whereRef('members.name', 'is distinct from', 'excluded.name'),
       )
+      .execute();
+  }
+
+  /** Deletes the links to the chats that the Group no longer has. */
+  private async deleteChatLinks(group: Group): Promise<void> {
+    const channels = group.chatLinks.map((link) => link.channel);
+    await this.database
+      .get()
+      .deleteFrom('chat_links')
+      .where('group_id', '=', group.id)
+      // Postgres has no empty `not in ()`.
+      .$if(channels.length > 0, (query) => query.where('channel', 'not in', channels))
       .execute();
   }
 

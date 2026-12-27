@@ -1,11 +1,19 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { type ActingIdentity, ActingUser, Actor, NeedsUser } from '../../../http/actor.js';
+import {
+  type ActingIdentity,
+  ActingUser,
+  ActingUserOrNull,
+  Actor,
+  NeedsUser,
+  NeedsUserIfActor,
+} from '../../../http/actor.js';
 import { channelOf } from '../../../http/api-key.js';
 import type { Id } from '../../../shared/ids.js';
 import { GetChat } from '../../application/get-chat.js';
 import { LinkChat } from '../../application/link-chat.js';
 import { MigrateChat } from '../../application/migrate-chat.js';
+import { UnlinkChat } from '../../application/unlink-chat.js';
 import { storableText } from './storable-text.js';
 
 /** The body of `POST /v1/chats`. The request check has held it to `LinkChatRequest`. */
@@ -27,6 +35,7 @@ export class ChatsController {
     private readonly getChat: GetChat,
     private readonly linkChat: LinkChat,
     private readonly migrateChat: MigrateChat,
+    private readonly unlinkChat: UnlinkChat,
   ) {}
 
   @Post()
@@ -67,5 +76,17 @@ export class ChatsController {
       newChatId: storableText('/new_chat_id', newChatId),
     });
     return { chat_id: newChatId, group };
+  }
+
+  /** For a Member with `Kitty-Actor`, or a Channel call without it. */
+  @Delete(':chat_id')
+  @HttpCode(204)
+  @NeedsUserIfActor()
+  async unlink(
+    @ActingUserOrNull() userId: Id | null,
+    @Req() request: Request,
+    @Param('chat_id') chatId: string,
+  ): Promise<void> {
+    await this.unlinkChat.execute({ userId, channel: channelOf(request), chatId });
   }
 }

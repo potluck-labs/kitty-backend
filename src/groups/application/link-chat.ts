@@ -6,7 +6,7 @@ import type { Id } from '../../shared/ids.js';
 import { LinkCodeUnknown } from '../../shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { memberWhoLinks, withChatLink } from '../domain/group.js';
+import { memberWhoLinksOrUnlinks, withChatLink } from '../domain/group.js';
 import { usedLinkCode } from '../domain/link-code.js';
 import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
 import { LINK_CODE_REPOSITORY, type LinkCodeRepository } from './link-code-repository.js';
@@ -45,7 +45,7 @@ export class LinkChat {
       const linkCode = await this.linkCodes.find(request.linkCode);
       if (found === undefined || linkCode === undefined) throw new LinkCodeUnknown();
       const used = usedLinkCode(linkCode, this.clock.now());
-      const member = memberWhoLinks(found, userId);
+      const member = memberWhoLinksOrUnlinks(found, userId);
       // The chat's link comes before the Group's own, as the contract orders the refusals.
       await refuseLinkedChat(this.groups, { channel, chatId });
       const group = withChatLink(found, { channel, chatId, title });

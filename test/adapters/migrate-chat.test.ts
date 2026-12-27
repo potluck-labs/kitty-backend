@@ -25,6 +25,7 @@ import { SignUp } from '../../src/users/application/sign-up.js';
 import { newActor } from '../support/actors.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { overlapAtPause, overlapWritingGroup } from '../support/overlap.js';
+import { refusalOf } from '../support/refusals.js';
 
 /** Moving a chat with the real database adapters, logged in as `kitty_app`. */
 describe('moving a chat against Postgres', () => {
@@ -124,14 +125,6 @@ describe('moving a chat against Postgres', () => {
       .orderBy('id')
       .execute();
     return rows.map((row) => ({ chatId: row.recipient_external_id, acked: row.acked_at !== null }));
-  }
-
-  /** What the work was refused with. */
-  function refusalOf(work: Promise<unknown>): Promise<unknown> {
-    return work.then(
-      () => 'It was not refused.',
-      (error: unknown) => error,
-    );
   }
 
   it('stores the new chat id, and keeps the Group and the title', async () => {
