@@ -17,6 +17,7 @@ import { LinkChat } from './application/link-chat.js';
 import { LINK_CODE_REPOSITORY } from './application/link-code-repository.js';
 import { MigrateChat } from './application/migrate-chat.js';
 import { RenameGroup } from './application/rename-group.js';
+import { RenameMember } from './application/rename-member.js';
 
 /**
  * The groups module (ADR 0007): Group, Member, Invite code, Link code, and Channel chat. Global,
@@ -38,6 +39,7 @@ import { RenameGroup } from './application/rename-group.js';
     LinkChat,
     MigrateChat,
     RenameGroup,
+    RenameMember,
     GroupsFrontDesk,
   ],
   exports: [GroupsFrontDesk],

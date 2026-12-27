@@ -55,10 +55,7 @@ export class KyselyGroupRepository implements GroupRepository {
       .set({ name: group.name })
       .where('id', '=', group.id)
       .execute();
-    // Members are only added here, so the ones already there are left out.
-    await this.insertMembers(group)
-      .onConflict((conflict) => conflict.column('id').doNothing())
-      .execute();
+    await this.saveMembers(group);
     await this.updateChatIds(group);
     await this.insertChatLinks(group);
   }
@@ -174,6 +171,21 @@ export class KyselyGroupRepository implements GroupRepository {
           name_key: member.nameKey,
         })),
       );
+  }
+
+  /** Saves the new Members, and of the ones already there only a changed name and its match key. */
+  private async saveMembers(group: Group): Promise<void> {
+    await this.insertMembers(group)
+      .onConflict((conflict) =>
+        conflict
+          .column('id')
+          .doUpdateSet((eb) => ({
+            name: eb.ref('excluded.name'),
+            name_key: eb.ref('excluded.name_key'),
+          }))
+          .whereRef('members.name', 'is distinct from', 'excluded.name'),
+      )
+      .execute();
   }
 
   /**
