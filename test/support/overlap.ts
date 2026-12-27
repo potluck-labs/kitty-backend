@@ -100,8 +100,12 @@ export async function overlapWritingGroup<First, Second>(
   return overlapAtPause(backend, firstWith, second);
 }
 
-/** Runs `first` until it calls `pause`, which holds it until `second` is done or waits. */
-async function overlapAtPause<First, Second>(
+/**
+ * Runs `first` until it calls `pause`, which holds it until `second` is done or waits.
+ *
+ * @returns What each of them returned.
+ */
+export async function overlapAtPause<First, Second>(
   backend: Backend,
   first: (pause: () => Promise<void>) => Promise<First>,
   second: () => Promise<Second>,
