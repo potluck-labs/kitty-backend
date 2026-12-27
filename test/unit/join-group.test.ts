@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { JoinGroup } from '../../src/groups/application/join-group.js';
-import type { Group } from '../../src/groups/domain/group.js';
+import { type Group, withPlaceholderMember } from '../../src/groups/domain/group.js';
 import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import type { Id } from '../../src/shared/ids.js';
 import { matchKey } from '../../src/shared/match-key.js';
@@ -99,18 +99,6 @@ function groupOf(
 /** The same Group with this User as one more Member. */
 function withMember(group: Group, userId: Id): Group {
   const member = { id: `${group.id}-extra`, userId, name: 'Extra', nameKey: 'extra' };
-  return { ...group, members: [...group.members, member] };
-}
-
-/** The same Group with a Placeholder Member of this name. */
-function withPlaceholderMember(group: Group, name: string): Group {
-  const member = {
-    id: `${group.id}-placeholder`,
-    userId: null,
-    untrackedMoneyId: `${group.id}-placeholder-untracked`,
-    name,
-    nameKey: matchKey(name),
-  };
   return { ...group, members: [...group.members, member] };
 }
 
@@ -223,7 +211,8 @@ describe('joining a Group', () => {
 
   it('counts a Placeholder Member to the 50 Members', async () => {
     const { join, groups } = await setUp();
-    await groups.add(withPlaceholderMember(groupOf(names(49)), 'Dad'));
+    const dad = { id: 'dad', untrackedMoneyId: 'dad-untracked', name: 'Dad' };
+    await groups.add(withPlaceholderMember(groupOf(names(49)), dad).group);
 
     await expect(join({})).rejects.toMatchObject({
       code: 'limit_reached',
@@ -234,7 +223,8 @@ describe('joining a Group', () => {
   it("avoids a Placeholder Member's name, and writes no Notification for it", async () => {
     const { join, groups, outbox, signUpAs } = await setUp();
     const ana = await signUpAs('1001', 'Ana');
-    await groups.add(withPlaceholderMember(withMember(groupOf(['Owner']), ana), 'Ben'));
+    const otherBen = { id: 'other-ben', untrackedMoneyId: 'other-ben-untracked', name: 'Ben' };
+    await groups.add(withPlaceholderMember(withMember(groupOf(['Owner']), ana), otherBen).group);
 
     const { member } = await join({ lastInitial: 'N' });
 
