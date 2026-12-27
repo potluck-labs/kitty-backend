@@ -183,6 +183,7 @@ export class InMemoryUsers implements UserRepository {
 
 export class InMemoryGroups implements GroupRepository {
   private readonly groups = new Map<Id, Group>();
+  private readonly ended = new Set<Id>();
 
   add(group: Group): Promise<void> {
     this.groups.set(group.id, structuredClone(group));
@@ -191,17 +192,25 @@ export class InMemoryGroups implements GroupRepository {
 
   findById(id: Id): Promise<Group | undefined> {
     const group = this.groups.get(id);
-    return Promise.resolve(group === undefined ? undefined : this.loaded(group));
+    return Promise.resolve(
+      group === undefined || this.ended.has(id) ? undefined : this.loaded(group),
+    );
   }
 
   listForUser(userId: Id): Promise<Group[]> {
-    // A `Group` here has only current Members and hasn't ended, so there is nothing to leave out.
+    // A `Group` here has only current Members, so there are no Former Members to leave out.
     return Promise.resolve(
       [...this.groups.values()]
+        .filter((group) => !this.ended.has(group.id))
         .filter((group) => group.members.some((member) => member.userId === userId))
         .map((group) => this.loaded(group))
         .sort(byId),
     );
+  }
+
+  /** Ends a Group, which no use case does yet. */
+  end(id: Id): void {
+    this.ended.add(id);
   }
 
   /** A copy with the Members in the order the adapter reads them. */

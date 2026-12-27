@@ -60,6 +60,15 @@ export class UsersFrontDesk {
   }
 
   /**
+   * Holds the acting User until the unit of work ends (local ADR 0008), for a use case that
+   * checks a rule on what they have, such as how many Groups they are in. Call it before anything else in
+   * the unit of work.
+   */
+  async lockUser(userId: Id): Promise<void> {
+    await lockActingUser(this.users, userId);
+  }
+
+  /**
    * The acting User, for a use case that records a Transaction. Holds them until its unit of
    * work ends (local ADR 0008), so none of their Accounts closes or is deleted before the
    * Transaction is there.

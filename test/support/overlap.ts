@@ -2,6 +2,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { type Kysely, sql } from 'kysely';
 import { DATABASE, type Database } from '../../src/database/database.js';
 import {
+  GROUP_REPOSITORY,
+  type GroupRepository,
+} from '../../src/groups/application/group-repository.js';
+import {
   TRANSACTION_REPOSITORY,
   type TransactionRepository,
 } from '../../src/ledger/application/transaction-repository.js';
@@ -60,6 +64,31 @@ export async function overlapRecording<First, Second>(
         await pause();
         await transactions.add(transaction);
       },
+    });
+  return overlapAtPause(backend, firstWith, second);
+}
+
+/**
+ * The same as `overlap`, for a `first` that makes a Group. It stops before it adds the Group, so
+ * `second` can't see it, unless a lock made `second` wait.
+ *
+ * @param first Runs a use case on this repository, which stops at `add`.
+ * @returns What each of them returned.
+ */
+export async function overlapMakingGroup<First, Second>(
+  backend: Backend,
+  first: (groups: GroupRepository) => Promise<First>,
+  second: () => Promise<Second>,
+): Promise<[First, Second]> {
+  const groups = backend.get<GroupRepository>(GROUP_REPOSITORY);
+  const firstWith = (pause: () => Promise<void>) =>
+    first({
+      add: async (group) => {
+        await pause();
+        await groups.add(group);
+      },
+      findById: (id) => groups.findById(id),
+      listForUser: (userId) => groups.listForUser(userId),
     });
   return overlapAtPause(backend, firstWith, second);
 }

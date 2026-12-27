@@ -5,6 +5,7 @@ import type { Group } from '../domain/group.js';
 export interface GroupRepository {
   /** Saves a new Group with its Members. */
   add(group: Group): Promise<void>;
+  /** The Group with this id, or undefined when there is none or it has ended. */
   findById(id: Id): Promise<Group | undefined>;
   /**
    * Every Group that hasn't ended and where the User is a current Member, the oldest first.

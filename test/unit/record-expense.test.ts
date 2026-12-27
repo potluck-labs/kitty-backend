@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NotBuilt } from '../../src/ledger/application/not-built.js';
+import { NotBuilt } from '../../src/shared/not-built.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../src/shared/refusals.js';
 import { NOW, OPENED_AT, usersWhoRecord } from '../support/users-who-record.js';

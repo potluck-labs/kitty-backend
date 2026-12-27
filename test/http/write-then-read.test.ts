@@ -71,6 +71,46 @@ describe('write then read', () => {
     expect(directory.body).toMatchObject({ time_zone: 'Europe/Lisbon' });
   });
 
+  it('GET /v1/groups/{group_id} and GET /v1/me/directory show the Group that POST /v1/groups made', async () => {
+    const { actor, personalGroup } = await signedUpActor(app);
+
+    const created = await callOperation(app, 'createGroup', {
+      headers: headersFor(actor, `tg:${actor}:trip`),
+      body: { name: 'Lisbon trip' },
+    });
+    const { name_from_fallback: nameFromFallback, ...group } = created.body as {
+      name_from_fallback: boolean;
+      id: string;
+      owner_member_id: string;
+    };
+    const read = await callOperation(app, 'getGroup', {
+      params: { group_id: group.id },
+      headers: headersFor(actor),
+    });
+    const directory = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
+
+    expect(created.status).toBe(201);
+    expect(nameFromFallback).toBe(false);
+    expect(read.status).toBe(200);
+    expect(read.body).toEqual(group);
+    const { groups } = directory.body as { groups: { categories: { name: string }[] }[] };
+    expect(groups).toMatchObject([
+      { id: personalGroup.id, name: 'Personal', is_personal: true },
+      {
+        id: group.id,
+        name: 'Lisbon trip',
+        is_personal: false,
+        has_chat: false,
+        members: [{ id: group.owner_member_id, name: 'Ana', is_me: true }],
+      },
+    ]);
+    const [personalNames, tripNames] = groups.map(({ categories }) =>
+      categories.map(({ name }) => name),
+    );
+    expect(tripNames).toHaveLength(11);
+    expect(tripNames).toEqual(personalNames);
+  });
+
   it('GET /v1/me/accounts shows the Accounts that POST /v1/me/accounts made', async () => {
     const { actor } = await signedUpActor(app);
 

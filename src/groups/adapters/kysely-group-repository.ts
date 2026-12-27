@@ -45,6 +45,7 @@ export class KyselyGroupRepository implements GroupRepository {
       .selectFrom('groups')
       .select(['id', 'name', 'owner_user_id', 'personal_user_id'])
       .where('id', '=', id)
+      .where('ended_at', 'is', null)
       .executeTakeFirst();
     if (row === undefined) return undefined;
     const [group] = await this.withCurrentMembers([row]);

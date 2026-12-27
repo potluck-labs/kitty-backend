@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NotBuilt } from '../../src/ledger/application/not-built.js';
+import { NotBuilt } from '../../src/shared/not-built.js';
 import { RecordLoan } from '../../src/ledger/application/record-loan.js';
 import { RecordSettlement } from '../../src/ledger/application/record-settlement.js';
 import {
