@@ -54,6 +54,14 @@ export class InviteCodeUnknown extends Error {
   }
 }
 
+/** No Group is linked to the chat. Becomes `404 chat_not_linked`. */
+export class ChatNotLinked extends Error {
+  constructor() {
+    super('No Group is linked to this chat.');
+    this.name = 'ChatNotLinked';
+  }
+}
+
 /**
  * The User sees everything the request names, but a rule doesn't let them do this with it. Becomes
  * `403 not_permitted`.

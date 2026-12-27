@@ -35,7 +35,7 @@ describe('GET /v1/groups/{group_id}/invite-code', () => {
     const { actor, userId } = await signedUpActor(app);
     const { id: groupId } = await app
       .get(CreateGroup, { strict: false })
-      .execute({ userId, name: 'Flat 3B' });
+      .execute({ userId, channel: 'telegram', name: 'Flat 3B' });
     return { actor, groupId };
   }
 

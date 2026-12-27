@@ -1,17 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import type { Selectable } from 'kysely';
 import type { Groups } from '../../database/tables.js';
+import { isUniqueViolation } from '../../database/errors.js';
 import { CurrentDatabase } from '../../database/transactions.js';
+import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { canBeStoredAsSent } from '../../shared/stored-text.js';
 import type { GroupRepository } from '../application/group-repository.js';
-import type { Group } from '../domain/group.js';
+import { ChatAlreadyLinked, type Group } from '../domain/group.js';
 
 type GroupRow = Pick<Selectable<Groups>, 'id' | 'name' | 'owner_user_id' | 'personal_user_id'> & {
   invite_code: string | null;
 };
 
-/** Groups in `groups`, with their Members in `members` and their codes in `invite_codes`. */
+/**
+ * Groups in `groups`, with their Members in `members`, their codes in `invite_codes`, and their
+ * chats in `chat_links`.
+ */
 @Injectable()
 export class KyselyGroupRepository implements GroupRepository {
   constructor(private readonly database: CurrentDatabase) {}
@@ -35,6 +40,7 @@ export class KyselyGroupRepository implements GroupRepository {
         .values({ code: group.inviteCode, group_id: group.id })
         .execute();
     }
+    await this.insertChatLinks(group);
   }
 
   async save(group: Group): Promise<void> {
@@ -53,7 +59,20 @@ export class KyselyGroupRepository implements GroupRepository {
   async findById(id: Id): Promise<Group | undefined> {
     const row = await this.activeGroups().where('groups.id', '=', id).executeTakeFirst();
     if (row === undefined) return undefined;
-    const [group] = await this.withCurrentMembers([row]);
+    const [group] = await this.withMembersAndChats([row]);
+    return group;
+  }
+
+  async findByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
+    // Postgres refuses to compare such text, and no link has it.
+    if (!canBeStoredAsSent(chatId)) return undefined;
+    const row = await this.activeGroups()
+      .innerJoin('chat_links', 'chat_links.group_id', 'groups.id')
+      .where('chat_links.channel', '=', channel)
+      .where('chat_links.chat_id', '=', chatId)
+      .executeTakeFirst();
+    if (row === undefined) return undefined;
+    const [group] = await this.withMembersAndChats([row]);
     return group;
   }
 
@@ -98,7 +117,7 @@ export class KyselyGroupRepository implements GroupRepository {
       // A UUIDv7 starts with its time, so this is the oldest first.
       .orderBy('groups.id')
       .execute();
-    return this.withCurrentMembers(rows);
+    return this.withMembersAndChats(rows);
   }
 
   /** The Groups that haven't ended, each with its Invite code that isn't revoked. */
@@ -136,21 +155,48 @@ export class KyselyGroupRepository implements GroupRepository {
       );
   }
 
-  /** The Groups of these rows with their current Members, read in one query. */
-  private async withCurrentMembers(rows: readonly GroupRow[]): Promise<Group[]> {
+  private async insertChatLinks(group: Group): Promise<void> {
+    // Kysely has no empty `values ()`.
+    if (group.chatLinks.length === 0) return;
+    try {
+      await this.database
+        .get()
+        .insertInto('chat_links')
+        .values(
+          group.chatLinks.map((link) => ({
+            group_id: group.id,
+            channel: link.channel,
+            chat_id: link.chatId,
+            title: link.title,
+          })),
+        )
+        .execute();
+    } catch (error) {
+      // Another request linked the chat first, while this one waited on the key.
+      if (isUniqueViolation(error, 'chat_links_one_group_per_chat')) throw new ChatAlreadyLinked();
+      throw error;
+    }
+  }
+
+  /** The Groups of these rows with their current Members and their chats, one query for each. */
+  private async withMembersAndChats(rows: readonly GroupRow[]): Promise<Group[]> {
     // Postgres has no empty `in ()`.
     if (rows.length === 0) return [];
+    const groupIds = rows.map((row) => row.id);
     const members = await this.database
       .get()
       .selectFrom('members')
       .select(['id', 'group_id', 'user_id', 'name', 'name_key'])
-      .where(
-        'group_id',
-        'in',
-        rows.map((row) => row.id),
-      )
+      .where('group_id', 'in', groupIds)
       .where('left_at', 'is', null)
       .orderBy('id')
+      .execute();
+    const links = await this.database
+      .get()
+      .selectFrom('chat_links')
+      .select(['group_id', 'channel', 'chat_id', 'title'])
+      .where('group_id', 'in', groupIds)
+      .orderBy('channel')
       .execute();
 
     return rows.map((row) => ({
@@ -166,6 +212,13 @@ export class KyselyGroupRepository implements GroupRepository {
           userId: member.user_id,
           name: member.name,
           nameKey: member.name_key,
+        })),
+      chatLinks: links
+        .filter((link) => link.group_id === row.id)
+        .map((link) => ({
+          channel: link.channel as Channel,
+          chatId: link.chat_id,
+          title: link.title,
         })),
     }));
   }

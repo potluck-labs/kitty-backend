@@ -62,6 +62,7 @@ async function setUp() {
     ownerUserId: ana.userId,
     personalUserId: null,
     inviteCode: 'flat-code',
+    chatLinks: [{ channel: 'telegram', chatId: '-1001', title: 'The flat' }],
     members: [
       member('Ana', ana.userId),
       member('Ben', ben.userId),
@@ -105,6 +106,7 @@ describe('renaming a Group', () => {
       name: 'Lisbon trip',
       isPersonal: false,
       ownerMemberId: 'member-ana',
+      chat: { chatId: '-1001', title: 'The flat' },
     });
     expect(renamed.members.map(({ name }) => name)).toEqual(['Ana', 'Ben', 'Cem', 'Dee']);
     expect((await groups.findById('flat'))?.name).toBe('Lisbon trip');

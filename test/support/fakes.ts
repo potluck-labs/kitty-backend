@@ -1,5 +1,5 @@
 import type { GroupRepository } from '../../src/groups/application/group-repository.js';
-import type { Group } from '../../src/groups/domain/group.js';
+import { ChatAlreadyLinked, type Group } from '../../src/groups/domain/group.js';
 import type {
   AccountBalances,
   AccountSums,
@@ -208,6 +208,11 @@ export class InMemoryGroups implements GroupRepository {
   private readonly ended = new Set<Id>();
 
   add(group: Group): Promise<void> {
+    // As the unique constraint does, which also sees the link of an ended Group.
+    const taken = group.chatLinks.some(({ channel, chatId }) =>
+      this.linkedTo(channel, chatId).some(({ id }) => id !== group.id),
+    );
+    if (taken) return Promise.reject(new ChatAlreadyLinked());
     this.groups.set(group.id, structuredClone(group));
     return Promise.resolve();
   }
@@ -240,6 +245,18 @@ export class InMemoryGroups implements GroupRepository {
     // Nothing else runs here meanwhile, so there is no lock to take.
     const group = [...this.groups.values()].find(({ inviteCode }) => inviteCode === code);
     return group === undefined ? Promise.resolve(undefined) : this.findById(group.id);
+  }
+
+  async findByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
+    const [group] = this.linkedTo(channel, chatId);
+    return group === undefined ? undefined : this.findById(group.id);
+  }
+
+  /** The Groups linked to this chat, an ended one too. The database allows only one. */
+  private linkedTo(channel: string, chatId: string): Group[] {
+    return [...this.groups.values()].filter((group) =>
+      group.chatLinks.some((link) => link.channel === channel && link.chatId === chatId),
+    );
   }
 
   listForUser(userId: Id): Promise<Group[]> {

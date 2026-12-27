@@ -70,6 +70,7 @@ describe('the directory against Postgres', () => {
         ownerUserId: groupOwner.userId,
         personalUserId: null,
         inviteCode: newInviteCode(systemRandom),
+        chatLinks: [],
         members: [groupOwner, ...others].map((member) => ({
           id: newId(systemClock, systemRandom),
           userId: member.userId,

@@ -43,7 +43,9 @@ describe('POST /v1/memberships', () => {
   /** A Group that this User made, or a new one. */
   async function newGroup({ name = 'Flat 3B', maker }: { name?: string; maker?: string } = {}) {
     const userId = maker ?? (await signedUpActor(app)).userId;
-    const { id } = await app.get(CreateGroup, { strict: false }).execute({ userId, name });
+    const { id } = await app
+      .get(CreateGroup, { strict: false })
+      .execute({ userId, channel: 'telegram', name });
     const code = await app.get(GetInviteCode, { strict: false }).execute({ userId, groupId: id });
     return { id, code, maker: userId };
   }
@@ -91,7 +93,7 @@ describe('POST /v1/memberships', () => {
     expect(retry.body).toEqual(first.body);
     const { members } = await app
       .get(GetGroup, { strict: false })
-      .execute({ userId: group.maker, groupId: group.id });
+      .execute({ userId: group.maker, groupId: group.id, channel: 'telegram' });
     expect(members).toHaveLength(2);
   });
 
@@ -121,7 +123,7 @@ describe('POST /v1/memberships', () => {
     const createGroup = app.get(CreateGroup, { strict: false });
     // The Personal Group is the first of the 50.
     for (let number = 2; number <= 50; number++) {
-      await createGroup.execute({ userId, name: `Group ${number}` });
+      await createGroup.execute({ userId, channel: 'telegram', name: `Group ${number}` });
     }
 
     const response = await joinGroup(actor, asBen(group.code));

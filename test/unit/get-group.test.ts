@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GetGroup } from '../../src/groups/application/get-group.js';
 import { newPersonalGroup } from '../../src/groups/domain/group.js';
+import type { Channel } from '../../src/shared/channel.js';
 import { NotFound } from '../../src/shared/refusals.js';
 import { InMemoryGroups } from '../support/fakes.js';
 
@@ -20,6 +21,7 @@ async function setUp() {
     ownerUserId: 'ben',
     personalUserId: null,
     inviteCode: 'flat-code',
+    chatLinks: [{ channel: 'telegram', chatId: '-1001', title: 'The flat' }],
     members: [
       { id: 'ana-in-flat', userId: 'ana', name: 'Ana', nameKey: 'ana' },
       { id: 'ben-in-flat', userId: 'ben', name: 'Ben', nameKey: 'ben' },
@@ -28,12 +30,13 @@ async function setUp() {
   const getGroup = new GetGroup(groups);
   return {
     groups,
-    get: (userId: string, groupId: string) => getGroup.execute({ userId, groupId }),
+    get: (userId: string, groupId: string, channel: Channel = 'telegram') =>
+      getGroup.execute({ userId, groupId, channel }),
   };
 }
 
 describe('reading a Group', () => {
-  it('gives a Member its name, Group owner, and Members', async () => {
+  it('gives a Member its name, Group owner, Members, and chat', async () => {
     const { get } = await setUp();
 
     expect(await get('ana', 'flat')).toEqual({
@@ -45,7 +48,15 @@ describe('reading a Group', () => {
         { id: 'ana-in-flat', name: 'Ana', isPlaceholder: false },
         { id: 'ben-in-flat', name: 'Ben', isPlaceholder: false },
       ],
+      chat: { chatId: '-1001', title: 'The flat' },
     });
+  });
+
+  it('shows no chat to a Channel other than the one it is linked in', async () => {
+    const { get } = await setUp();
+
+    // Telegram is the only Channel yet.
+    expect(await get('ana', 'flat', 'other' as Channel)).toMatchObject({ chat: null });
   });
 
   it('gives a User their Personal Group, which they own', async () => {
@@ -55,6 +66,7 @@ describe('reading a Group', () => {
       name: 'Personal',
       isPersonal: true,
       ownerMemberId: 'ana-in-personal',
+      chat: null,
     });
   });
 

@@ -136,6 +136,20 @@ CREATE TABLE public.channel_identities (
 
 
 --
+-- Name: chat_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chat_links (
+    group_id uuid NOT NULL,
+    channel text NOT NULL,
+    chat_id text NOT NULL,
+    title text NOT NULL,
+    CONSTRAINT chat_links_channel_check CHECK ((channel = 'telegram'::text)),
+    CONSTRAINT chat_links_chat_id_check CHECK ((chat_id <> ''::text))
+);
+
+
+--
 -- Name: groups; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -443,6 +457,22 @@ ALTER TABLE ONLY public.channel_identities
 
 
 --
+-- Name: chat_links chat_links_one_chat_per_group; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_links
+    ADD CONSTRAINT chat_links_one_chat_per_group PRIMARY KEY (group_id, channel);
+
+
+--
+-- Name: chat_links chat_links_one_group_per_chat; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_links
+    ADD CONSTRAINT chat_links_one_group_per_chat UNIQUE (channel, chat_id);
+
+
+--
 -- Name: groups groups_id_personal_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -710,6 +740,14 @@ ALTER TABLE ONLY public.channel_identities
 
 
 --
+-- Name: chat_links chat_links_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chat_links
+    ADD CONSTRAINT chat_links_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id);
+
+
+--
 -- Name: groups groups_owner_is_a_member; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -905,4 +943,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261227120000'),
     ('20261227130000'),
     ('20261227140000'),
-    ('20261227150000');
+    ('20261227150000'),
+    ('20261227160000');

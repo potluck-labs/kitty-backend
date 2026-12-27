@@ -34,7 +34,7 @@ export class RenameGroup {
       const { group, member } = groupAndMember(await this.groups.lockById(groupId), userId);
       const renamed = withName(group, name);
       // Exactly the same name, so there is nothing to change or to tell.
-      if (renamed.name === group.name) return groupView(group);
+      if (renamed.name === group.name) return groupView(group, channel);
       await this.groups.save(renamed);
       await this.notifications.write({
         channel,
@@ -49,7 +49,7 @@ export class RenameGroup {
           },
         },
       });
-      return groupView(renamed);
+      return groupView(renamed, channel);
     });
   }
 }

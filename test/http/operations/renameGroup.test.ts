@@ -39,7 +39,7 @@ describe('PATCH /v1/groups/{group_id}', () => {
     const { actor, userId } = await signedUpActor(app);
     const group = await app
       .get(CreateGroup, { strict: false })
-      .execute({ userId, name: 'Flat 3B' });
+      .execute({ userId, channel: 'telegram', name: 'Flat 3B' });
     return { actor, userId, group };
   }
 
@@ -59,7 +59,7 @@ describe('PATCH /v1/groups/{group_id}', () => {
     });
     const stored = await app
       .get(GetGroup, { strict: false })
-      .execute({ userId, groupId: group.id });
+      .execute({ userId, groupId: group.id, channel: 'telegram' });
     expect(stored.name).toBe('Lisbon trip');
   });
 

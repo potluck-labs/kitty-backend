@@ -48,7 +48,7 @@ describe('POST /v1/notifications/acks', () => {
     const ben = await signedUpActor(app);
     const { id: groupId } = await app
       .get(CreateGroup, { strict: false })
-      .execute({ userId: ana.userId, name: 'Flat 3B' });
+      .execute({ userId: ana.userId, channel: 'telegram', name: 'Flat 3B' });
     const inviteCode = await app
       .get(GetInviteCode, { strict: false })
       .execute({ userId: ana.userId, groupId });

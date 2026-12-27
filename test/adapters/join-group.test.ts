@@ -47,7 +47,9 @@ describe('joining a Group against Postgres', () => {
   /** A Group that a new User made. */
   async function newGroup(name = 'Flat 3B') {
     const maker = await signUp();
-    const { id: groupId } = await backend.get(CreateGroup).execute({ userId: maker, name });
+    const { id: groupId } = await backend
+      .get(CreateGroup)
+      .execute({ userId: maker, channel: 'telegram', name });
     const inviteCode = await backend.get(GetInviteCode).execute({ userId: maker, groupId });
     return { maker, groupId, inviteCode };
   }
@@ -90,7 +92,7 @@ describe('joining a Group against Postgres', () => {
     const { member } = await join(ben, inviteCode);
 
     for (const userId of [maker, ben]) {
-      const group = await backend.get(GetGroup).execute({ userId, groupId });
+      const group = await backend.get(GetGroup).execute({ userId, groupId, channel: 'telegram' });
       expect(group.members).toMatchObject([{ name: 'Ana' }, { id: member.id, name: 'Ben' }]);
     }
   });
@@ -128,7 +130,9 @@ describe('joining a Group against Postgres', () => {
     );
 
     expect(joined.map(({ member }) => member.name)).toEqual(['Ben', 'Ben 2']);
-    const group = await backend.get(GetGroup).execute({ userId: ben, groupId });
+    const group = await backend
+      .get(GetGroup)
+      .execute({ userId: ben, groupId, channel: 'telegram' });
     expect(group.members.map(({ name }) => name)).toEqual(['Ana', 'Ben', 'Ben 2']);
   });
 
@@ -146,7 +150,9 @@ describe('joining a Group against Postgres', () => {
 
     expect(fiftieth.member.name).toBe('Ben 49');
     expect(refusal).toMatchObject({ code: 'limit_reached', limit: 'group_members' });
-    const group = await backend.get(GetGroup).execute({ userId: maker, groupId });
+    const group = await backend
+      .get(GetGroup)
+      .execute({ userId: maker, groupId, channel: 'telegram' });
     expect(group.members).toHaveLength(50);
   });
 
@@ -154,7 +160,9 @@ describe('joining a Group against Postgres', () => {
     const ben = await signUp();
     // The Personal Group is the first, so this leaves room for one more.
     for (let number = 2; number <= 49; number++) {
-      await backend.get(CreateGroup).execute({ userId: ben, name: `Group ${number}` });
+      await backend
+        .get(CreateGroup)
+        .execute({ userId: ben, channel: 'telegram', name: `Group ${number}` });
     }
     const [flat, trip] = [await newGroup(), await newGroup('Lisbon trip')];
 

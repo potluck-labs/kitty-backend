@@ -111,6 +111,42 @@ describe('write then read', () => {
     expect(tripNames).toEqual(personalNames);
   });
 
+  it('GET /v1/chats/{chat_id}, the Group, and the directory show the chat that POST /v1/groups linked', async () => {
+    const { actor: ana } = await signedUpActor(app);
+    const { actor: ben } = await signedUpActor(app);
+    const chat = { chat_id: '-1001234567890', title: 'Flat 3B' };
+
+    const created = await callOperation(app, 'createGroup', {
+      headers: headersFor(ana, `tg:${ana}:chat`),
+      body: { chat },
+    });
+    const { id } = created.body as { id: string };
+    // Ben is in the chat, but isn't a Member of its Group.
+    const link = await callOperation(app, 'getChat', {
+      params: { chat_id: chat.chat_id },
+      headers: headersFor(ben),
+    });
+    const group = await callOperation(app, 'getGroup', {
+      params: { group_id: id },
+      headers: headersFor(ana),
+    });
+    const directory = await callOperation(app, 'getDirectory', { headers: headersFor(ana) });
+    const pulled = await callOperation(app, 'leaseNotifications');
+
+    expect(created.status).toBe(201);
+    expect(link.status).toBe(200);
+    expect(link.body).toEqual({ chat_id: chat.chat_id, group: { id, name: 'Flat 3B' } });
+    expect(group.body).toMatchObject({ id, name: 'Flat 3B', chat });
+    expect(directory.body).toMatchObject({
+      groups: [
+        { name: 'Personal', has_chat: false },
+        { id, has_chat: true },
+      ],
+    });
+    // The bot answers in the chat itself, so no Notification tells anyone about the Group.
+    expect(JSON.stringify(pulled.body)).not.toContain(id);
+  });
+
   it('Ana makes a Group, Ben joins it with its Invite code, and a pull tells Ana', async () => {
     const { actor: ana } = await signedUpActor(app);
     const { actor: ben } = await signedUpActor(app);

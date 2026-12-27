@@ -44,7 +44,7 @@ describe('renaming a Group against Postgres', () => {
     const maker = await signUp();
     const { id: groupId } = await backend
       .get(CreateGroup)
-      .execute({ userId: maker, name: 'Flat 3B' });
+      .execute({ userId: maker, channel: 'telegram', name: 'Flat 3B' });
     const inviteCode = await backend.get(GetInviteCode).execute({ userId: maker, groupId });
     const ben = await signUp();
     /** Renames the Group as its maker, on this repository when one is given. */
@@ -59,7 +59,8 @@ describe('renaming a Group against Postgres', () => {
         firstName: 'Ben',
         lastInitial: null,
       });
-    const read = () => backend.get(GetGroup).execute({ userId: maker, groupId });
+    const read = () =>
+      backend.get(GetGroup).execute({ userId: maker, groupId, channel: 'telegram' });
     return { rename, join, read };
   }
 

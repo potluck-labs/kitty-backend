@@ -9,6 +9,7 @@ import type { Response } from 'express';
 import { reportError } from '../error-tracker.js';
 import { errorName } from '../logging.js';
 import {
+  ChatNotLinked,
   Conflict,
   type FieldError,
   InviteCodeUnknown,
@@ -108,6 +109,9 @@ function problemFor(error: unknown): Problem {
   }
   if (error instanceof InviteCodeUnknown) {
     return problem(404, 'invite_code_unknown', error.message);
+  }
+  if (error instanceof ChatNotLinked) {
+    return problem(404, 'chat_not_linked', error.message);
   }
   if (error instanceof NotPermitted) {
     return problem(403, 'not_permitted', error.message);
