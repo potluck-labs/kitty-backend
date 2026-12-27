@@ -146,6 +146,22 @@ describe('the outbox against Postgres', () => {
     expect(await lease()).toEqual([]);
   });
 
+  it('leases to the chat what a join in a Group with a chat writes, and nothing to the maker', async () => {
+    const maker = await signUp();
+    const { id: groupId } = await backend.get(CreateGroup).execute({
+      userId: maker,
+      channel: 'telegram',
+      chat: { chatId: '-1001', title: 'Flat 3B' },
+    });
+    await join(await backend.get(GetInviteCode).execute({ userId: maker, groupId }));
+
+    const leased = await lease();
+
+    expect(leased.map(({ recipient }) => recipient)).toEqual([
+      { kind: 'group', groupId, externalChatId: '-1001' },
+    ]);
+  });
+
   it('leaves no Notification when the join fails', async () => {
     const { maker, groupId, inviteCode } = await newGroup();
     const outbox = backend.get<NotificationOutbox>(NOTIFICATION_OUTBOX);

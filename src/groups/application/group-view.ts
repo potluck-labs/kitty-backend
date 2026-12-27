@@ -1,6 +1,6 @@
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
-import type { Group } from '../domain/group.js';
+import { chatLinkIn, type Group } from '../domain/group.js';
 
 /** A Group with its current Members, as a use case of this module returns it. */
 export interface GroupView {
@@ -19,9 +19,7 @@ export function groupView(group: Group, channel: Channel): GroupView {
   const owner = group.members.find((member) => member.userId === group.ownerUserId);
   // The Group owner is always a current Member, so this is a bug in the backend.
   if (owner === undefined) throw new Error('The Group owner is not a current Member.');
-  // A string, because the lint rule sees that the only Channel always equals itself.
-  const asking: string = channel;
-  const chat = group.chatLinks.find((link) => link.channel === asking);
+  const chat = chatLinkIn(group, channel);
   return {
     id: group.id,
     name: group.name,

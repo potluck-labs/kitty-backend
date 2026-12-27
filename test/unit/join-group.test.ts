@@ -258,6 +258,24 @@ describe('joining a Group', () => {
     expect(new Set(outbox.all().map(({ id }) => id)).size).toBe(2);
   });
 
+  it('writes one member_joined to the chat of a Group that has one, and none to a Member', async () => {
+    const { join, groups, outbox, signUpAs } = await setUp();
+    const ana = await signUpAs('1001', 'Ana');
+    await groups.add({
+      ...withMember(groupOf(['Dee']), ana),
+      chatLinks: [{ channel: 'telegram', chatId: '-1001', title: 'The flat' }],
+    });
+
+    await join({});
+
+    expect(outbox.all()).toMatchObject([
+      {
+        type: 'member_joined',
+        recipient: { kind: 'group', groupId: 'flat', externalChatId: '-1001' },
+      },
+    ]);
+  });
+
   it('writes no Notification when the join is refused', async () => {
     const { join, groups, outbox, signUpAs } = await setUp();
     const ana = await signUpAs('1001', 'Ana');

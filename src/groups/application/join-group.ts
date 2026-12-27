@@ -31,7 +31,7 @@ export interface Membership {
   warnings: 'same_group_name'[];
 }
 
-/** Makes the User a Member of the Group that has the Invite code, and tells the other Members. */
+/** Makes the User a Member of the Group that has the Invite code, and tells the Group. */
 @Injectable()
 export class JoinGroup {
   constructor(

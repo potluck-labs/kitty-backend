@@ -168,6 +168,13 @@ export function groupAndMember(
   return { group, member };
 }
 
+/** The Group's link to a chat in this Channel, or undefined when it has none there. */
+export function chatLinkIn(group: Group, channel: Channel): ChatLink | undefined {
+  // A string, because the lint rule sees that the only Channel always equals itself.
+  const wanted: string = channel;
+  return group.chatLinks.find((link) => link.channel === wanted);
+}
+
 /**
  * The Group with another name. Refuses a Personal Group, which keeps the name it was made with,
  * whatever the new name is. Throws a named error when the name breaks a rule.
