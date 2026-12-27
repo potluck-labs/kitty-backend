@@ -1,11 +1,12 @@
 import * as Sentry from '@sentry/node';
+import { stackFrames } from './shared/stack-frames.js';
 
 /**
  * The backend reports unexpected errors to Sentry, on its EU data region. An event follows
  * the Log rule: it names a User or a Placeholder Member only by internal id, never by name,
  * Channel id, Username, or amount. It also holds no Group name, chat title, chat id, or code that
- * lets someone into a Group. So the SDK collects nothing about people or requests, and `scrubEvent`
- * removes what it collects anyway before an event leaves.
+ * lets someone join a Group or link a chat to it. So the SDK collects nothing about people or
+ * requests, and `scrubEvent` removes what it collects anyway before an event leaves.
  */
 export interface ErrorTrackerOptions {
   /** With none, nothing is sent. */
@@ -76,8 +77,15 @@ const MACHINE_CONTEXTS: readonly string[] = [
  * id, and a message can quote a request. Breadcrumbs and the transaction name go too, since
  * they can repeat URLs, and so do the event's own message, extra data, and tags, which can
  * hold anything.
+ *
+ * The SDK reads the frames from the text of a stack, which can hold lines of a message. So every
+ * stack of the event goes too, unless `hint` has the reported error and `hasOnlyFrames` is sure
+ * of it. The type of each exception always stays.
  */
-export function scrubEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
+export function scrubEvent(
+  event: Sentry.ErrorEvent,
+  hint: Sentry.EventHint = {},
+): Sentry.ErrorEvent {
   const scrubbed: Sentry.ErrorEvent = { ...event };
   delete scrubbed.breadcrumbs;
   delete scrubbed.transaction;
@@ -93,21 +101,37 @@ export function scrubEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
   if (event.request !== undefined) scrubbed.request = pick(event.request, 'method');
   if (event.user !== undefined) scrubbed.user = pick(event.user, 'id');
   if (event.exception?.values !== undefined) {
-    scrubbed.exception = { ...event.exception, values: event.exception.values.map(withoutMessage) };
+    const keepsStacks = hasOnlyFrames(hint.originalException);
+    const values = event.exception.values.map((exception) => {
+      const kept = { ...exception };
+      delete kept.value;
+      if (!keepsStacks) delete kept.stacktrace;
+      return kept;
+    });
+    scrubbed.exception = { ...event.exception, values };
   }
   return scrubbed;
 }
 
 /**
- * The SDK reads the frames from the text of the stack, which begins with the message. It can take a
- * later line of the message for a frame, so the stack of a message with several lines goes too. The
- * log line about the error still has its frames.
+ * Whether the SDK reads only frames from the stacks of this error and of the errors in it. The SDK
+ * skips the first line of a stack and takes any later one for a frame if it looks like one, so the
+ * message must be one line and `stackFrames` must know the rest. The errors that an error holds
+ * under the keys below become exceptions of the event too, and so do the errors in those. A value
+ * that isn't an error has no stack to trust.
+ *
+ * The log line about a failed request has the frames whenever `stackFrames` gives them, so also for
+ * a message with several lines. The log line about a failed start never has them.
  */
-function withoutMessage(exception: Sentry.Exception): Sentry.Exception {
-  const kept = { ...exception };
-  if (exception.value?.includes('\n')) delete kept.stacktrace;
-  delete kept.value;
-  return kept;
+function hasOnlyFrames(error: unknown, seen = new Set<object>()): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  if (seen.has(error)) return true;
+  seen.add(error);
+  const { message, cause, errors, error: thrown, suppressed } = error as Record<string, unknown>;
+  if (stackFrames(error) === undefined || String(message).includes('\n')) return false;
+  return [cause, thrown, suppressed, ...(Array.isArray(errors) ? (errors as unknown[]) : [])]
+    .filter((inner) => typeof inner === 'object' && inner !== null)
+    .every((inner) => hasOnlyFrames(inner, seen));
 }
 
 /** Only `key` of `object`, if it is there. */
