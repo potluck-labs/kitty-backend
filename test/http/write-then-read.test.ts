@@ -320,6 +320,46 @@ describe('write then read', () => {
     }
   });
 
+  it('Ben adds Dad to the Group that Ana made, both read him in it, and a pull tells no one', async () => {
+    const { ana, ben, groupId, anaId, benId } = await groupOfAnaAndBen('Flat 3B');
+    // Leases what the join wrote, so the next pull has only what adding Dad writes.
+    await callOperation(app, 'leaseNotifications');
+
+    const added = await callOperation(app, 'addPlaceholderMember', {
+      params: { group_id: groupId },
+      headers: headersFor(ben, `tg:${ben}:dad`),
+      body: { name: 'Dad' },
+    });
+    const pulled = await callOperation(app, 'leaseNotifications');
+
+    expect(added.status).toBe(201);
+    const { id: dadId } = added.body as { id: string };
+    expect(pulled.body).toEqual([]);
+    for (const actor of [ana, ben]) {
+      const read = await callOperation(app, 'getGroup', {
+        params: { group_id: groupId },
+        headers: headersFor(actor),
+      });
+      const directory = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
+
+      expect(read.body).toMatchObject({
+        members: [
+          { id: anaId, name: 'Ana', is_placeholder: false },
+          { id: benId, name: 'Ben', is_placeholder: false },
+          { id: dadId, name: 'Dad', is_placeholder: true },
+        ],
+      });
+      const { groups } = directory.body as { groups: { id: string; members: object[] }[] };
+      expect(groups.find(({ id }) => id === groupId)?.members).toContainEqual({
+        id: dadId,
+        name: 'Dad',
+        username: null,
+        is_me: false,
+        is_placeholder: true,
+      });
+    }
+  });
+
   it('Ben links a chat to the Group that Ana made, and a pull tells that chat only', async () => {
     const { ana, ben, groupId, benId } = await groupOfAnaAndBen('Flat 3B');
     // Leases what the join wrote, so the next pull has only what the link writes.

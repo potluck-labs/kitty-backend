@@ -11,7 +11,6 @@ export const UNBUILT_OPERATIONS: readonly string[] = [
   'rotateInviteCode',
   'setGroupOwner',
   'leaveGroup',
-  'addPlaceholderMember',
   'renameMember',
   'removeMember',
   'createClaimCode',
