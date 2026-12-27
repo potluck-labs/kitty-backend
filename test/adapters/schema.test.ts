@@ -78,6 +78,17 @@ describe('the schema', () => {
       ).rejects.toThrow(/permission denied for table link_codes/);
     });
 
+    it("can't give a chat, or a Notification to it, to another Group", async () => {
+      const { personalGroupId: group_id } = await signUp();
+
+      await expect(app.updateTable('chat_links').set({ group_id }).execute()).rejects.toThrow(
+        /permission denied for table chat_links/,
+      );
+      await expect(
+        app.updateTable('notifications').set({ recipient_group_id: group_id }).execute(),
+      ).rejects.toThrow(/permission denied for table notifications/);
+    });
+
     it("can't move an Account to another User", async () => {
       const ana = await signUp();
       const ben = await signUp();

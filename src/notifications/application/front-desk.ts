@@ -4,7 +4,11 @@ import { CLOCK, type Clock } from '../../shared/clock.js';
 import { newId } from '../../shared/ids.js';
 import { RANDOM, type Random } from '../../shared/random.js';
 import type { NotificationContent, Recipient } from '../domain/notification.js';
-import { NOTIFICATION_OUTBOX, type NotificationOutbox } from './notification-outbox.js';
+import {
+  type ChatMove,
+  NOTIFICATION_OUTBOX,
+  type NotificationOutbox,
+} from './notification-outbox.js';
 
 export type { NotificationContent, Recipient };
 
@@ -37,5 +41,14 @@ export class NotificationsFrontDesk {
         createdAt,
       })),
     );
+  }
+
+  /**
+   * Sends every Notification to this chat that isn't acked to the chat's new id instead. Call it
+   * in the unit of work that moves the chat's link, while the Group is held (local ADR 0012), so
+   * no Notification to the old id is written meanwhile.
+   */
+  async moveToNewChatId(move: ChatMove): Promise<void> {
+    await this.outbox.moveToNewChatId(move);
   }
 }
