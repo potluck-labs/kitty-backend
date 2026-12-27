@@ -5,7 +5,7 @@ import type { Id } from '../../shared/ids.js';
 import { ChatNotLinked } from '../../shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { permittedMember, withoutChatLink } from '../domain/group.js';
+import { memberWhoLinksOrUnlinks, withoutChatLink } from '../domain/group.js';
 import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
 import { recipientsIn } from './recipients.js';
 
@@ -34,7 +34,7 @@ export class UnlinkChat {
     return this.unitOfWork.allOrNothing(async () => {
       const found = await this.groups.lockByChat(channel, chatId);
       if (found === undefined) throw new ChatNotLinked();
-      const member = userId === null ? null : permittedMember(found, userId);
+      const member = userId === null ? null : memberWhoLinksOrUnlinks(found, userId);
       const { group, link } = withoutChatLink(found, channel);
       await this.groups.save(group);
       // The bot can still write to the chat when a Member unlinks it, but not once it was removed.

@@ -19,6 +19,7 @@ import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { overlapWritingGroup } from '../support/overlap.js';
+import { refusalOf } from '../support/refusals.js';
 
 /** Joining a Group with the real database adapters, logged in as `kitty_app`. */
 describe('joining a Group against Postgres', () => {
@@ -75,14 +76,6 @@ describe('joining a Group against Postgres', () => {
       systemRandom,
     );
     return join(userId, inviteCode, useCase);
-  }
-
-  /** What the work was refused with. */
-  function refusalOf(work: Promise<unknown>): Promise<unknown> {
-    return work.then(
-      () => 'It was not refused.',
-      (error: unknown) => error,
-    );
   }
 
   it('stores the new Member, whom both then read', async () => {

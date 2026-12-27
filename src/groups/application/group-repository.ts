@@ -12,9 +12,9 @@ export interface GroupRepository {
   /**
    * Saves a Group that one of the `lockBy` methods loaded in this unit of work. Its name, new
    * Members, the names of its Members, new chats, chats it no longer has, and the ids of its chats
-   * are all that can have changed, until a use case changes something else. Throws `ChatAlreadyLinked` for a new chat, as
-   * `add` does. When a chat's new id has a link already, that is no refusal but a plain error,
-   * because the Channel never gives two chats one id.
+   * are all that can have changed, until a use case changes something else. Throws
+   * `ChatAlreadyLinked` for a new chat, as `add` does. When a chat's new id has a link already, that
+   * is no refusal but a plain error, because the Channel never gives two chats one id.
    */
   save(group: Group): Promise<void>;
   /** The Group with this id, or undefined when there is none or it has ended. */

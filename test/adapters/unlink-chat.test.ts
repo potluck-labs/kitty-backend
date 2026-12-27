@@ -18,6 +18,7 @@ import { newActor } from '../support/actors.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { issueLinkCode, newGroupIn } from '../support/groups.js';
 import { overlapWritingGroup } from '../support/overlap.js';
+import { refusalOf } from '../support/refusals.js';
 
 /** Unlinking a chat with the real database adapters, logged in as `kitty_app`. */
 describe('unlinking a chat against Postgres', () => {
@@ -75,14 +76,6 @@ describe('unlinking a chat against Postgres', () => {
         backend.get<UnitOfWork>(UNIT_OF_WORK),
       ).execute({ userId, channel: 'telegram', groupId, name: 'Lisbon trip' });
     return { actor, userId, groupId, chatId, unlink, rename };
-  }
-
-  /** What the work was refused with. */
-  function refusalOf(work: Promise<unknown>): Promise<unknown> {
-    return work.then(
-      () => 'It was not refused.',
-      (error: unknown) => error,
-    );
   }
 
   it('deletes only the link of this Group, and keeps the rest of it', async () => {

@@ -17,6 +17,7 @@ import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { issueLinkCode, newGroupIn } from '../support/groups.js';
 import { overlapIssuing, overlapWritingGroup } from '../support/overlap.js';
+import { refusalOf } from '../support/refusals.js';
 
 /** Linking a chat with the real database adapters, logged in as `kitty_app`. */
 describe('linking a chat against Postgres', () => {
@@ -58,14 +59,6 @@ describe('linking a chat against Postgres', () => {
       backend.get(NotificationsFrontDesk),
       backend.get<UnitOfWork>(UNIT_OF_WORK),
       systemClock,
-    );
-  }
-
-  /** What the work was refused with. */
-  function refusalOf(work: Promise<unknown>): Promise<unknown> {
-    return work.then(
-      () => 'It was not refused.',
-      (error: unknown) => error,
     );
   }
 

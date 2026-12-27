@@ -79,7 +79,7 @@ export const ActingUserOrNull = createParamDecorator(
     const request = context.switchToHttp().getRequest<ActorRequest>();
     const userId = request[USER];
     // Never taken for a Channel call, which needs no permission.
-    if (userId === undefined && request.headers['kitty-actor'] !== undefined) {
+    if (userId === undefined && hasActor(request)) {
       throw new Error('The route reads the acting User without NeedsUserIfActor.');
     }
     return userId ?? null;
@@ -134,7 +134,7 @@ export class ActorGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<ActorRequest>();
     const needsUser =
       this.isMarked(NEEDS_USER, context) ||
-      (this.isMarked(NEEDS_USER_IF_ACTOR, context) && request.headers['kitty-actor'] !== undefined);
+      (this.isMarked(NEEDS_USER_IF_ACTOR, context) && hasActor(request));
     if (!needsUser) return true;
 
     const { channel, channelUserId } = actingIdentity(request);
@@ -156,6 +156,11 @@ export class ActorGuard implements CanActivate {
       ]) === true
     );
   }
+}
+
+/** Whether the request acts for someone. Without `Kitty-Actor`, it is a Channel call. */
+function hasActor(request: Request): boolean {
+  return request.headers['kitty-actor'] !== undefined;
 }
 
 function actingIdentity(request: Request): ActingIdentity {
