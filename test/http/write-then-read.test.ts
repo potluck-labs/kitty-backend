@@ -318,6 +318,53 @@ describe('write then read', () => {
     }
   });
 
+  it('Ben links a chat to the Group that Ana made, and a pull tells that chat only', async () => {
+    const { ana, ben, groupId, benId } = await groupOfAnaAndBen('Flat 3B');
+    // Leases what the join wrote, so the next pull has only what the link writes.
+    await callOperation(app, 'leaseNotifications');
+
+    const issued = await callOperation(app, 'createChatLinkCode', {
+      params: { group_id: groupId },
+      headers: headersFor(ana, `tg:${ana}:link-code`),
+    });
+    const { code } = issued.body as { code: string };
+    const chat = { chat_id: '-1002345678901', title: 'The flat' };
+    const link = () =>
+      callOperation(app, 'linkChat', {
+        headers: headersFor(ben, `tg:${ben}:link`),
+        body: { link_code: code, ...chat },
+      });
+    const linked = await link();
+    const retried = await link();
+    const pulled = await callOperation(app, 'leaseNotifications');
+
+    expect(linked.status).toBe(201);
+    expect(retried.text).toBe(linked.text);
+    expect(pulled.body).toEqual([
+      {
+        id: expect.any(String) as string,
+        type: 'chat_linked',
+        recipient: { kind: 'group', group_id: groupId, external_chat_id: chat.chat_id },
+        created_at: expect.any(String) as string,
+        data: {
+          group: { id: groupId, name: 'Flat 3B' },
+          chat_title: 'The flat',
+          linked_by: { id: benId, name: 'Ben' },
+        },
+      },
+    ]);
+    const read = await callOperation(app, 'getChat', {
+      params: { chat_id: chat.chat_id },
+      headers: headersFor(ana),
+    });
+    const group = await callOperation(app, 'getGroup', {
+      params: { group_id: groupId },
+      headers: headersFor(ana),
+    });
+    expect(read.body).toEqual(linked.body);
+    expect(group.body).toMatchObject({ id: groupId, chat });
+  });
+
   it('GET /v1/me/accounts shows the Accounts that POST /v1/me/accounts made', async () => {
     const { actor } = await signedUpActor(app);
 
