@@ -18,6 +18,7 @@ async function setUp() {
     newGroup({
       ids: { group: 'flat', member: 'ana-in-flat' },
       inviteCode: 'flat-code',
+      chatLink: null,
       name: 'Flat 3B',
       userId: 'ana',
       currentGroups: [personal],

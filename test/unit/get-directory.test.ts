@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { GetDirectory } from '../../src/users/application/get-directory.js';
+import type { Channel } from '../../src/shared/channel.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { newUser } from '../../src/users/domain/user.js';
 import {
@@ -19,7 +20,8 @@ function kitty() {
   const users = new InMemoryUsers();
   const clock = fixedClock(NOW);
   const random = countingRandom();
-  const groups = new GroupsFrontDesk(new InMemoryGroups(), clock, random);
+  const groupRepository = new InMemoryGroups();
+  const groups = new GroupsFrontDesk(groupRepository, clock, random);
   const ledger = fakeLedger({ clock, random });
   const signUp = new SignUp(
     users,
@@ -32,6 +34,7 @@ function kitty() {
   );
   return {
     users,
+    groupRepository,
     getDirectory: new GetDirectory(users, groups, ledger),
     signUpAna: (username: string | undefined) =>
       signUp.execute({
@@ -91,6 +94,28 @@ describe('the directory', () => {
         isClosed: false,
       },
     ]);
+  });
+
+  it('says a Group has a chat only to the Channel that the chat is in', async () => {
+    const { groupRepository, getDirectory, signUpAna } = kitty();
+    const { userId } = await signUpAna('ana');
+    await groupRepository.add({
+      id: 'flat',
+      name: 'Flat 3B',
+      ownerUserId: userId,
+      personalUserId: null,
+      inviteCode: 'flat-code',
+      chatLinks: [{ channel: 'telegram', chatId: '-1001', title: 'Flat 3B' }],
+      members: [{ id: 'ana-in-flat', userId, name: 'Ana', nameKey: 'ana' }],
+    });
+    const chatIn = async (channel: Channel) => {
+      const { groups } = await getDirectory.execute({ userId, channel });
+      return groups.find(({ id }) => id === 'flat')?.hasChat;
+    };
+
+    expect(await chatIn('telegram')).toBe(true);
+    // Telegram is the only Channel yet.
+    expect(await chatIn('other' as Channel)).toBe(false);
   });
 
   it('gives a null username for a User without one', async () => {

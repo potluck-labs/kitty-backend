@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { Channel } from '../../shared/channel.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import { type Id, newId } from '../../shared/ids.js';
 import { RANDOM, type Random } from '../../shared/random.js';
@@ -11,6 +12,8 @@ export interface CurrentGroup {
   name: string;
   isPersonal: boolean;
   members: { id: Id; userId: Id; name: string }[];
+  /** The Channels in which a chat is linked to it. */
+  chatChannels: Channel[];
 }
 
 /** What other modules may ask of the groups module (ADR 0007). */
@@ -52,6 +55,7 @@ export class GroupsFrontDesk {
         userId: member.userId,
         name: member.name,
       })),
+      chatChannels: group.chatLinks.map((link) => link.channel),
     }));
   }
 }

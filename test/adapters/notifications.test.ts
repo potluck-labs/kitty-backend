@@ -59,7 +59,7 @@ describe('the outbox against Postgres', () => {
     const maker = await signUp();
     const { id: groupId } = await backend
       .get(CreateGroup)
-      .execute({ userId: maker, name: 'Flat 3B' });
+      .execute({ userId: maker, channel: 'telegram', name: 'Flat 3B' });
     const inviteCode = await backend.get(GetInviteCode).execute({ userId: maker, groupId });
     return { maker, groupId, inviteCode };
   }
@@ -126,7 +126,9 @@ describe('the outbox against Postgres', () => {
     await expect(join(inviteCode, failingJoin)).rejects.toThrow('The join fails.');
 
     expect(await lease()).toEqual([]);
-    const { members } = await backend.get(GetGroup).execute({ userId: maker, groupId });
+    const { members } = await backend
+      .get(GetGroup)
+      .execute({ userId: maker, groupId, channel: 'telegram' });
     expect(members).toHaveLength(1);
   });
 });

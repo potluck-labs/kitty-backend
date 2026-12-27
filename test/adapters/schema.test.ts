@@ -3,6 +3,7 @@ import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, type Database } from '../../src/database/database.js';
 import { uuidv7 } from '../support/ids.js';
+import { doneOrWaiting } from '../support/overlap.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
 
 // The schema rules from the first migration, checked as kitty_app, the role the backend runs as.
@@ -99,6 +100,7 @@ describe('the schema', () => {
         'books',
         'categories',
         'channel_identities',
+        'chat_links',
         'groups',
         'idempotent_responses',
         'invite_codes',
@@ -325,6 +327,51 @@ describe('the schema', () => {
         .where('code', '=', first)
         .execute();
       await expect(addSecond()).resolves.toBeDefined();
+    });
+
+    /** Links this chat to the Group. */
+    async function linkChat(db: Kysely<Database>, groupId: string, chatId: string): Promise<void> {
+      await db
+        .insertInto('chat_links')
+        .values({ group_id: groupId, channel: 'telegram', chat_id: chatId, title: 'Flat 3B' })
+        .execute();
+    }
+
+    /** Writes both links at once: the second starts before the first commits, and waits for it. */
+    async function linkAtOnce(
+      first: [groupId: string, chatId: string],
+      second: [groupId: string, chatId: string],
+    ): Promise<unknown> {
+      const { refusal } = await app.transaction().execute(async (transaction) => {
+        await linkChat(transaction, ...first);
+        const refusal = linkChat(app, ...second).then(
+          () => 'It was linked.',
+          (error: unknown) => error,
+        );
+        await doneOrWaiting(refusal, app);
+        // In an object, so the commit doesn't wait for it.
+        return { refusal };
+      });
+      return refusal;
+    }
+
+    it('refuses a second Group for a chat, also when both are linked at once', async () => {
+      const ana = await signUp();
+      const groupId = await addGroup(ana.userId, 'Ana');
+      const otherGroupId = await addGroup(ana.userId, 'Ana');
+      const refused = { constraint: 'chat_links_one_group_per_chat' };
+
+      expect(await linkAtOnce([groupId, '-1001'], [otherGroupId, '-1001'])).toMatchObject(refused);
+      await expect(linkChat(app, otherGroupId, '-1001')).rejects.toMatchObject(refused);
+    });
+
+    it('refuses a second chat for a Group in one Channel, also when both are linked at once', async () => {
+      const ana = await signUp();
+      const groupId = await addGroup(ana.userId, 'Ana');
+      const refused = { constraint: 'chat_links_one_chat_per_group' };
+
+      expect(await linkAtOnce([groupId, '-1002'], [groupId, '-1003'])).toMatchObject(refused);
+      await expect(linkChat(app, groupId, '-1003')).rejects.toMatchObject(refused);
     });
   });
 

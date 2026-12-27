@@ -8,6 +8,11 @@ import { canBeStoredAsSent } from './stored-text.js';
  */
 const MAX_NAME_LENGTH = 64;
 
+/** The start of this text, as long as such a name can be. */
+export function cutToNameLength(text: string): string {
+  return Array.from(text).slice(0, MAX_NAME_LENGTH).join('');
+}
+
 /**
  * The match key of a name a User typed for a Group, a Member, or an Account. Throws
  * `ValidationFailed` with `name_invalid` when the name has no letter or digit, is too long, or
