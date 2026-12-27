@@ -191,23 +191,24 @@ export function withChatLink(group: Group, link: ChatLink): Group {
   return { ...group, chatLinks: [...group.chatLinks, link] };
 }
 
+/** Refuses a Personal Group with this message. Becomes `409 personal_group_restricted`. */
+export function refusePersonalGroup(group: Group, message: string): void {
+  if (group.personalUserId !== null) throw new Conflict('personal_group_restricted', message);
+}
+
 /**
  * The Group with another name. Refuses a Personal Group, which keeps the name it was made with,
  * whatever the new name is. Throws a named error when the name breaks a rule.
  */
 export function withName(group: Group, name: string): Group {
-  if (group.personalUserId !== null) {
-    throw new Conflict('personal_group_restricted', "A Personal Group can't be renamed.");
-  }
+  refusePersonalGroup(group, "A Personal Group can't be renamed.");
   checkGroupName(name);
   return { ...group, name };
 }
 
 /** The Group's Invite code. Refuses a Personal Group, which no one else can join. */
 export function inviteCodeOf(group: Group): string {
-  if (group.personalUserId !== null) {
-    throw new Conflict('personal_group_restricted', 'A Personal Group has no Invite code.');
-  }
+  refusePersonalGroup(group, 'A Personal Group has no Invite code.');
   // Every other Group is made with a code, so this is a bug in the backend.
   if (group.inviteCode === null) throw new Error('The Group has no Invite code.');
   return group.inviteCode;

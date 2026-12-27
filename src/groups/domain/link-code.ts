@@ -2,7 +2,7 @@ import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { Random } from '../../shared/random.js';
 import { Conflict } from '../../shared/refusals.js';
-import { chatLinkIn, type Group, GroupAlreadyLinked } from './group.js';
+import { chatLinkIn, type Group, GroupAlreadyLinked, refusePersonalGroup } from './group.js';
 import { randomCode } from './random-code.js';
 
 /** How long a Link code works: 1 hour. */
@@ -31,9 +31,7 @@ export interface NewLinkCode {
  * that has a chat in the Channel already.
  */
 export function newLinkCode({ group, channel, now, random }: NewLinkCode): LinkCode {
-  if (group.personalUserId !== null) {
-    throw new Conflict('personal_group_restricted', "A Personal Group can't be linked to a chat.");
-  }
+  refusePersonalGroup(group, "A Personal Group can't be linked to a chat.");
   if (chatLinkIn(group, channel) !== undefined) throw new GroupAlreadyLinked();
   return {
     code: randomCode(random),
