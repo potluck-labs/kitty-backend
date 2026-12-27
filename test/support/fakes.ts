@@ -18,10 +18,11 @@ import type { Category } from '../../src/ledger/domain/category.js';
 import type { Posting } from '../../src/ledger/domain/posting.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type {
+  AckRequest,
   LeaseRequest,
   NotificationOutbox,
 } from '../../src/notifications/application/notification-outbox.js';
-import type { Notification } from '../../src/notifications/domain/notification.js';
+import type { AckResult, Notification } from '../../src/notifications/domain/notification.js';
 import type { Channel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
@@ -286,8 +287,9 @@ export class InMemoryGroups implements GroupRepository {
 }
 
 export class InMemoryOutbox implements NotificationOutbox {
-  private readonly notifications: Notification[] = [];
+  private notifications: Notification[] = [];
   private readonly leasedUntil = new Map<Id, Date>();
+  private readonly acks = new Map<Id, { result: AckResult; ackedAt: Date }>();
 
   add(notifications: readonly Notification[]): Promise<void> {
     this.notifications.push(...structuredClone(notifications));
@@ -299,6 +301,7 @@ export class InMemoryOutbox implements NotificationOutbox {
     const wanted: string = channel;
     const leased = this.notifications
       .filter((notification) => notification.channel === wanted)
+      .filter(({ id }) => !this.acks.has(id))
       .filter(({ id }) => (this.leasedUntil.get(id) ?? now) <= now)
       .sort(byId)
       .slice(0, limit);
@@ -306,7 +309,30 @@ export class InMemoryOutbox implements NotificationOutbox {
     return Promise.resolve(structuredClone(leased));
   }
 
-  /** Every Notification, in the order they were written. */
+  ack({ channel, results, now }: AckRequest): Promise<void> {
+    const wanted: string = channel;
+    for (const notification of this.notifications) {
+      const result = results.get(notification.id);
+      if (result === undefined || notification.channel !== wanted) continue;
+      if (!this.acks.has(notification.id)) this.acks.set(notification.id, { result, ackedAt: now });
+    }
+    return Promise.resolve();
+  }
+
+  deleteAckedUntil(time: Date): Promise<void> {
+    this.notifications = this.notifications.filter(({ id }) => {
+      const ack = this.acks.get(id);
+      return ack === undefined || ack.ackedAt > time;
+    });
+    return Promise.resolve();
+  }
+
+  /** The ack that counts for the Notification, if there is one. */
+  ackOf(id: Id): { result: AckResult; ackedAt: Date } | undefined {
+    return this.acks.get(id);
+  }
+
+  /** Every Notification that isn't deleted, in the order they were written. */
   all(): Notification[] {
     return structuredClone(this.notifications);
   }

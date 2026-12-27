@@ -1,16 +1,25 @@
-import { Controller, Get, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { channelOf } from '../../../http/api-key.js';
+import { AckNotifications } from '../../application/ack-notifications.js';
 import { LeaseNotifications } from '../../application/lease-notifications.js';
-import type { Notification } from '../../domain/notification.js';
+import type { Ack, Notification } from '../../domain/notification.js';
 
 /** The contract's `limit` when the request leaves it out. */
 const DEFAULT_LIMIT = 50;
 
+/** The body of `POST /v1/notifications/acks`. The request check has held it to `AckRequest`. */
+interface AckRequest {
+  acks: Ack[];
+}
+
 /** `/v1/notifications`: Channel calls, with the API key but no `Kitty-Actor`. */
 @Controller('v1/notifications')
 export class NotificationsController {
-  constructor(private readonly leaseNotifications: LeaseNotifications) {}
+  constructor(
+    private readonly leaseNotifications: LeaseNotifications,
+    private readonly ackNotifications: AckNotifications,
+  ) {}
 
   /** The request check has held `limit` to a whole number from 1 to 50. */
   @Get()
@@ -20,6 +29,12 @@ export class NotificationsController {
       limit: limit === undefined ? DEFAULT_LIMIT : Number(limit),
     });
     return notifications.map(notificationBody);
+  }
+
+  @Post('acks')
+  @HttpCode(204)
+  async ack(@Req() request: Request, @Body() { acks }: AckRequest): Promise<void> {
+    await this.ackNotifications.execute({ channel: channelOf(request), acks });
   }
 }
 

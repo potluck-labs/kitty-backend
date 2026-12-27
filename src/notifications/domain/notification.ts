@@ -48,3 +48,12 @@ export type Notification = NotificationContent & {
   readonly recipient: Recipient;
   readonly createdAt: Date;
 };
+
+/** How delivery ended. An unreachable User gets no fallback, so both end it for good. */
+export type AckResult = 'delivered' | 'unreachable';
+
+/** A Channel's word that it is done with a Notification. */
+export interface Ack {
+  readonly id: Id;
+  readonly result: AckResult;
+}

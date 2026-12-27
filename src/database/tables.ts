@@ -117,6 +117,8 @@ export interface NoticeAcceptances {
 }
 
 export interface Notifications {
+  ack_result: string | null;
+  acked_at: Timestamp | null;
   channel: string;
   created_at: Timestamp;
   data: Json;

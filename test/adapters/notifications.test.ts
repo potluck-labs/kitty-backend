@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Kysely } from 'kysely';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { DATABASE, type Database } from '../../src/database/database.js';
 import { CreateGroup } from '../../src/groups/application/create-group.js';
 import { GetGroup } from '../../src/groups/application/get-group.js';
 import { GetInviteCode } from '../../src/groups/application/get-invite-code.js';
@@ -7,32 +9,44 @@ import {
   type GroupRepository,
 } from '../../src/groups/application/group-repository.js';
 import { JoinGroup } from '../../src/groups/application/join-group.js';
+import { AckNotifications } from '../../src/notifications/application/ack-notifications.js';
 import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import { LeaseNotifications } from '../../src/notifications/application/lease-notifications.js';
+import { NotificationCleanup } from '../../src/notifications/application/notification-cleanup.js';
 import {
   NOTIFICATION_OUTBOX,
   type NotificationOutbox,
 } from '../../src/notifications/application/notification-outbox.js';
+import type { Ack } from '../../src/notifications/domain/notification.js';
 import { systemClock } from '../../src/shared/clock.js';
-import type { Id } from '../../src/shared/ids.js';
+import { type Id, newId } from '../../src/shared/ids.js';
 import { systemRandom } from '../../src/shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
+import { overlapAtPause } from '../support/overlap.js';
+
+const HOUR = 60 * 60 * 1000;
 
 /** The outbox with the real database adapters, logged in as `kitty_app`. */
 describe('the outbox against Postgres', () => {
   let backend: Backend;
   let nextChannelUserId = 9001;
+  /** What the backend's clock says, for a test that sets it. Undefined for the real time. */
+  let now: Date | undefined;
 
   beforeAll(async () => {
-    backend = await startBackend();
+    backend = await startBackend({ clock: { now: () => now ?? systemClock.now() } });
   });
 
   // Each test starts with every earlier Notification under a lease.
   beforeEach(async () => {
     while ((await lease()).length > 0);
+  });
+
+  afterEach(() => {
+    now = undefined;
   });
 
   afterAll(async () => {
@@ -41,6 +55,35 @@ describe('the outbox against Postgres', () => {
 
   function lease(limit = 50) {
     return backend.get(LeaseNotifications).execute({ channel: 'telegram', limit });
+  }
+
+  function ack(...acks: Ack[]) {
+    return backend.get(AckNotifications).execute({ channel: 'telegram', acks });
+  }
+
+  /** Two Notifications, both leased. */
+  async function twoLeased(): Promise<[Id, Id]> {
+    const { inviteCode } = await newGroup();
+    await join(inviteCode);
+    const [first] = await lease();
+    await join((await newGroup()).inviteCode);
+    const [second] = await lease();
+    if (first === undefined || second === undefined) throw new Error('Two joins write two.');
+    return [first.id, second.id];
+  }
+
+  /**
+   * The acks of these Notifications as they are stored, which no use case reads, in the order of
+   * `ids`. Without the deleted ones.
+   */
+  async function storedAcks(ids: readonly Id[]) {
+    const rows = await backend
+      .get<Kysely<Database>>(DATABASE)
+      .selectFrom('notifications')
+      .select(['id', 'acked_at', 'ack_result'])
+      .where('id', 'in', ids)
+      .execute();
+    return ids.flatMap((id) => rows.filter((row) => row.id === id));
   }
 
   async function signUp(): Promise<Id> {
@@ -113,6 +156,8 @@ describe('the outbox against Postgres', () => {
         throw new Error('The join fails.');
       },
       lease: (request) => outbox.lease(request),
+      ack: (request) => outbox.ack(request),
+      deleteAckedUntil: (time) => outbox.deleteAckedUntil(time),
     };
     const failingJoin = new JoinGroup(
       backend.get<GroupRepository>(GROUP_REPOSITORY),
@@ -130,5 +175,66 @@ describe('the outbox against Postgres', () => {
       .get(GetGroup)
       .execute({ userId: maker, groupId, channel: 'telegram' });
     expect(members).toHaveLength(1);
+  });
+
+  it('acks each Notification once, and leases it no more', async () => {
+    const start = new Date();
+    now = start;
+    const [first, second] = await twoLeased();
+    await ack({ id: first, result: 'delivered' });
+
+    // The leases have run out by then.
+    const later = new Date(start.getTime() + HOUR);
+    now = later;
+    await ack(
+      { id: first, result: 'unreachable' },
+      { id: newId(systemClock, systemRandom), result: 'delivered' },
+      { id: second.toUpperCase(), result: 'unreachable' },
+      { id: second, result: 'delivered' },
+    );
+
+    expect(await storedAcks([first, second])).toEqual([
+      { id: first, acked_at: start, ack_result: 'delivered' },
+      { id: second, acked_at: later, ack_result: 'unreachable' },
+    ]);
+    const leased = (await lease()).map(({ id }) => id);
+    expect(leased).not.toContain(first);
+    expect(leased).not.toContain(second);
+  });
+
+  it('keeps the first of two acks at once', async () => {
+    const [first, second] = await twoLeased();
+
+    // The first ack holds its row, because its database transaction hasn't ended.
+    await overlapAtPause(
+      backend,
+      (pause) =>
+        backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
+          await ack({ id: first, result: 'delivered' });
+          await pause();
+        }),
+      () => ack({ id: first, result: 'unreachable' }, { id: second, result: 'unreachable' }),
+    );
+
+    expect(await storedAcks([first, second])).toMatchObject([
+      { id: first, ack_result: 'delivered' },
+      { id: second, ack_result: 'unreachable' },
+    ]);
+  });
+
+  it('deletes a Notification 30 days after its ack, and never one that is not acked', async () => {
+    const ackedAt = new Date();
+    now = ackedAt;
+    const [acked, notAcked] = await twoLeased();
+    await ack({ id: acked, result: 'delivered' });
+    const remaining = async () => (await storedAcks([acked, notAcked])).map(({ id }) => id);
+
+    now = new Date(ackedAt.getTime() + 30 * 24 * HOUR - 1000);
+    await backend.get(NotificationCleanup).cleanUp();
+    expect(await remaining()).toEqual([acked, notAcked]);
+
+    now = new Date(ackedAt.getTime() + 30 * 24 * HOUR);
+    await backend.get(NotificationCleanup).cleanUp();
+    expect(await remaining()).toEqual([notAcked]);
   });
 });
