@@ -13,7 +13,7 @@ export interface RecordLoanRequest extends LoanFields {
 
 /**
  * Refuses a Loan that breaks a rule. One that breaks none is `NotBuilt`, because its Postings come
- * in milestone 4. No Group has two Members before milestone 3, so until then no request gets there.
+ * in milestone 4.
  */
 @Injectable()
 export class RecordLoan {
