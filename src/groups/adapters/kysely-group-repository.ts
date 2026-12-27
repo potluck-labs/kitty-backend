@@ -44,6 +44,12 @@ export class KyselyGroupRepository implements GroupRepository {
   }
 
   async save(group: Group): Promise<void> {
+    await this.database
+      .get()
+      .updateTable('groups')
+      .set({ name: group.name })
+      .where('id', '=', group.id)
+      .execute();
     // Members are only added here, so the ones already there are left out.
     await this.insertMembers(group)
       .onConflict((conflict) => conflict.column('id').doNothing())
@@ -68,6 +74,19 @@ export class KyselyGroupRepository implements GroupRepository {
     if (row === undefined) return undefined;
     const [group] = await this.withMembersAndChats([row]);
     return group;
+  }
+
+  async lockById(id: Id): Promise<Group | undefined> {
+    // Not `for update`, for the same reason as in `lockByInviteCode`.
+    await this.database
+      .get()
+      .selectFrom('groups')
+      .select('id')
+      .where('id', '=', id)
+      .forNoKeyUpdate()
+      .execute();
+    // A query of its own, so it sees what the request before this one committed.
+    return this.findById(id);
   }
 
   async lockByInviteCode(code: string): Promise<Group | undefined> {

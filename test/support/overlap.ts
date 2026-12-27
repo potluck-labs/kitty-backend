@@ -92,6 +92,7 @@ export async function overlapWritingGroup<First, Second>(
         await pause();
         await groups.save(group);
       },
+      lockById: (id) => groups.lockById(id),
       lockByInviteCode: (code) => groups.lockByInviteCode(code),
       findById: (id) => groups.findById(id),
       findByChat: (channel, chatId) => groups.findByChat(channel, chatId),
