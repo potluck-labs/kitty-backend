@@ -3,10 +3,12 @@ import { type Selectable, sql } from 'kysely';
 import type { Notifications } from '../../database/tables.js';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Channel } from '../../shared/channel.js';
+import type { Id } from '../../shared/ids.js';
 import type {
   AckBatch,
   LeaseRequest,
   NotificationOutbox,
+  RenewalRequest,
 } from '../application/notification-outbox.js';
 import type { Notification, NotificationContent, Recipient } from '../domain/notification.js';
 
@@ -26,9 +28,7 @@ export class KyselyNotificationOutbox implements NotificationOutbox {
           id,
           channel,
           type,
-          recipient_kind: recipient.kind,
-          recipient_user_id: recipient.userId,
-          recipient_external_id: recipient.externalId,
+          ...recipientColumns(recipient),
           data: JSON.stringify(data),
           created_at: createdAt,
         })),
@@ -64,6 +64,33 @@ export class KyselyNotificationOutbox implements NotificationOutbox {
       .execute();
     // An `update` returns its rows in any order.
     return rows.map(notificationOf).sort((a, b) => (a.id < b.id ? -1 : 1));
+  }
+
+  async renew({ channel, ids, now, leasedUntil }: RenewalRequest): Promise<ReadonlySet<Id>> {
+    const rows = await this.database
+      .get()
+      .with('live', (db) =>
+        db
+          .selectFrom('notifications')
+          .select('id')
+          .where('id', '=', sql<Id>`any(${[...ids]}::uuid[])`)
+          .where('channel', '=', channel)
+          .where('acked_at', 'is', null)
+          .where('leased_until', '>', now)
+          // Leaves out what a pull leased after `now`, also while this waited for its row.
+          .where('leased_until', '<=', leasedUntil)
+          // In the same order as `ack`, so the two never block each other for good. When it waits
+          // for a pull or an ack, it checks the row again as that one left it.
+          .orderBy('id')
+          .forUpdate(),
+      )
+      .updateTable('notifications')
+      .from('live')
+      .whereRef('notifications.id', '=', 'live.id')
+      .set({ leased_until: leasedUntil })
+      .returning('notifications.id')
+      .execute();
+    return new Set(rows.map(({ id }) => id));
   }
 
   async ack({ channel, results, now }: AckBatch): Promise<void> {
@@ -108,8 +135,30 @@ function notificationOf(row: Selectable<Notifications>): Notification {
   };
 }
 
+function recipientColumns(recipient: Recipient) {
+  return recipient.kind === 'user'
+    ? {
+        recipient_kind: recipient.kind,
+        recipient_user_id: recipient.userId,
+        recipient_group_id: null,
+        recipient_external_id: recipient.externalId,
+      }
+    : {
+        recipient_kind: recipient.kind,
+        recipient_user_id: null,
+        recipient_group_id: recipient.groupId,
+        recipient_external_id: recipient.externalChatId,
+      };
+}
+
 function recipientOf(row: Selectable<Notifications>): Recipient {
-  // A CHECK gives every row with a User as its recipient a User id.
-  if (row.recipient_user_id === null) throw new Error('The Notification has no recipient.');
-  return { kind: 'user', userId: row.recipient_user_id, externalId: row.recipient_external_id };
+  const {
+    recipient_user_id: userId,
+    recipient_group_id: groupId,
+    recipient_external_id: externalId,
+  } = row;
+  // A CHECK gives every row the id that its kind needs, and no other.
+  if (userId !== null) return { kind: 'user', userId, externalId };
+  if (groupId !== null) return { kind: 'group', groupId, externalChatId: externalId };
+  throw new Error('The Notification has no recipient.');
 }

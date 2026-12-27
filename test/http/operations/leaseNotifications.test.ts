@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CreateGroup } from '../../../src/groups/application/create-group.js';
 import { GetInviteCode } from '../../../src/groups/application/get-invite-code.js';
 import { JoinGroup } from '../../../src/groups/application/join-group.js';
+import { NotificationsFrontDesk } from '../../../src/notifications/application/front-desk.js';
 import { signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
@@ -78,6 +79,38 @@ describe('GET /v1/notifications', () => {
           group: { id: groupId, name: 'Flat 3B' },
           member: { id: memberId, name: 'Ben' },
         },
+      },
+    ]);
+  });
+
+  it('returns chat_linked for the Group, with the chat it goes to', async () => {
+    const ana = await signedUpActor(app);
+    const group = await app.get(CreateGroup, { strict: false }).execute({
+      userId: ana.userId,
+      channel: 'telegram',
+      chat: { chatId: '-1001', title: 'Flat 3B' },
+    });
+    const data = {
+      group: { id: group.id, name: 'Flat 3B' },
+      chat_title: 'The flat',
+      linked_by: { id: group.ownerMemberId, name: 'Ana' },
+    };
+    await app.get(NotificationsFrontDesk, { strict: false }).write({
+      channel: 'telegram',
+      recipients: [{ kind: 'group', groupId: group.id, externalChatId: '-1001' }],
+      content: { type: 'chat_linked', data },
+    });
+
+    const response = await lease();
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual([
+      {
+        id: expect.any(String) as string,
+        type: 'chat_linked',
+        recipient: { kind: 'group', group_id: group.id, external_chat_id: '-1001' },
+        created_at: JOINED_AT,
+        data,
       },
     ]);
   });

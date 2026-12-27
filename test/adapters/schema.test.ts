@@ -72,6 +72,12 @@ describe('the schema', () => {
       );
     });
 
+    it("can't make a Link code work for longer", async () => {
+      await expect(
+        app.updateTable('link_codes').set({ expires_at: new Date() }).execute(),
+      ).rejects.toThrow(/permission denied for table link_codes/);
+    });
+
     it("can't move an Account to another User", async () => {
       const ana = await signUp();
       const ben = await signUp();
@@ -105,6 +111,7 @@ describe('the schema', () => {
         'idempotent_responses',
         'invite_codes',
         'ledger_accounts',
+        'link_codes',
         'members',
         'notice_acceptances',
         'notifications',
@@ -329,6 +336,33 @@ describe('the schema', () => {
       await expect(addSecond()).resolves.toBeDefined();
     });
 
+    it('refuses a second Link code for a Group until the first is used or cancelled', async () => {
+      const ana = await signUp();
+      const groupId = await addGroup(ana.userId, 'Ana');
+      const add = (code: string) =>
+        app
+          .insertInto('link_codes')
+          .values({ code, group_id: groupId, expires_at: new Date() })
+          .execute();
+      const update = (code: string, values: { used_at?: Date; cancelled_at?: Date }) =>
+        app.updateTable('link_codes').set(values).where('code', '=', code).execute();
+      const [first, second, third] = ['c'.repeat(24), 'd'.repeat(24), 'e'.repeat(24)];
+      const refused = { constraint: 'link_codes_one_open_per_group' };
+
+      await add(first);
+      await expect(add(second)).rejects.toMatchObject(refused);
+      await update(first, { used_at: new Date() });
+      await add(second);
+      await expect(add(third)).rejects.toMatchObject(refused);
+      await update(second, { cancelled_at: new Date() });
+      await expect(add(third)).resolves.toBeDefined();
+
+      // A code is never both.
+      await expect(update(first, { cancelled_at: new Date() })).rejects.toMatchObject({
+        constraint: 'link_codes_not_used_and_cancelled',
+      });
+    });
+
     /** Links this chat to the Group. */
     async function linkChat(db: Kysely<Database>, groupId: string, chatId: string): Promise<void> {
       await db
@@ -372,6 +406,56 @@ describe('the schema', () => {
 
       expect(await linkAtOnce([groupId, '-1002'], [groupId, '-1003'])).toMatchObject(refused);
       await expect(linkChat(app, groupId, '-1003')).rejects.toMatchObject(refused);
+    });
+  });
+
+  describe('Notifications', () => {
+    /** Two ids that exist, for the recipient of a Notification. */
+    async function userAndGroup() {
+      const { userId } = await signUp();
+      return { user: userId, group: await addGroup(userId, 'Ana') };
+    }
+
+    /** A Notification whose recipient has this kind and names these ids. */
+    function addNotification(kind: string, ids: { user?: string; group?: string }) {
+      return app
+        .insertInto('notifications')
+        .values({
+          id: uuidv7(),
+          channel: 'telegram',
+          type: 'chat_linked',
+          recipient_kind: kind,
+          recipient_user_id: ids.user ?? null,
+          recipient_group_id: ids.group ?? null,
+          recipient_external_id: '-1001',
+          data: '{}',
+          created_at: new Date(),
+        })
+        .execute();
+    }
+
+    it('takes a User or a Group as the recipient, each with its own id', async () => {
+      const { user, group } = await userAndGroup();
+
+      await expect(addNotification('user', { user })).resolves.toBeDefined();
+      await expect(addNotification('group', { group })).resolves.toBeDefined();
+    });
+
+    it("refuses a recipient that names another kind's id, both ids, or none", async () => {
+      const { user, group } = await userAndGroup();
+
+      for (const [kind, ids] of [
+        ['user', { group }],
+        ['group', { user }],
+        ['user', { user, group }],
+        ['group', { user, group }],
+        ['user', {}],
+        ['group', {}],
+      ] as const) {
+        await expect(addNotification(kind, ids)).rejects.toMatchObject({
+          constraint: 'notifications_recipient_names_only_what_its_kind_needs',
+        });
+      }
     });
   });
 

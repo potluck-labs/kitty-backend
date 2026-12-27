@@ -222,6 +222,21 @@ CREATE TABLE public.ledger_accounts (
 
 
 --
+-- Name: link_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.link_codes (
+    code text NOT NULL,
+    group_id uuid NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    used_at timestamp with time zone,
+    cancelled_at timestamp with time zone,
+    CONSTRAINT link_codes_code_check CHECK ((code ~ '^[A-Za-z0-9_-]{22,32}$'::text)),
+    CONSTRAINT link_codes_not_used_and_cancelled CHECK (((used_at IS NULL) OR (cancelled_at IS NULL)))
+);
+
+
+--
 -- Name: members; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -266,15 +281,16 @@ CREATE TABLE public.notifications (
     leased_until timestamp with time zone,
     acked_at timestamp with time zone,
     ack_result text,
+    recipient_group_id uuid,
     CONSTRAINT notifications_ack_has_a_time_and_a_result CHECK (((acked_at IS NULL) = (ack_result IS NULL))),
     CONSTRAINT notifications_ack_result_check CHECK ((ack_result = ANY (ARRAY['delivered'::text, 'unreachable'::text]))),
     CONSTRAINT notifications_channel_check CHECK ((channel = 'telegram'::text)),
     CONSTRAINT notifications_data_check CHECK ((jsonb_typeof(data) = 'object'::text)),
     CONSTRAINT notifications_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT notifications_recipient_external_id_check CHECK ((recipient_external_id <> ''::text)),
-    CONSTRAINT notifications_recipient_kind_check CHECK ((recipient_kind = 'user'::text)),
-    CONSTRAINT notifications_recipient_names_only_what_its_kind_needs CHECK (((recipient_user_id IS NOT NULL) = (recipient_kind = 'user'::text))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['member_joined'::text, 'group_renamed'::text])))
+    CONSTRAINT notifications_recipient_kind_check CHECK ((recipient_kind = ANY (ARRAY['user'::text, 'group'::text]))),
+    CONSTRAINT notifications_recipient_names_only_what_its_kind_needs CHECK ((((recipient_user_id IS NOT NULL) = (recipient_kind = 'user'::text)) AND ((recipient_group_id IS NOT NULL) = (recipient_kind = 'group'::text)))),
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['member_joined'::text, 'group_renamed'::text, 'chat_linked'::text])))
 );
 
 
@@ -537,6 +553,14 @@ ALTER TABLE ONLY public.ledger_accounts
 
 
 --
+-- Name: link_codes link_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.link_codes
+    ADD CONSTRAINT link_codes_pkey PRIMARY KEY (code);
+
+
+--
 -- Name: members members_one_per_user_and_group; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -641,6 +665,13 @@ CREATE UNIQUE INDEX invite_codes_one_active_per_group ON public.invite_codes USI
 --
 
 CREATE UNIQUE INDEX ledger_accounts_one_of_each_kind_per_book ON public.ledger_accounts USING btree (book_id, kind) WHERE (kind = ANY (ARRAY['opening_balance'::text, 'income'::text, 'correction'::text]));
+
+
+--
+-- Name: link_codes_one_open_per_group; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX link_codes_one_open_per_group ON public.link_codes USING btree (group_id) WHERE ((used_at IS NULL) AND (cancelled_at IS NULL));
 
 
 --
@@ -804,6 +835,14 @@ ALTER TABLE ONLY public.ledger_accounts
 
 
 --
+-- Name: link_codes link_codes_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.link_codes
+    ADD CONSTRAINT link_codes_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id);
+
+
+--
 -- Name: members members_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -825,6 +864,14 @@ ALTER TABLE ONLY public.members
 
 ALTER TABLE ONLY public.notice_acceptances
     ADD CONSTRAINT notice_acceptances_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: notifications notifications_recipient_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_recipient_group_id_fkey FOREIGN KEY (recipient_group_id) REFERENCES public.groups(id);
 
 
 --
@@ -944,4 +991,6 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261227130000'),
     ('20261227140000'),
     ('20261227150000'),
-    ('20261227160000');
+    ('20261227160000'),
+    ('20261227170000'),
+    ('20261227180000');

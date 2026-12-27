@@ -1,13 +1,13 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { type ActingIdentity, ActingUser, Actor, NeedsUser } from '../../../http/actor.js';
-import { InvalidRequest } from '../../../http/problems.js';
 import type { Id } from '../../../shared/ids.js';
-import { canBeStoredAsSent } from '../../../shared/stored-text.js';
+import { CreateChatLinkCode } from '../../application/create-chat-link-code.js';
 import { CreateGroup } from '../../application/create-group.js';
 import { GetGroup } from '../../application/get-group.js';
 import { GetInviteCode } from '../../application/get-invite-code.js';
 import type { GroupView } from '../../application/group-view.js';
 import { RenameGroup } from '../../application/rename-group.js';
+import { storableText } from './storable-text.js';
 
 /** The body of `POST /v1/groups`. The request check has held it to one of its two forms. */
 type CreateGroupRequest =
@@ -21,8 +21,8 @@ interface NameRequest {
 }
 
 /**
- * `/v1/groups`: makes a Group for the acting User, reads or renames one they are a Member of, and
- * reads its Invite code.
+ * `/v1/groups`: makes a Group for the acting User, reads or renames one they are a Member of, reads
+ * its Invite code, and issues Link codes for it.
  */
 @Controller('v1/groups')
 export class GroupsController {
@@ -31,6 +31,7 @@ export class GroupsController {
     private readonly getGroup: GetGroup,
     private readonly getInviteCode: GetInviteCode,
     private readonly renameGroup: RenameGroup,
+    private readonly createChatLinkCode: CreateChatLinkCode,
   ) {}
 
   @Post()
@@ -43,7 +44,12 @@ export class GroupsController {
   ) {
     const from =
       'chat' in body
-        ? { chat: { chatId: storableChatId(body.chat.chat_id), title: body.chat.title } }
+        ? {
+            chat: {
+              chatId: storableText('/chat/chat_id', body.chat.chat_id),
+              title: body.chat.title,
+            },
+          }
         : { name: body.name };
     const group = await this.createGroup.execute({ userId, channel: actor.channel, ...from });
     return { ...groupBody(group), name_from_fallback: group.nameFromFallback };
@@ -76,17 +82,22 @@ export class GroupsController {
   async inviteCode(@ActingUser() userId: Id, @Param('group_id') groupId: Id) {
     return { code: await this.getInviteCode.execute({ userId, groupId }) };
   }
-}
 
-/**
- * The chat id as sent. The schema can't say that Postgres refuses some text, and the contract has
- * no code for it. Only a broken Channel sends such an id.
- */
-function storableChatId(chatId: string): string {
-  if (!canBeStoredAsSent(chatId)) {
-    throw new InvalidRequest('/chat/chat_id holds a NUL character or half of a surrogate pair.');
+  @Post(':group_id/chat-link-codes')
+  @HttpCode(201)
+  @NeedsUser()
+  async chatLinkCode(
+    @ActingUser() userId: Id,
+    @Actor() actor: ActingIdentity,
+    @Param('group_id') groupId: Id,
+  ) {
+    const { code, expiresAt } = await this.createChatLinkCode.execute({
+      userId,
+      channel: actor.channel,
+      groupId,
+    });
+    return { code, expires_at: expiresAt.toISOString() };
   }
-  return chatId;
 }
 
 /** The contract's `Group`. */

@@ -11,6 +11,14 @@ export interface LeaseRequest {
   leasedUntil: Date;
 }
 
+export interface RenewalRequest {
+  channel: Channel;
+  ids: readonly Id[];
+  now: Date;
+  /** When the renewed leases run out. */
+  leasedUntil: Date;
+}
+
 export interface AckBatch {
   channel: Channel;
   /** How delivery ended, by the id of the Notification. */
@@ -31,6 +39,18 @@ export interface NotificationOutbox {
    * neither waits for the other: a call passes over what another one is leasing.
    */
   lease(request: LeaseRequest): Promise<Notification[]>;
+  /**
+   * Renews the leases of the Channel's Notifications that are not acked and under a lease at
+   * `now`. Returns the ids it renewed, and changes nothing about the others. A lease that ends
+   * after `leasedUntil` was made later than `now`, by a pull that got the Notification while
+   * this call was on its way, so it isn't renewed.
+   *
+   * That can also be another renewal of the same id, with a later `now`, that this call waited
+   * for. The later lease stays and this call leaves the id out, though the Channel still has the
+   * Notification. This is on purpose: a lease doesn't say whether a pull or a renewal made it, and
+   * to renew one that another pull has would let the Channel deliver the Notification twice.
+   */
+  renew(request: RenewalRequest): Promise<ReadonlySet<Id>>;
   /**
    * Acks the Channel's Notifications, also those whose lease ran out. Ignores an id that is
    * already acked, also by a call at the same time, and one that the Channel doesn't have.

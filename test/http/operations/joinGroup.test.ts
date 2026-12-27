@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CreateChatLinkCode } from '../../../src/groups/application/create-chat-link-code.js';
 import { CreateGroup } from '../../../src/groups/application/create-group.js';
 import { GetGroup } from '../../../src/groups/application/get-group.js';
 import { GetInviteCode } from '../../../src/groups/application/get-invite-code.js';
@@ -101,6 +102,19 @@ describe('POST /v1/memberships', () => {
     const { actor } = await signedUpActor(app);
 
     const response = await joinGroup(actor, asBen('lisbon'));
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({ status: 404, code: 'invite_code_unknown' });
+  });
+
+  it('refuses the Link code of a Group with 404 invite_code_unknown', async () => {
+    const { id: groupId, maker } = await newGroup();
+    const { code } = await app
+      .get(CreateChatLinkCode, { strict: false })
+      .execute({ userId: maker, channel: 'telegram', groupId });
+    const { actor } = await signedUpActor(app);
+
+    const response = await joinGroup(actor, asBen(code));
 
     expect(response.status).toBe(404);
     expect(response.body).toMatchObject({ status: 404, code: 'invite_code_unknown' });

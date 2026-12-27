@@ -1,0 +1,70 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { NotificationsFrontDesk } from '../../notifications/application/front-desk.js';
+import type { Channel } from '../../shared/channel.js';
+import { CLOCK, type Clock } from '../../shared/clock.js';
+import type { Id } from '../../shared/ids.js';
+import { LinkCodeUnknown } from '../../shared/refusals.js';
+import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
+import { UsersFrontDesk } from '../../users/application/front-desk.js';
+import { memberWhoLinks, withChatLink } from '../domain/group.js';
+import { usedLinkCode } from '../domain/link-code.js';
+import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
+import { LINK_CODE_REPOSITORY, type LinkCodeRepository } from './link-code-repository.js';
+import { refuseLinkedChat } from './linked-chat.js';
+import { recipientsIn } from './recipients.js';
+
+export interface LinkChatRequest {
+  /** The User who links the chat, who must be a current Member of the code's Group. */
+  userId: Id;
+  /** The Channel that asks. The chat is one of its own. */
+  channel: Channel;
+  linkCode: string;
+  chatId: string;
+  /** The chat's title, which is kept whole. */
+  title: string;
+}
+
+/** Links a chat to the Group that has the Link code, uses the code up, and tells the Group. */
+@Injectable()
+export class LinkChat {
+  constructor(
+    @Inject(GROUP_REPOSITORY) private readonly groups: GroupRepository,
+    @Inject(LINK_CODE_REPOSITORY) private readonly linkCodes: LinkCodeRepository,
+    private readonly users: UsersFrontDesk,
+    private readonly notifications: NotificationsFrontDesk,
+    @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWork,
+    @Inject(CLOCK) private readonly clock: Clock,
+  ) {}
+
+  /** Returns the Group that the chat is now linked to. */
+  execute(request: LinkChatRequest): Promise<{ id: Id; name: string }> {
+    const { userId, channel, chatId, title } = request;
+    return this.unitOfWork.allOrNothing(async () => {
+      const found = await this.groups.lockByLinkCode(request.linkCode);
+      // After the Group is held, so another request can't use or cancel the code from here on.
+      const linkCode = await this.linkCodes.find(request.linkCode);
+      if (found === undefined || linkCode === undefined) throw new LinkCodeUnknown();
+      const used = usedLinkCode(linkCode, this.clock.now());
+      const member = memberWhoLinks(found, userId);
+      // The chat's link comes before the Group's own, as the contract orders the refusals.
+      await refuseLinkedChat(this.groups, { channel, chatId });
+      const group = withChatLink(found, { channel, chatId, title });
+      await this.groups.save(group);
+      await this.linkCodes.save(used);
+      const groupRef = { id: group.id, name: group.name };
+      await this.notifications.write({
+        channel,
+        recipients: await recipientsIn(group, { users: this.users, channel, actor: userId }),
+        content: {
+          type: 'chat_linked',
+          data: {
+            group: groupRef,
+            chat_title: title,
+            linked_by: { id: member.id, name: member.name },
+          },
+        },
+      });
+      return groupRef;
+    });
+  }
+}

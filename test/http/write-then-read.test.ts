@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { headersFor, newActor, signedUpActor } from '../support/actors.js';
 import { callOperation } from '../support/api.js';
 import { startApp } from '../support/app.js';
+import { TEST_CHANNEL_API_KEY } from '../support/channel-api-key.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
 
 /** Untracked money as `GET /v1/me/accounts` shows it before anything is recorded on it. */
@@ -243,6 +244,36 @@ describe('write then read', () => {
     },
   );
 
+  it('a renewed lease keeps a Notification from other pulls for 5 more minutes', async () => {
+    // By then, no Notification from an earlier test is under a lease, so this renews them too.
+    const leasedAt = Date.now() + 2 * 60 * 60 * 1000;
+    const setMinute = (minute: number) =>
+      (now = new Date(leasedAt + minute * 60 * 1000).toISOString());
+    setMinute(0);
+    const { ana } = await groupOfAnaAndBen('Flat 3B');
+
+    const pulled = await callOperation(app, 'leaseNotifications');
+    const ids = (pulled.body as { id: string }[]).map(({ id }) => id);
+    setMinute(4);
+    const renewal = await callOperation(app, 'renewNotificationLeases', {
+      headers: {
+        Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`,
+        'Idempotency-Key': 'renewal:write-then-read',
+      },
+      body: { ids },
+    });
+    setMinute(8);
+    const pulledAt8 = await callOperation(app, 'leaseNotifications');
+    setMinute(10);
+    const pulledAt10 = await callOperation(app, 'leaseNotifications');
+
+    expect(JSON.stringify(pulled.body)).toContain(ana);
+    expect(renewal.status).toBe(200);
+    expect(renewal.body).toEqual({ renewed: ids, lost: [] });
+    expect(pulledAt8.body).toEqual([]);
+    expect(pulledAt10.body).toEqual(pulled.body);
+  });
+
   it('Ben renames the Group that Ana made, a pull tells Ana, and both read the new name', async () => {
     const { ana, ben, groupId, benId } = await groupOfAnaAndBen('flat 3b');
     // Leases what the join wrote, so the next pull has only what the rename writes.
@@ -285,6 +316,53 @@ describe('write then read', () => {
       const { groups } = directory.body as { groups: { id: string; name: string }[] };
       expect(groups.find(({ id }) => id === groupId)?.name).toBe('Flat 3B');
     }
+  });
+
+  it('Ben links a chat to the Group that Ana made, and a pull tells that chat only', async () => {
+    const { ana, ben, groupId, benId } = await groupOfAnaAndBen('Flat 3B');
+    // Leases what the join wrote, so the next pull has only what the link writes.
+    await callOperation(app, 'leaseNotifications');
+
+    const issued = await callOperation(app, 'createChatLinkCode', {
+      params: { group_id: groupId },
+      headers: headersFor(ana, `tg:${ana}:link-code`),
+    });
+    const { code } = issued.body as { code: string };
+    const chat = { chat_id: '-1002345678901', title: 'The flat' };
+    const link = () =>
+      callOperation(app, 'linkChat', {
+        headers: headersFor(ben, `tg:${ben}:link`),
+        body: { link_code: code, ...chat },
+      });
+    const linked = await link();
+    const retried = await link();
+    const pulled = await callOperation(app, 'leaseNotifications');
+
+    expect(linked.status).toBe(201);
+    expect(retried.text).toBe(linked.text);
+    expect(pulled.body).toEqual([
+      {
+        id: expect.any(String) as string,
+        type: 'chat_linked',
+        recipient: { kind: 'group', group_id: groupId, external_chat_id: chat.chat_id },
+        created_at: expect.any(String) as string,
+        data: {
+          group: { id: groupId, name: 'Flat 3B' },
+          chat_title: 'The flat',
+          linked_by: { id: benId, name: 'Ben' },
+        },
+      },
+    ]);
+    const read = await callOperation(app, 'getChat', {
+      params: { chat_id: chat.chat_id },
+      headers: headersFor(ana),
+    });
+    const group = await callOperation(app, 'getGroup', {
+      params: { group_id: groupId },
+      headers: headersFor(ana),
+    });
+    expect(read.body).toEqual(linked.body);
+    expect(group.body).toMatchObject({ id: groupId, chat });
   });
 
   it('GET /v1/me/accounts shows the Accounts that POST /v1/me/accounts made', async () => {

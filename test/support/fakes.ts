@@ -1,5 +1,7 @@
 import type { GroupRepository } from '../../src/groups/application/group-repository.js';
-import { ChatAlreadyLinked, type Group } from '../../src/groups/domain/group.js';
+import type { LinkCodeRepository } from '../../src/groups/application/link-code-repository.js';
+import { ChatAlreadyLinked, chatLinkIn, type Group } from '../../src/groups/domain/group.js';
+import type { LinkCode } from '../../src/groups/domain/link-code.js';
 import type {
   AccountBalances,
   AccountSums,
@@ -21,6 +23,7 @@ import type {
   AckBatch,
   LeaseRequest,
   NotificationOutbox,
+  RenewalRequest,
 } from '../../src/notifications/application/notification-outbox.js';
 import type { AckResult, Notification } from '../../src/notifications/domain/notification.js';
 import type { Channel } from '../../src/shared/channel.js';
@@ -204,15 +207,14 @@ export class InMemoryUsers implements UserRepository {
 }
 
 export class InMemoryGroups implements GroupRepository {
+  /** @param linkCodes Where `lockByLinkCode` looks, for a test that links a chat. */
+  constructor(private readonly linkCodes = new InMemoryLinkCodes()) {}
+
   private readonly groups = new Map<Id, Group>();
   private readonly ended = new Set<Id>();
 
   add(group: Group): Promise<void> {
-    // As the unique constraint does, which also sees the link of an ended Group.
-    const taken = group.chatLinks.some(({ channel, chatId }) =>
-      this.linkedTo(channel, chatId).some(({ id }) => id !== group.id),
-    );
-    if (taken) return Promise.reject(new ChatAlreadyLinked());
+    if (this.hasTakenChat(group)) return Promise.reject(new ChatAlreadyLinked());
     this.groups.set(group.id, structuredClone(group));
     return Promise.resolve();
   }
@@ -220,12 +222,15 @@ export class InMemoryGroups implements GroupRepository {
   save(group: Group): Promise<void> {
     const stored = this.groups.get(group.id);
     if (stored === undefined) return Promise.reject(new Error('No Group has this id.'));
-    // Only the name and new Members are written, as the adapter does.
+    if (this.hasTakenChat(group)) return Promise.reject(new ChatAlreadyLinked());
+    // Only the name, new Members, and new chats are written, as the adapter does.
     const newMembers = group.members.filter(
       (member) => !stored.members.some(({ id }) => id === member.id),
     );
     const members = [...stored.members, ...structuredClone(newMembers)];
-    this.groups.set(group.id, { ...stored, name: group.name, members });
+    const newLinks = group.chatLinks.filter((link) => !chatLinkIn(stored, link.channel));
+    const chatLinks = [...stored.chatLinks, ...structuredClone(newLinks)];
+    this.groups.set(group.id, { ...stored, name: group.name, members, chatLinks });
     return Promise.resolve();
   }
 
@@ -247,9 +252,22 @@ export class InMemoryGroups implements GroupRepository {
     return group === undefined ? Promise.resolve(undefined) : this.findById(group.id);
   }
 
+  lockByLinkCode(code: string): Promise<Group | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    const groupId = this.linkCodes.groupIdOf(code);
+    return groupId === undefined ? Promise.resolve(undefined) : this.findById(groupId);
+  }
+
   async findByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
     const [group] = this.linkedTo(channel, chatId);
     return group === undefined ? undefined : this.findById(group.id);
+  }
+
+  /** What the unique constraint refuses. It also sees the link of an ended Group. */
+  private hasTakenChat(group: Group): boolean {
+    return group.chatLinks.some(({ channel, chatId }) =>
+      this.linkedTo(channel, chatId).some(({ id }) => id !== group.id),
+    );
   }
 
   /** The Groups linked to this chat, an ended one too. The database allows only one. */
@@ -286,6 +304,37 @@ export class InMemoryGroups implements GroupRepository {
   }
 }
 
+export class InMemoryLinkCodes implements LinkCodeRepository {
+  private readonly linkCodes = new Map<string, LinkCode>();
+  private readonly cancelled = new Set<string>();
+
+  add(linkCode: LinkCode): Promise<void> {
+    for (const { code, groupId, usedAt } of this.linkCodes.values()) {
+      if (groupId === linkCode.groupId && usedAt === null) this.cancelled.add(code);
+    }
+    this.linkCodes.set(linkCode.code, structuredClone(linkCode));
+    return Promise.resolve();
+  }
+
+  find(code: string): Promise<LinkCode | undefined> {
+    return Promise.resolve(
+      this.cancelled.has(code) ? undefined : structuredClone(this.linkCodes.get(code)),
+    );
+  }
+
+  /** The Group of this code, also of a cancelled one, as `lockByLinkCode` finds it. */
+  groupIdOf(code: string): Id | undefined {
+    return this.linkCodes.get(code)?.groupId;
+  }
+
+  save({ code, usedAt }: LinkCode): Promise<void> {
+    const stored = this.linkCodes.get(code);
+    if (stored === undefined) return Promise.reject(new Error('No Link code has this text.'));
+    this.linkCodes.set(code, { ...stored, usedAt });
+    return Promise.resolve();
+  }
+}
+
 export class InMemoryOutbox implements NotificationOutbox {
   private notifications: Notification[] = [];
   private readonly leasedUntil = new Map<Id, Date>();
@@ -307,6 +356,20 @@ export class InMemoryOutbox implements NotificationOutbox {
       .slice(0, limit);
     for (const { id } of leased) this.leasedUntil.set(id, leasedUntil);
     return Promise.resolve(structuredClone(leased));
+  }
+
+  renew({ channel, ids, now, leasedUntil }: RenewalRequest): Promise<ReadonlySet<Id>> {
+    const wanted: string = channel;
+    const renewed = this.notifications
+      .filter((notification) => notification.channel === wanted)
+      .filter(({ id }) => ids.includes(id) && !this.acks.has(id))
+      .filter(({ id }) => {
+        const until = this.leasedUntil.get(id);
+        return until !== undefined && until > now && until <= leasedUntil;
+      })
+      .map(({ id }) => id);
+    for (const id of renewed) this.leasedUntil.set(id, leasedUntil);
+    return Promise.resolve(new Set(renewed));
   }
 
   ack({ channel, results, now }: AckBatch): Promise<void> {

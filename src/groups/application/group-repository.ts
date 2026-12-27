@@ -10,8 +10,9 @@ export interface GroupRepository {
    */
   add(group: Group): Promise<void>;
   /**
-   * Saves a Group that `lockById` or `lockByInviteCode` loaded in this unit of work. Its name and
-   * new Members are all that can have changed, until a use case changes something else.
+   * Saves a Group that one of the `lockBy` methods loaded in this unit of work. Its name, new
+   * Members, and new chats are all that can have changed, until a use case changes something else.
+   * Throws `ChatAlreadyLinked` for a new chat, as `add` does.
    */
   save(group: Group): Promise<void>;
   /** The Group with this id, or undefined when there is none or it has ended. */
@@ -27,6 +28,13 @@ export interface GroupRepository {
    * that first.
    */
   lockByInviteCode(code: string): Promise<Group | undefined>;
+  /**
+   * The Group that this Link code was issued for, held until this unit of work ends (local ADR
+   * 0012), or undefined when no Group that is still active has it. A cancelled, used, or expired
+   * code finds its Group too, so read the code after this. A use case that also locks a User does
+   * that first.
+   */
+  lockByLinkCode(code: string): Promise<Group | undefined>;
   /** The Group linked to this chat in this Channel, or undefined when none is that is active. */
   findByChat(channel: Channel, chatId: string): Promise<Group | undefined>;
   /**
