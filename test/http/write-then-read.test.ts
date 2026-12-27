@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { headersFor, newActor, signedUpActor } from '../support/actors.js';
 import { callOperation } from '../support/api.js';
 import { startApp } from '../support/app.js';
+import { TEST_CHANNEL_API_KEY } from '../support/channel-api-key.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
 
 /** Untracked money as `GET /v1/me/accounts` shows it before anything is recorded on it. */
@@ -242,6 +243,36 @@ describe('write then read', () => {
       expect(pulledAgain.body).toEqual([]);
     },
   );
+
+  it('a renewed lease keeps a Notification from other pulls for 5 more minutes', async () => {
+    // By then, no Notification from an earlier test is under a lease, so this renews them too.
+    const leasedAt = Date.now() + 2 * 60 * 60 * 1000;
+    const setMinute = (minute: number) =>
+      (now = new Date(leasedAt + minute * 60 * 1000).toISOString());
+    setMinute(0);
+    const { ana } = await groupOfAnaAndBen('Flat 3B');
+
+    const pulled = await callOperation(app, 'leaseNotifications');
+    const ids = (pulled.body as { id: string }[]).map(({ id }) => id);
+    setMinute(4);
+    const renewal = await callOperation(app, 'renewNotificationLeases', {
+      headers: {
+        Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`,
+        'Idempotency-Key': 'renewal:write-then-read',
+      },
+      body: { ids },
+    });
+    setMinute(8);
+    const pulledAt8 = await callOperation(app, 'leaseNotifications');
+    setMinute(10);
+    const pulledAt10 = await callOperation(app, 'leaseNotifications');
+
+    expect(JSON.stringify(pulled.body)).toContain(ana);
+    expect(renewal.status).toBe(200);
+    expect(renewal.body).toEqual({ renewed: ids, lost: [] });
+    expect(pulledAt8.body).toEqual([]);
+    expect(pulledAt10.body).toEqual(pulled.body);
+  });
 
   it('Ben renames the Group that Ana made, a pull tells Ana, and both read the new name', async () => {
     const { ana, ben, groupId, benId } = await groupOfAnaAndBen('flat 3b');

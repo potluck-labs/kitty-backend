@@ -1,13 +1,9 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { CreateGroup } from '../../../src/groups/application/create-group.js';
-import { GetInviteCode } from '../../../src/groups/application/get-invite-code.js';
-import { JoinGroup } from '../../../src/groups/application/join-group.js';
-import { LeaseNotifications } from '../../../src/notifications/application/lease-notifications.js';
-import { signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
+import { leasedNotificationId } from '../../support/notifications.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
 
 const LEASED_AT = '2026-11-21T09:20:11.000Z';
@@ -42,35 +38,8 @@ describe('POST /v1/notifications/acks', () => {
     return callOperation(app, 'ackNotifications', { body: { acks } });
   }
 
-  /** The id of a new leased Notification. Not over HTTP, as in `signedUpActor`. */
-  async function leasedId(): Promise<string> {
-    const ana = await signedUpActor(app);
-    const ben = await signedUpActor(app);
-    const { id: groupId } = await app
-      .get(CreateGroup, { strict: false })
-      .execute({ userId: ana.userId, channel: 'telegram', name: 'Flat 3B' });
-    const inviteCode = await app
-      .get(GetInviteCode, { strict: false })
-      .execute({ userId: ana.userId, groupId });
-    await app.get(JoinGroup, { strict: false }).execute({
-      userId: ben.userId,
-      channel: 'telegram',
-      inviteCode,
-      firstName: 'Ben',
-      lastInitial: null,
-    });
-    const leased = await app
-      .get(LeaseNotifications, { strict: false })
-      .execute({ channel: 'telegram', limit: 50 });
-    const id = leased.find(
-      ({ recipient }) => recipient.kind === 'user' && recipient.userId === ana.userId,
-    )?.id;
-    if (id === undefined) throw new Error('The join wrote no Notification for Ana.');
-    return id;
-  }
-
   it.each(['delivered', 'unreachable'])('acks as %s with 204, and once more', async (result) => {
-    const id = await leasedId();
+    const id = await leasedNotificationId(app);
 
     const first = await ack({ id, result });
     const second = await ack({ id, result });
@@ -80,7 +49,7 @@ describe('POST /v1/notifications/acks', () => {
   });
 
   it('ignores an unknown id with 204, next to one it acks', async () => {
-    const id = await leasedId();
+    const id = await leasedNotificationId(app);
 
     const response = await ack(
       { id: UNKNOWN_ID, result: 'delivered' },
@@ -93,7 +62,7 @@ describe('POST /v1/notifications/acks', () => {
   });
 
   it('acks after the lease ran out with 204', async () => {
-    const id = await leasedId();
+    const id = await leasedNotificationId(app);
     now = '2026-11-21T09:25:11.001Z';
 
     const response = await ack({ id, result: 'delivered' });

@@ -23,6 +23,7 @@ import type {
   AckBatch,
   LeaseRequest,
   NotificationOutbox,
+  RenewalRequest,
 } from '../../src/notifications/application/notification-outbox.js';
 import type { AckResult, Notification } from '../../src/notifications/domain/notification.js';
 import type { Channel } from '../../src/shared/channel.js';
@@ -327,6 +328,20 @@ export class InMemoryOutbox implements NotificationOutbox {
       .slice(0, limit);
     for (const { id } of leased) this.leasedUntil.set(id, leasedUntil);
     return Promise.resolve(structuredClone(leased));
+  }
+
+  renew({ channel, ids, now, leasedUntil }: RenewalRequest): Promise<ReadonlySet<Id>> {
+    const wanted: string = channel;
+    const renewed = this.notifications
+      .filter((notification) => notification.channel === wanted)
+      .filter(({ id }) => ids.includes(id) && !this.acks.has(id))
+      .filter(({ id }) => {
+        const until = this.leasedUntil.get(id);
+        return until !== undefined && until > now && until <= leasedUntil;
+      })
+      .map(({ id }) => id);
+    for (const id of renewed) this.leasedUntil.set(id, leasedUntil);
+    return Promise.resolve(new Set(renewed));
   }
 
   ack({ channel, results, now }: AckBatch): Promise<void> {
