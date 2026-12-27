@@ -128,6 +128,14 @@ export class ChatAlreadyLinked extends Conflict {
   }
 }
 
+/** The Group has a chat in this Channel already. Becomes `409 group_already_linked`. */
+export class GroupAlreadyLinked extends Conflict {
+  constructor() {
+    super('group_already_linked', 'The Group already has a chat.');
+    this.name = 'GroupAlreadyLinked';
+  }
+}
+
 /** Refuses a User who is already in as many Groups as they can be. */
 function checkRoomForAnotherGroup(currentGroups: readonly Group[]): void {
   if (currentGroups.length >= MAX_GROUPS) throw new LimitReached('user_groups');

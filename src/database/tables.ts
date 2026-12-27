@@ -101,6 +101,14 @@ export interface LedgerAccounts {
   kind: string;
 }
 
+export interface LinkCodes {
+  cancelled_at: Timestamp | null;
+  code: string;
+  expires_at: Timestamp;
+  group_id: string;
+  used_at: Timestamp | null;
+}
+
 export interface Members {
   group_id: string;
   id: string;
@@ -182,6 +190,7 @@ export interface DB {
   idempotent_responses: IdempotentResponses;
   invite_codes: InviteCodes;
   ledger_accounts: LedgerAccounts;
+  link_codes: LinkCodes;
   members: Members;
   notice_acceptances: NoticeAcceptances;
   notifications: Notifications;
