@@ -40,11 +40,10 @@ export class LinkChat {
   execute(request: LinkChatRequest): Promise<{ id: Id; name: string }> {
     const { userId, channel, chatId, title } = request;
     return this.unitOfWork.allOrNothing(async () => {
-      const linkCode = await this.linkCodes.lock(request.linkCode);
-      if (linkCode === undefined) throw new LinkCodeUnknown();
-      const found = await this.groups.lockById(linkCode.groupId);
-      // The Group has ended.
-      if (found === undefined) throw new LinkCodeUnknown();
+      const found = await this.groups.lockByLinkCode(request.linkCode);
+      // After the Group is held, so another request can't use or cancel the code from here on.
+      const linkCode = await this.linkCodes.find(request.linkCode);
+      if (found === undefined || linkCode === undefined) throw new LinkCodeUnknown();
       const used = usedLinkCode(linkCode, this.clock.now());
       const member = memberWhoLinks(found, userId);
       // The chat's link comes before the Group's own, as the contract orders the refusals.

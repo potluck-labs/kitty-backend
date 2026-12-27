@@ -207,6 +207,9 @@ export class InMemoryUsers implements UserRepository {
 }
 
 export class InMemoryGroups implements GroupRepository {
+  /** @param linkCodes Where `lockByLinkCode` looks, for a test that links a chat. */
+  constructor(private readonly linkCodes = new InMemoryLinkCodes()) {}
+
   private readonly groups = new Map<Id, Group>();
   private readonly ended = new Set<Id>();
 
@@ -247,6 +250,12 @@ export class InMemoryGroups implements GroupRepository {
     // Nothing else runs here meanwhile, so there is no lock to take.
     const group = [...this.groups.values()].find(({ inviteCode }) => inviteCode === code);
     return group === undefined ? Promise.resolve(undefined) : this.findById(group.id);
+  }
+
+  lockByLinkCode(code: string): Promise<Group | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    const groupId = this.linkCodes.groupIdOf(code);
+    return groupId === undefined ? Promise.resolve(undefined) : this.findById(groupId);
   }
 
   async findByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
@@ -297,19 +306,25 @@ export class InMemoryGroups implements GroupRepository {
 
 export class InMemoryLinkCodes implements LinkCodeRepository {
   private readonly linkCodes = new Map<string, LinkCode>();
+  private readonly cancelled = new Set<string>();
 
   add(linkCode: LinkCode): Promise<void> {
-    // A cancelled code is never found again, so it needs no record.
     for (const { code, groupId, usedAt } of this.linkCodes.values()) {
-      if (groupId === linkCode.groupId && usedAt === null) this.linkCodes.delete(code);
+      if (groupId === linkCode.groupId && usedAt === null) this.cancelled.add(code);
     }
     this.linkCodes.set(linkCode.code, structuredClone(linkCode));
     return Promise.resolve();
   }
 
-  lock(code: string): Promise<LinkCode | undefined> {
-    // Nothing else runs here meanwhile, so there is no lock to take.
-    return Promise.resolve(structuredClone(this.linkCodes.get(code)));
+  find(code: string): Promise<LinkCode | undefined> {
+    return Promise.resolve(
+      this.cancelled.has(code) ? undefined : structuredClone(this.linkCodes.get(code)),
+    );
+  }
+
+  /** The Group of this code, also of a cancelled one, as `lockByLinkCode` finds it. */
+  groupIdOf(code: string): Id | undefined {
+    return this.linkCodes.get(code)?.groupId;
   }
 
   save({ code, usedAt }: LinkCode): Promise<void> {

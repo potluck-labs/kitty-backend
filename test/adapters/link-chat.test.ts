@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CreateChatLinkCode } from '../../src/groups/application/create-chat-link-code.js';
-import { CreateGroup } from '../../src/groups/application/create-group.js';
 import {
   GROUP_REPOSITORY,
   type GroupRepository,
@@ -15,15 +13,14 @@ import { NotificationsFrontDesk } from '../../src/notifications/application/fron
 import { systemClock } from '../../src/shared/clock.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
-import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
+import { issueLinkCode, newGroupIn } from '../support/groups.js';
 import { overlapWritingGroup } from '../support/overlap.js';
 
 /** Linking a chat with the real database adapters, logged in as `kitty_app`. */
 describe('linking a chat against Postgres', () => {
   let backend: Backend;
   let groups: GroupRepository;
-  let nextChannelUserId = 9001;
 
   beforeAll(async () => {
     backend = await startBackend();
@@ -36,19 +33,9 @@ describe('linking a chat against Postgres', () => {
 
   /** A Group that a new User made, and a Link code for it. */
   async function newGroup() {
-    const { userId } = await backend.get(SignUp).execute({
-      channel: 'telegram',
-      channelUserId: String(nextChannelUserId++),
-      username: undefined,
-      noticeVersion: 1,
-      firstName: 'Ana',
-    });
-    const { id: groupId } = await backend
-      .get(CreateGroup)
-      .execute({ userId, channel: 'telegram', name: 'Flat 3B' });
-    const { code: linkCode } = await backend
-      .get(CreateChatLinkCode)
-      .execute({ userId, channel: 'telegram', groupId });
+    const group = await newGroupIn(backend);
+    const { userId, groupId } = group;
+    const { code: linkCode } = await issueLinkCode(backend, group);
     /** Links the chat as the maker, on this repository when one is given. */
     const link = (chatId: string, repository?: GroupRepository) =>
       linkChat(repository).execute({

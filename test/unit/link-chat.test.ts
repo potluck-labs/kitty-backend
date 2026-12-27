@@ -32,8 +32,8 @@ async function setUp() {
   const clock = { now: () => now };
   const random = countingRandom();
   const users = new InMemoryUsers();
-  const groups = new InMemoryGroups();
   const linkCodes = new InMemoryLinkCodes();
+  const groups = new InMemoryGroups(linkCodes);
   const outbox = new InMemoryOutbox();
   const personal = newPersonalGroup({
     ids: { group: 'ana-personal', member: 'ana-in-personal' },

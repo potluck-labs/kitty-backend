@@ -64,7 +64,7 @@ describe('issuing a Link code', () => {
 
     expect(code).toMatch(/^[A-Za-z0-9_-]{22,32}$/);
     expect(expiresAt).toEqual(ONE_HOUR_LATER);
-    expect(await linkCodes.lock(code)).toEqual({
+    expect(await linkCodes.find(code)).toEqual({
       code,
       groupId: 'flat',
       expiresAt: ONE_HOUR_LATER,
@@ -79,9 +79,9 @@ describe('issuing a Link code', () => {
 
     const { code: second } = await issue();
 
-    expect(await linkCodes.lock(first)).toBeUndefined();
-    expect(await linkCodes.lock(second)).toMatchObject({ groupId: 'flat' });
-    expect(await linkCodes.lock(trip)).toMatchObject({ groupId: 'trip' });
+    expect(await linkCodes.find(first)).toBeUndefined();
+    expect(await linkCodes.find(second)).toMatchObject({ groupId: 'flat' });
+    expect(await linkCodes.find(trip)).toMatchObject({ groupId: 'trip' });
   });
 
   it.each([

@@ -6,6 +6,10 @@ import {
   type GroupRepository,
 } from '../../src/groups/application/group-repository.js';
 import {
+  LINK_CODE_REPOSITORY,
+  type LinkCodeRepository,
+} from '../../src/groups/application/link-code-repository.js';
+import {
   TRANSACTION_REPOSITORY,
   type TransactionRepository,
 } from '../../src/ledger/application/transaction-repository.js';
@@ -94,9 +98,35 @@ export async function overlapWritingGroup<First, Second>(
       },
       lockById: (id) => groups.lockById(id),
       lockByInviteCode: (code) => groups.lockByInviteCode(code),
+      lockByLinkCode: (code) => groups.lockByLinkCode(code),
       findById: (id) => groups.findById(id),
       findByChat: (channel, chatId) => groups.findByChat(channel, chatId),
       listForUser: (userId) => groups.listForUser(userId),
+    });
+  return overlapAtPause(backend, firstWith, second);
+}
+
+/**
+ * The same as `overlap`, for a `first` that issues a Link code. It stops before it adds the code
+ * and cancels the older one, so `second` can't see that, unless a lock made `second` wait.
+ *
+ * @param first Runs a use case on this repository, which stops at `add`.
+ * @returns What each of them returned.
+ */
+export async function overlapIssuing<First, Second>(
+  backend: Backend,
+  first: (linkCodes: LinkCodeRepository) => Promise<First>,
+  second: () => Promise<Second>,
+): Promise<[First, Second]> {
+  const linkCodes = backend.get<LinkCodeRepository>(LINK_CODE_REPOSITORY);
+  const firstWith = (pause: () => Promise<void>) =>
+    first({
+      add: async (linkCode, now) => {
+        await pause();
+        await linkCodes.add(linkCode, now);
+      },
+      find: (code) => linkCodes.find(code),
+      save: (linkCode) => linkCodes.save(linkCode),
     });
   return overlapAtPause(backend, firstWith, second);
 }
