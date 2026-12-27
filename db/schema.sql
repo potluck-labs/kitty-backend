@@ -222,6 +222,21 @@ CREATE TABLE public.ledger_accounts (
 
 
 --
+-- Name: link_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.link_codes (
+    code text NOT NULL,
+    group_id uuid NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    used_at timestamp with time zone,
+    cancelled_at timestamp with time zone,
+    CONSTRAINT link_codes_code_check CHECK ((code ~ '^[A-Za-z0-9_-]{22,32}$'::text)),
+    CONSTRAINT link_codes_not_used_and_cancelled CHECK (((used_at IS NULL) OR (cancelled_at IS NULL)))
+);
+
+
+--
 -- Name: members; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -537,6 +552,14 @@ ALTER TABLE ONLY public.ledger_accounts
 
 
 --
+-- Name: link_codes link_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.link_codes
+    ADD CONSTRAINT link_codes_pkey PRIMARY KEY (code);
+
+
+--
 -- Name: members members_one_per_user_and_group; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -641,6 +664,13 @@ CREATE UNIQUE INDEX invite_codes_one_active_per_group ON public.invite_codes USI
 --
 
 CREATE UNIQUE INDEX ledger_accounts_one_of_each_kind_per_book ON public.ledger_accounts USING btree (book_id, kind) WHERE (kind = ANY (ARRAY['opening_balance'::text, 'income'::text, 'correction'::text]));
+
+
+--
+-- Name: link_codes_one_open_per_group; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX link_codes_one_open_per_group ON public.link_codes USING btree (group_id) WHERE ((used_at IS NULL) AND (cancelled_at IS NULL));
 
 
 --
@@ -804,6 +834,14 @@ ALTER TABLE ONLY public.ledger_accounts
 
 
 --
+-- Name: link_codes link_codes_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.link_codes
+    ADD CONSTRAINT link_codes_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id);
+
+
+--
 -- Name: members members_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -944,4 +982,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261227130000'),
     ('20261227140000'),
     ('20261227150000'),
-    ('20261227160000');
+    ('20261227160000'),
+    ('20261227180000');

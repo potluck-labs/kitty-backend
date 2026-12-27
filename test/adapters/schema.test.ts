@@ -72,6 +72,12 @@ describe('the schema', () => {
       );
     });
 
+    it("can't make a Link code work for longer", async () => {
+      await expect(
+        app.updateTable('link_codes').set({ expires_at: new Date() }).execute(),
+      ).rejects.toThrow(/permission denied for table link_codes/);
+    });
+
     it("can't move an Account to another User", async () => {
       const ana = await signUp();
       const ben = await signUp();
@@ -105,6 +111,7 @@ describe('the schema', () => {
         'idempotent_responses',
         'invite_codes',
         'ledger_accounts',
+        'link_codes',
         'members',
         'notice_acceptances',
         'notifications',
@@ -327,6 +334,33 @@ describe('the schema', () => {
         .where('code', '=', first)
         .execute();
       await expect(addSecond()).resolves.toBeDefined();
+    });
+
+    it('refuses a second Link code for a Group until the first is used or cancelled', async () => {
+      const ana = await signUp();
+      const groupId = await addGroup(ana.userId, 'Ana');
+      const add = (code: string) =>
+        app
+          .insertInto('link_codes')
+          .values({ code, group_id: groupId, expires_at: new Date() })
+          .execute();
+      const update = (code: string, values: { used_at?: Date; cancelled_at?: Date }) =>
+        app.updateTable('link_codes').set(values).where('code', '=', code).execute();
+      const [first, second, third] = ['c'.repeat(24), 'd'.repeat(24), 'e'.repeat(24)];
+      const refused = { constraint: 'link_codes_one_open_per_group' };
+
+      await add(first);
+      await expect(add(second)).rejects.toMatchObject(refused);
+      await update(first, { used_at: new Date() });
+      await add(second);
+      await expect(add(third)).rejects.toMatchObject(refused);
+      await update(second, { cancelled_at: new Date() });
+      await expect(add(third)).resolves.toBeDefined();
+
+      // A code is never both.
+      await expect(update(first, { cancelled_at: new Date() })).rejects.toMatchObject({
+        constraint: 'link_codes_not_used_and_cancelled',
+      });
     });
 
     /** Links this chat to the Group. */

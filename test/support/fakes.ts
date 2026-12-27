@@ -1,5 +1,7 @@
 import type { GroupRepository } from '../../src/groups/application/group-repository.js';
+import type { LinkCodeRepository } from '../../src/groups/application/link-code-repository.js';
 import { ChatAlreadyLinked, type Group } from '../../src/groups/domain/group.js';
+import type { LinkCode } from '../../src/groups/domain/link-code.js';
 import type {
   AccountBalances,
   AccountSums,
@@ -284,6 +286,24 @@ export class InMemoryGroups implements GroupRepository {
 
   all(): Group[] {
     return [...this.groups.values()];
+  }
+}
+
+export class InMemoryLinkCodes implements LinkCodeRepository {
+  private readonly linkCodes = new Map<string, LinkCode>();
+
+  add(linkCode: LinkCode): Promise<void> {
+    // A cancelled code is never found again, so it needs no record.
+    for (const { code, groupId, usedAt } of this.linkCodes.values()) {
+      if (groupId === linkCode.groupId && usedAt === null) this.linkCodes.delete(code);
+    }
+    this.linkCodes.set(linkCode.code, structuredClone(linkCode));
+    return Promise.resolve();
+  }
+
+  lock(code: string): Promise<LinkCode | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    return Promise.resolve(structuredClone(this.linkCodes.get(code)));
   }
 }
 
