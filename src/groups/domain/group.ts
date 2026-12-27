@@ -17,6 +17,9 @@ export const PERSONAL_GROUP_NAME = 'Personal';
 /** The name of a Group made from a chat whose title gives no usable name. */
 const FALLBACK_GROUP_NAME = 'Group chat';
 
+/** The match key of `me`, which the bot reads as the sender, so no Member has a name with it. */
+const ME_KEY = 'me';
+
 /** The most Groups a User is in. Their Personal Group counts, but ended Groups don't. */
 const MAX_GROUPS = 50;
 
@@ -283,10 +286,54 @@ export function withNewMember(
     throw new Conflict('already_member', 'The User is already a Member of the Group.');
   }
   checkRoomForAnotherGroup(currentGroups);
-  if (group.members.length >= MAX_MEMBERS) throw new LimitReached('group_members');
+  checkRoomForAnotherMember(group);
   const name = freeMemberName(group, memberName(firstName), lastInitial);
   const member = { id, userId, name, nameKey: matchKey(name) };
   return { group: { ...group, members: [...group.members, member] }, member };
+}
+
+/** Someone with no User whom a Member adds to a Group. */
+export interface NewPlaceholderMember {
+  readonly id: Id;
+  /** The id of the Untracked money it gets. */
+  readonly untrackedMoneyId: Id;
+  /** The name as the User typed it. */
+  readonly name: string;
+}
+
+/**
+ * The Group with one more Placeholder Member. Refuses a Personal Group, whatever the name is.
+ * Throws a named error when the name breaks a rule or is taken, or the Group is full.
+ */
+export function withPlaceholderMember(
+  group: Group,
+  { id, untrackedMoneyId, name }: NewPlaceholderMember,
+): { group: Group; member: PlaceholderMember } {
+  refusePersonalGroup(group, 'A Personal Group has only one Member.');
+  const nameKey = typedMemberNameKey(name);
+  if (group.members.some((member) => member.nameKey === nameKey)) {
+    throw new Conflict('name_taken', 'Another Member of the Group has a name that matches.');
+  }
+  checkRoomForAnotherMember(group);
+  const member = { id, userId: null, untrackedMoneyId, name, nameKey };
+  return { group: { ...group, members: [...group.members, member] }, member };
+}
+
+/** Refuses one more Member in a Group that is full. Placeholder Members count too. */
+function checkRoomForAnotherMember(group: Group): void {
+  if (group.members.length >= MAX_MEMBERS) throw new LimitReached('group_members');
+}
+
+/**
+ * The match key of a Member name as a User typed it. Throws `ValidationFailed` when the name
+ * breaks a rule. The bot reads `me` as the sender, and a name after `@` as a username.
+ */
+function typedMemberNameKey(name: string): string {
+  const key = validNameKey(name);
+  if (key === ME_KEY || name.startsWith('@')) {
+    throw new ValidationFailed([{ field: 'name', code: 'name_reserved' }]);
+  }
+  return key;
 }
 
 /** Whether one of these other Groups has a name that matches the Group's. */
@@ -327,5 +374,5 @@ export function memberName(firstName: string): string {
   // Characters are code points, as Postgres's `char_length` counts them.
   const name = Array.from(firstName.replace(/^@+/, '')).slice(0, MAX_FIRST_NAME_LENGTH).join('');
   const key = matchKey(name);
-  return key === '' || key === 'me' ? FALLBACK_MEMBER_NAME : name;
+  return key === '' || key === ME_KEY ? FALLBACK_MEMBER_NAME : name;
 }
