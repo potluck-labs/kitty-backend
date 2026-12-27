@@ -6,7 +6,7 @@ import { CreateChatLinkCode } from '../../application/create-chat-link-code.js';
 import { CreateGroup } from '../../application/create-group.js';
 import { GetGroup } from '../../application/get-group.js';
 import { GetInviteCode } from '../../application/get-invite-code.js';
-import type { GroupView } from '../../application/group-view.js';
+import type { GroupView, MemberView } from '../../application/group-view.js';
 import { RenameGroup } from '../../application/rename-group.js';
 import { RenameMember } from '../../application/rename-member.js';
 import { storableText } from './storable-text.js';
@@ -116,17 +116,14 @@ export class GroupsController {
     @Param('group_id') groupId: Id,
     @Body() body: NameRequest,
   ) {
-    const { id, name } = await this.addPlaceholderMember.execute({
-      userId,
-      groupId,
-      name: body.name,
-    });
-    return { id, name, is_placeholder: true };
+    return memberBody(
+      await this.addPlaceholderMember.execute({ userId, groupId, name: body.name }),
+    );
   }
 
   @Patch(':group_id/members/:member_id')
   @NeedsUser()
-  async renameOneMember(
+  async changeMemberName(
     @ActingUser() userId: Id,
     @Param('group_id') groupId: Id,
     @Param('member_id') memberId: Id,
@@ -139,7 +136,7 @@ export class GroupsController {
 }
 
 /** The contract's `GroupMember`. */
-function memberBody({ id, name, isPlaceholder }: GroupView['members'][number]) {
+function memberBody({ id, name, isPlaceholder }: MemberView) {
   return { id, name, is_placeholder: isPlaceholder };
 }
 

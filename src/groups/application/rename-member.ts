@@ -3,6 +3,7 @@ import type { Id } from '../../shared/ids.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { groupOfMember, withMemberName } from '../domain/group.js';
 import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
+import { type MemberView, memberView } from './group-view.js';
 
 export interface RenameMemberRequest {
   /** The User who renames the Member. */
@@ -21,17 +22,12 @@ export class RenameMember {
     @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWork,
   ) {}
 
-  execute({
-    userId,
-    groupId,
-    memberId,
-    name,
-  }: RenameMemberRequest): Promise<{ id: Id; name: string; isPlaceholder: boolean }> {
+  execute({ userId, groupId, memberId, name }: RenameMemberRequest): Promise<MemberView> {
     return this.unitOfWork.allOrNothing(async () => {
       const found = groupOfMember(await this.groups.lockById(groupId), userId);
       const { group, member } = withMemberName(found, { userId, memberId, name });
       await this.groups.save(group);
-      return { id: member.id, name: member.name, isPlaceholder: member.userId === null };
+      return memberView(member);
     });
   }
 }
