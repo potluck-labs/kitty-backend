@@ -1,9 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import type { Selectable } from 'kysely';
+import { type Selectable, sql } from 'kysely';
 import type { Notifications } from '../../database/tables.js';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Channel } from '../../shared/channel.js';
-import type { LeaseRequest, NotificationOutbox } from '../application/notification-outbox.js';
+import type {
+  AckRequest,
+  LeaseRequest,
+  NotificationOutbox,
+} from '../application/notification-outbox.js';
 import type { Notification, NotificationContent, Recipient } from '../domain/notification.js';
 
 /** The outbox in `notifications`. */
@@ -40,6 +44,7 @@ export class KyselyNotificationOutbox implements NotificationOutbox {
           .selectFrom('notifications')
           .select('id')
           .where('channel', '=', channel)
+          .where('acked_at', 'is', null)
           .where((where) =>
             where.or([where('leased_until', 'is', null), where('leased_until', '<=', now)]),
           )
@@ -59,6 +64,36 @@ export class KyselyNotificationOutbox implements NotificationOutbox {
       .execute();
     // An `update` returns its rows in any order.
     return rows.map(notificationOf).sort((a, b) => (a.id < b.id ? -1 : 1));
+  }
+
+  async ack({ channel, results, now }: AckRequest): Promise<void> {
+    const ids = [...results.keys()];
+    const acks = sql<{ id: string; result: string }>`
+      unnest(${ids}::uuid[], ${[...results.values()]}::text[])
+    `.as<'ack'>(sql`ack (id, result)`);
+    await this.database
+      .get()
+      .with('due', (db) =>
+        db
+          .selectFrom('notifications')
+          .innerJoin(acks, 'ack.id', 'notifications.id')
+          .select(['notifications.id', 'ack.result'])
+          .where('notifications.channel', '=', channel)
+          .where('notifications.acked_at', 'is', null)
+          // Two calls at once lock their rows in the same order, so neither blocks the other for
+          // good. The second one waits, and then leaves out what the first one acked.
+          .orderBy('notifications.id')
+          .forUpdate('notifications'),
+      )
+      .updateTable('notifications')
+      .from('due')
+      .whereRef('notifications.id', '=', 'due.id')
+      .set((update) => ({ acked_at: now, ack_result: update.ref('due.result') }))
+      .execute();
+  }
+
+  async deleteAckedUntil(time: Date): Promise<void> {
+    await this.database.get().deleteFrom('notifications').where('acked_at', '<=', time).execute();
   }
 }
 

@@ -250,6 +250,10 @@ CREATE TABLE public.notifications (
     data jsonb NOT NULL,
     created_at timestamp with time zone NOT NULL,
     leased_until timestamp with time zone,
+    acked_at timestamp with time zone,
+    ack_result text,
+    CONSTRAINT notifications_ack_has_a_time_and_a_result CHECK (((acked_at IS NULL) = (ack_result IS NULL))),
+    CONSTRAINT notifications_ack_result_check CHECK ((ack_result = ANY (ARRAY['delivered'::text, 'unreachable'::text]))),
     CONSTRAINT notifications_channel_check CHECK ((channel = 'telegram'::text)),
     CONSTRAINT notifications_data_check CHECK ((jsonb_typeof(data) = 'object'::text)),
     CONSTRAINT notifications_id_check CHECK ((uuid_extract_version(id) = 7)),
@@ -617,10 +621,17 @@ CREATE UNIQUE INDEX members_name_key ON public.members USING btree (group_id, na
 
 
 --
--- Name: notifications_channel_id_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: notifications_acked_at_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX notifications_channel_id_idx ON public.notifications USING btree (channel, id);
+CREATE INDEX notifications_acked_at_idx ON public.notifications USING btree (acked_at) WHERE (acked_at IS NOT NULL);
+
+
+--
+-- Name: notifications_not_acked_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX notifications_not_acked_idx ON public.notifications USING btree (channel, id) WHERE (acked_at IS NULL);
 
 
 --
@@ -892,4 +903,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261225130000'),
     ('20261225140000'),
     ('20261227120000'),
-    ('20261227130000');
+    ('20261227130000'),
+    ('20261227140000');

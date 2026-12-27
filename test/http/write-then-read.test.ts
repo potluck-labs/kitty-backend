@@ -178,6 +178,45 @@ describe('write then read', () => {
     }
   });
 
+  it.each(['delivered', 'unreachable'])(
+    'a pull no longer returns a Notification that POST /v1/notifications/acks acked as %s',
+    async (result) => {
+      // By then, no Notification from an earlier test is under a lease, so this acks them too.
+      const leasedAt = Date.now() + 60 * 60 * 1000;
+      now = new Date(leasedAt).toISOString();
+      const { actor: ana } = await signedUpActor(app);
+      const { actor: ben } = await signedUpActor(app);
+      const created = await callOperation(app, 'createGroup', {
+        headers: headersFor(ana, `tg:${ana}:flat`),
+        body: { name: 'Flat 3B' },
+      });
+      const { id: groupId } = created.body as { id: string };
+      const invite = await callOperation(app, 'getInviteCode', {
+        params: { group_id: groupId },
+        headers: headersFor(ana),
+      });
+      const { code } = invite.body as { code: string };
+      await callOperation(app, 'joinGroup', {
+        headers: headersFor(ben, `tg:${ben}:join`),
+        body: { invite_code: code, first_name: 'Ben', last_initial: null },
+      });
+
+      const pulled = await callOperation(app, 'leaseNotifications');
+      const notifications = pulled.body as { id: string; recipient: object }[];
+      const acked = await callOperation(app, 'ackNotifications', {
+        body: { acks: notifications.map(({ id }) => ({ id, result })) },
+      });
+      now = new Date(leasedAt + 5 * 60 * 1000).toISOString();
+      const pulledAgain = await callOperation(app, 'leaseNotifications');
+
+      expect(notifications.map(({ recipient }) => recipient)).toContainEqual(
+        expect.objectContaining({ external_id: ana }),
+      );
+      expect(acked.status).toBe(204);
+      expect(pulledAgain.body).toEqual([]);
+    },
+  );
+
   it('GET /v1/me/accounts shows the Accounts that POST /v1/me/accounts made', async () => {
     const { actor } = await signedUpActor(app);
 
