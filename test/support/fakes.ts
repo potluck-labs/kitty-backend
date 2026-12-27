@@ -191,7 +191,14 @@ export class InMemoryGroups implements GroupRepository {
   }
 
   save(group: Group): Promise<void> {
-    this.groups.set(group.id, structuredClone(group));
+    const stored = this.groups.get(group.id);
+    if (stored === undefined) return Promise.reject(new Error('No Group has this id.'));
+    // Only new Members are written, as the adapter does.
+    const newMembers = group.members.filter(
+      (member) => !stored.members.some(({ id }) => id === member.id),
+    );
+    const members = [...stored.members, ...structuredClone(newMembers)];
+    this.groups.set(group.id, { ...stored, members });
     return Promise.resolve();
   }
 

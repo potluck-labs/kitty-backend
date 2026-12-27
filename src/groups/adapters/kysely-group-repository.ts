@@ -82,7 +82,7 @@ export class KyselyGroupRepository implements GroupRepository {
     return this.withCurrentMembers(rows);
   }
 
-  /** The Groups that haven't ended, each with the Invite code that works now. */
+  /** The Groups that haven't ended, each with its Invite code that isn't revoked. */
   private activeGroups() {
     return this.database
       .get()
