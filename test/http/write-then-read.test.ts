@@ -360,6 +360,52 @@ describe('write then read', () => {
     }
   });
 
+  it('Ben renames himself and Dad in the Group that Ana made, both read the new names, and a pull tells no one', async () => {
+    const { ana, ben, groupId, anaId, benId } = await groupOfAnaAndBen('Flat 3B');
+    const added = await callOperation(app, 'addPlaceholderMember', {
+      params: { group_id: groupId },
+      headers: headersFor(ana, `tg:${ana}:dad`),
+      body: { name: 'Dad' },
+    });
+    const { id: dadId } = added.body as { id: string };
+    // Leases what the join wrote, so the next pull has only what renaming writes.
+    await callOperation(app, 'leaseNotifications');
+    const rename = (memberId: string, name: string) =>
+      callOperation(app, 'renameMember', {
+        params: { group_id: groupId, member_id: memberId },
+        headers: headersFor(ben, `tg:${ben}:rename:${name}`),
+        body: { name },
+      });
+
+    const renamedBen = await rename(benId, 'Benny');
+    const renamedDad = await rename(dadId, 'Father');
+    const pulled = await callOperation(app, 'leaseNotifications');
+
+    expect(renamedBen.status).toBe(200);
+    expect(renamedDad.status).toBe(200);
+    expect(pulled.body).toEqual([]);
+    const members = [
+      { id: anaId, name: 'Ana', is_placeholder: false },
+      { id: benId, name: 'Benny', is_placeholder: false },
+      { id: dadId, name: 'Father', is_placeholder: true },
+    ];
+    for (const actor of [ana, ben]) {
+      const read = await callOperation(app, 'getGroup', {
+        params: { group_id: groupId },
+        headers: headersFor(actor),
+      });
+      const directory = await callOperation(app, 'getDirectory', { headers: headersFor(actor) });
+
+      expect(read.body).toMatchObject({ members });
+      const { groups } = directory.body as { groups: { id: string; name: string }[] };
+      expect(groups.find(({ id }) => id === groupId)).toMatchObject({ members });
+    }
+    // His name in his Personal Group stays the first name that he signed up with.
+    const directory = await callOperation(app, 'getDirectory', { headers: headersFor(ben) });
+    const { groups } = directory.body as { groups: { is_personal: boolean }[] };
+    expect(groups.find((group) => group.is_personal)).toMatchObject({ members: [{ name: 'Ana' }] });
+  });
+
   it('Ben links a chat to the Group that Ana made, and a pull tells that chat only', async () => {
     const { ana, ben, groupId, benId } = await groupOfAnaAndBen('Flat 3B');
     // Leases what the join wrote, so the next pull has only what the link writes.
