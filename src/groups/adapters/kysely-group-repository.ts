@@ -7,7 +7,7 @@ import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { canBeStoredAsSent } from '../../shared/stored-text.js';
 import type { GroupRepository } from '../application/group-repository.js';
-import { ChatAlreadyLinked, type Group } from '../domain/group.js';
+import { ChatAlreadyLinked, chatLinkIn, type Group } from '../domain/group.js';
 
 type GroupRow = Pick<Selectable<Groups>, 'id' | 'name' | 'owner_user_id' | 'personal_user_id'> & {
   invite_code: string | null;
@@ -54,6 +54,7 @@ export class KyselyGroupRepository implements GroupRepository {
     await this.insertMembers(group)
       .onConflict((conflict) => conflict.column('id').doNothing())
       .execute();
+    await this.updateChatIds(group);
     await this.insertChatLinks(group);
   }
 
@@ -96,6 +97,21 @@ export class KyselyGroupRepository implements GroupRepository {
 
   lockByLinkCode(code: string): Promise<Group | undefined> {
     return this.lockByCodeIn('link_codes', code);
+  }
+
+  async lockByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
+    // Postgres refuses to compare such text, and no link has it.
+    if (!canBeStoredAsSent(chatId)) return undefined;
+    const row = await this.database
+      .get()
+      .selectFrom('chat_links')
+      .select('group_id')
+      .where('channel', '=', channel)
+      .where('chat_id', '=', chatId)
+      .executeTakeFirst();
+    const group = row && (await this.lockById(row.group_id));
+    // The chat can have got another id before this held the Group.
+    return group && chatLinkIn(group, channel)?.chatId === chatId ? group : undefined;
   }
 
   async listForUser(userId: Id): Promise<Group[]> {
@@ -159,6 +175,23 @@ export class KyselyGroupRepository implements GroupRepository {
           name_key: member.nameKey,
         })),
       );
+  }
+
+  /**
+   * Saves the ids of the chats that got a new one. When another link has the new id, the unique
+   * constraint's error goes on as it is. It is no `ChatAlreadyLinked`, which refuses a new chat.
+   */
+  private async updateChatIds(group: Group): Promise<void> {
+    for (const link of group.chatLinks) {
+      await this.database
+        .get()
+        .updateTable('chat_links')
+        .set({ chat_id: link.chatId })
+        .where('group_id', '=', group.id)
+        .where('channel', '=', link.channel)
+        .where('chat_id', '<>', link.chatId)
+        .execute();
+    }
   }
 
   /** Saves the chats the Group has no row for yet, and leaves the others as they are. */

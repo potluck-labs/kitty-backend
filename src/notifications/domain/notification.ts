@@ -52,7 +52,10 @@ interface UserRecipient {
 interface GroupRecipient {
   readonly kind: 'group';
   readonly groupId: Id;
-  /** The Channel's own id for the chat, as it was when the Notification was written. */
+  /**
+   * The Channel's own id for the chat. When the chat gets a new id, a Notification that isn't
+   * acked gets it too.
+   */
   readonly externalChatId: string;
 }
 
@@ -60,8 +63,9 @@ interface GroupRecipient {
 export type Recipient = UserRecipient | GroupRecipient;
 
 /**
- * A message to one recipient, which one Channel delivers. The recipient and the content are fixed
- * when it is written, so a later rename doesn't change them.
+ * A message to one recipient, which one Channel delivers. Whom it goes to and the content are fixed
+ * when it is written, so a later rename doesn't change them. Only the id of a Group's chat can
+ * change.
  */
 export type Notification = NotificationContent & {
   readonly id: Id;

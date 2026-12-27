@@ -212,6 +212,17 @@ export function withChatLink(group: Group, link: ChatLink): Group {
   return { ...group, chatLinks: [...group.chatLinks, link] };
 }
 
+/** The Group whose chat in this Channel has a new id. It is the same chat, so its title stays. */
+export function withNewChatId(group: Group, channel: Channel, newChatId: string): Group {
+  const link = chatLinkIn(group, channel);
+  // The Group was found by its chat, so this is a bug in the backend.
+  if (link === undefined) throw new Error('The Group has no chat in this Channel.');
+  const chatLinks = group.chatLinks.map((other) =>
+    other === link ? { ...link, chatId: newChatId } : other,
+  );
+  return { ...group, chatLinks };
+}
+
 /** Refuses a Personal Group with this message. Becomes `409 personal_group_restricted`. */
 export function refusePersonalGroup(group: Group, message: string): void {
   if (group.personalUserId !== null) throw new Conflict('personal_group_restricted', message);
