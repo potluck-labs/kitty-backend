@@ -3,6 +3,7 @@ import { type ActingIdentity, ActingUser, Actor, NeedsUser } from '../../../http
 import { InvalidRequest } from '../../../http/problems.js';
 import type { Id } from '../../../shared/ids.js';
 import { canBeStoredAsSent } from '../../../shared/stored-text.js';
+import { CreateChatLinkCode } from '../../application/create-chat-link-code.js';
 import { CreateGroup } from '../../application/create-group.js';
 import { GetGroup } from '../../application/get-group.js';
 import { GetInviteCode } from '../../application/get-invite-code.js';
@@ -21,8 +22,8 @@ interface NameRequest {
 }
 
 /**
- * `/v1/groups`: makes a Group for the acting User, reads or renames one they are a Member of, and
- * reads its Invite code.
+ * `/v1/groups`: makes a Group for the acting User, reads or renames one they are a Member of, reads
+ * its Invite code, and issues Link codes for it.
  */
 @Controller('v1/groups')
 export class GroupsController {
@@ -31,6 +32,7 @@ export class GroupsController {
     private readonly getGroup: GetGroup,
     private readonly getInviteCode: GetInviteCode,
     private readonly renameGroup: RenameGroup,
+    private readonly createChatLinkCode: CreateChatLinkCode,
   ) {}
 
   @Post()
@@ -75,6 +77,22 @@ export class GroupsController {
   @NeedsUser()
   async inviteCode(@ActingUser() userId: Id, @Param('group_id') groupId: Id) {
     return { code: await this.getInviteCode.execute({ userId, groupId }) };
+  }
+
+  @Post(':group_id/chat-link-codes')
+  @HttpCode(201)
+  @NeedsUser()
+  async chatLinkCode(
+    @ActingUser() userId: Id,
+    @Actor() actor: ActingIdentity,
+    @Param('group_id') groupId: Id,
+  ) {
+    const { code, expiresAt } = await this.createChatLinkCode.execute({
+      userId,
+      channel: actor.channel,
+      groupId,
+    });
+    return { code, expires_at: expiresAt.toISOString() };
   }
 }
 
