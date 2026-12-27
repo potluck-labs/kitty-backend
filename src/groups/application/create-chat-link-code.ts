@@ -12,7 +12,7 @@ import { LINK_CODE_REPOSITORY, type LinkCodeRepository } from './link-code-repos
 export interface CreateChatLinkCodeRequest {
   /** Any current Member of the Group. */
   userId: Id;
-  /** The Channel that asks. The code is for one of its chats. */
+  /** The Channel that asks. A Group that has a chat there gets no code. The code has no Channel. */
   channel: Channel;
   groupId: Id;
 }

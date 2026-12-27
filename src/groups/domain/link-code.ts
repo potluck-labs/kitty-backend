@@ -20,7 +20,7 @@ export interface LinkCode {
 
 export interface NewLinkCode {
   readonly group: Group;
-  /** The Channel whose chat the Group is to be linked to. */
+  /** The Channel that asks. Only a chat that the Group has there refuses the code. */
   readonly channel: Channel;
   readonly now: Date;
   readonly random: Random;
