@@ -1,6 +1,8 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import type { Kysely } from 'kysely';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { DATABASE, type Database } from '../../src/database/database.js';
 import { headersFor, newActor, signedUpActor } from '../support/actors.js';
 import { callOperation } from '../support/api.js';
 import { startApp } from '../support/app.js';
@@ -363,6 +365,139 @@ describe('write then read', () => {
     });
     expect(read.body).toEqual(linked.body);
     expect(group.body).toMatchObject({ id: groupId, chat });
+  });
+
+  describe('PUT /v1/chats/{chat_id}', () => {
+    /** Moves the chat to the new id. */
+    async function migrateChat(chatId: string, newChatId: string) {
+      const moved = await callOperation(app, 'migrateChat', {
+        params: { chat_id: chatId },
+        headers: {
+          Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`,
+          'Idempotency-Key': `tg:migrate:${chatId}`,
+        },
+        body: { new_chat_id: newChatId },
+      });
+      expect(moved.status).toBe(200);
+      return moved;
+    }
+
+    /** Ana makes a Group from this chat. Returns the Group's id and how others join it. */
+    async function groupWithChat(chatId: string) {
+      const { actor: ana } = await signedUpActor(app);
+      const created = await callOperation(app, 'createGroup', {
+        headers: headersFor(ana, `tg:${ana}:chat`),
+        body: { chat: { chat_id: chatId, title: 'The flat' } },
+      });
+      const { id: groupId } = created.body as { id: string };
+      const invite = await callOperation(app, 'getInviteCode', {
+        params: { group_id: groupId },
+        headers: headersFor(ana),
+      });
+      const { code } = invite.body as { code: string };
+      /** A new User joins, which writes a `member_joined` to the chat. */
+      const join = async () => {
+        const { actor } = await signedUpActor(app);
+        const joined = await callOperation(app, 'joinGroup', {
+          headers: headersFor(actor, `tg:${actor}:join`),
+          body: { invite_code: code, first_name: 'Ben', last_initial: null },
+        });
+        expect(joined.status).toBe(201);
+      };
+      return { ana, groupId, join };
+    }
+
+    /** Pulls, and returns the Notifications about this Group. */
+    async function pull(groupId: string) {
+      const pulled = await callOperation(app, 'leaseNotifications');
+      const notifications = pulled.body as {
+        id: string;
+        type: string;
+        recipient: object;
+        data: { group: { id: string } };
+      }[];
+      return notifications.filter(({ data }) => data.group.id === groupId);
+    }
+
+    it('moves the chat that GET /v1/chats/{chat_id} and the Group show', async () => {
+      const { ana, groupId } = await groupWithChat('-4001');
+      const getChat = (chatId: string) =>
+        callOperation(app, 'getChat', { params: { chat_id: chatId }, headers: headersFor(ana) });
+
+      const moved = await migrateChat('-4001', '-1004001');
+
+      const [oldChat, newChat] = [await getChat('-4001'), await getChat('-1004001')];
+      expect(oldChat.status).toBe(404);
+      expect(oldChat.body).toMatchObject({ code: 'chat_not_linked' });
+      expect(newChat.status).toBe(200);
+      expect(newChat.body).toEqual(moved.body);
+      const group = await callOperation(app, 'getGroup', {
+        params: { group_id: groupId },
+        headers: headersFor(ana),
+      });
+      expect(group.body).toMatchObject({
+        id: groupId,
+        name: 'The flat',
+        chat: { chat_id: '-1004001', title: 'The flat' },
+      });
+      // The move itself tells no one.
+      expect(await pull(groupId)).toEqual([]);
+    });
+
+    it('makes a pull return a pending member_joined with the new chat id', async () => {
+      const { groupId, join } = await groupWithChat('-4002');
+      await join();
+
+      await migrateChat('-4002', '-1004002');
+
+      expect(await pull(groupId)).toMatchObject([
+        {
+          type: 'member_joined',
+          recipient: { kind: 'group', group_id: groupId, external_chat_id: '-1004002' },
+        },
+      ]);
+    });
+
+    it('makes a pull return a leased one with the new chat id once its lease runs out', async () => {
+      const { groupId, join } = await groupWithChat('-4003');
+      // By then, no Notification from an earlier test is under a lease, so the pull gets them too.
+      const leasedAt = Date.now() + 4 * 60 * 60 * 1000;
+      now = new Date(leasedAt).toISOString();
+      await join();
+      const [leased] = await pull(groupId);
+
+      await migrateChat('-4003', '-1004003');
+      const underLease = await pull(groupId);
+      now = new Date(leasedAt + 5 * 60 * 1000).toISOString();
+      const again = await pull(groupId);
+
+      expect(leased).toMatchObject({ recipient: { external_chat_id: '-4003' } });
+      expect(underLease).toEqual([]);
+      expect(again).toMatchObject([
+        { id: leased?.id, recipient: { group_id: groupId, external_chat_id: '-1004003' } },
+      ]);
+    });
+
+    it('leaves an acked one with the old chat id', async () => {
+      const { groupId, join } = await groupWithChat('-4004');
+      await join();
+      const [acked] = await pull(groupId);
+      if (acked === undefined) throw new Error('The join wrote no Notification.');
+      await callOperation(app, 'ackNotifications', {
+        body: { acks: [{ id: acked.id, result: 'delivered' }] },
+      });
+
+      await migrateChat('-4004', '-1004004');
+
+      // No operation returns an acked Notification, so this reads the row.
+      const row = await app
+        .get<Kysely<Database>>(DATABASE, { strict: false })
+        .selectFrom('notifications')
+        .select('recipient_external_id')
+        .where('id', '=', acked.id)
+        .executeTakeFirst();
+      expect(row).toEqual({ recipient_external_id: '-4004' });
+    });
   });
 
   it('GET /v1/me/accounts shows the Accounts that POST /v1/me/accounts made', async () => {
