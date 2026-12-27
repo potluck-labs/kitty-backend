@@ -1,7 +1,10 @@
 import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import { HourlyJobs } from '../../shared/hourly-jobs.js';
-import { NOTIFICATION_OUTBOX, type NotificationOutbox } from './notification-outbox.js';
+import {
+  NOTIFICATION_OUTBOX,
+  type NotificationOutbox,
+} from '../application/notification-outbox.js';
 
 /** How long an acked Notification is kept. After that it goes, because its `data` holds names. */
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
