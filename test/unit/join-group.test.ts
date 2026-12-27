@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { JoinGroup } from '../../src/groups/application/join-group.js';
 import type { Group } from '../../src/groups/domain/group.js';
+import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import type { Id } from '../../src/shared/ids.js';
 import { matchKey } from '../../src/shared/match-key.js';
 import { InviteCodeUnknown } from '../../src/shared/refusals.js';
@@ -13,6 +14,7 @@ import {
   fakeLedger,
   fixedClock,
   InMemoryGroups,
+  InMemoryOutbox,
   InMemoryUsers,
   passThroughUnitOfWork,
 } from '../support/fakes.js';
@@ -23,9 +25,10 @@ const NOW = new Date('2026-12-27T09:00:00.000Z');
 async function setUp() {
   const users = new InMemoryUsers();
   const groups = new InMemoryGroups();
+  const outbox = new InMemoryOutbox();
   const clock = fixedClock(NOW);
   const random = countingRandom();
-  const { userId } = await new SignUp(
+  const signUp = new SignUp(
     users,
     new GroupsFrontDesk(groups, clock, random),
     fakeLedger({ clock, random }),
@@ -33,16 +36,23 @@ async function setUp() {
     [{ version: 1, markdown: 'Version 1' }],
     clock,
     random,
-  ).execute({
-    channel: 'telegram',
-    channelUserId: '1002',
-    username: 'ben',
-    noticeVersion: 1,
-    firstName: 'Ben',
-  });
+  );
+  /** Signs up a User with this Telegram user id. */
+  const signUpAs = async (channelUserId: string, firstName: string): Promise<Id> => {
+    const { userId } = await signUp.execute({
+      channel: 'telegram',
+      channelUserId,
+      username: firstName.toLowerCase(),
+      noticeVersion: 1,
+      firstName,
+    });
+    return userId;
+  };
+  const userId = await signUpAs('1002', 'Ben');
   const joinGroup = new JoinGroup(
     groups,
     new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []),
+    new NotificationsFrontDesk(outbox, clock, random),
     passThroughUnitOfWork,
     clock,
     random,
@@ -50,9 +60,12 @@ async function setUp() {
   return {
     ben: userId,
     groups,
+    outbox,
+    signUpAs,
     join: (request: { inviteCode?: string; firstName?: string; lastInitial?: string | null }) =>
       joinGroup.execute({
         userId,
+        channel: 'telegram',
         inviteCode: 'flat-code',
         firstName: 'Ben',
         lastInitial: null,
@@ -211,5 +224,46 @@ describe('joining a Group', () => {
     groups.end('ended');
 
     await expect(join({})).resolves.toMatchObject({ warnings: [] });
+  });
+
+  it('writes one member_joined to each User Member except the one who joins', async () => {
+    const { join, groups, outbox, signUpAs } = await setUp();
+    const ana = await signUpAs('1001', 'Ana');
+    const cem = await signUpAs('1003', 'Cem');
+    // Dee has no identity in the Channel, so nothing can reach them there.
+    const flat = groupOf(['Dee']);
+    await groups.add({
+      ...flat,
+      members: [
+        ...flat.members,
+        { id: 'member-ana', userId: ana, name: 'Ana', nameKey: 'ana' },
+        { id: 'member-cem', userId: cem, name: 'Cem', nameKey: 'cem' },
+      ],
+    });
+
+    const { member } = await join({});
+
+    const written = {
+      id: expect.any(String) as string,
+      channel: 'telegram',
+      type: 'member_joined',
+      data: { group: { id: 'flat', name: 'Flat 3B' }, member: { id: member.id, name: 'Ben' } },
+      createdAt: NOW,
+    };
+    expect(outbox.all()).toEqual([
+      { ...written, recipient: { kind: 'user', userId: ana, externalId: '1001' } },
+      { ...written, recipient: { kind: 'user', userId: cem, externalId: '1003' } },
+    ]);
+    expect(new Set(outbox.all().map(({ id }) => id)).size).toBe(2);
+  });
+
+  it('writes no Notification when the join is refused', async () => {
+    const { join, groups, outbox, signUpAs } = await setUp();
+    const ana = await signUpAs('1001', 'Ana');
+    await groups.add(withMember(groupOf(names(49)), ana));
+
+    await expect(join({})).rejects.toMatchObject({ code: 'limit_reached' });
+
+    expect(outbox.all()).toEqual([]);
   });
 });

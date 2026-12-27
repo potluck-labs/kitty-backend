@@ -105,6 +105,7 @@ describe('the schema', () => {
         'ledger_accounts',
         'members',
         'notice_acceptances',
+        'notifications',
         'postings',
         'transaction_revisions',
         'transactions',

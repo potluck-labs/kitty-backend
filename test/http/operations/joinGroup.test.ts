@@ -142,6 +142,7 @@ describe('POST /v1/memberships', () => {
       const { userId } = await signedUpActor(app);
       await useCase.execute({
         userId,
+        channel: 'telegram',
         inviteCode: group.code,
         firstName: `Person ${number}`,
         lastInitial: null,

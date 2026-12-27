@@ -1,5 +1,5 @@
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
-import { ActingUser, NeedsUser } from '../../../http/actor.js';
+import { type ActingIdentity, ActingUser, Actor, NeedsUser } from '../../../http/actor.js';
 import type { Id } from '../../../shared/ids.js';
 import { JoinGroup } from '../../application/join-group.js';
 
@@ -18,9 +18,14 @@ export class MembershipsController {
   @Post()
   @HttpCode(201)
   @NeedsUser()
-  async join(@ActingUser() userId: Id, @Body() body: JoinGroupRequest) {
+  async join(
+    @ActingUser() userId: Id,
+    @Actor() actor: ActingIdentity,
+    @Body() body: JoinGroupRequest,
+  ) {
     const { group, member, warnings } = await this.joinGroup.execute({
       userId,
+      channel: actor.channel,
       inviteCode: body.invite_code,
       firstName: body.first_name,
       lastInitial: body.last_initial,

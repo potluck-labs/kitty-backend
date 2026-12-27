@@ -237,6 +237,30 @@ CREATE TABLE public.notice_acceptances (
 
 
 --
+-- Name: notifications; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notifications (
+    id uuid NOT NULL,
+    channel text NOT NULL,
+    type text NOT NULL,
+    recipient_kind text NOT NULL,
+    recipient_user_id uuid,
+    recipient_external_id text NOT NULL,
+    data jsonb NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    leased_until timestamp with time zone,
+    CONSTRAINT notifications_channel_check CHECK ((channel = 'telegram'::text)),
+    CONSTRAINT notifications_data_check CHECK ((jsonb_typeof(data) = 'object'::text)),
+    CONSTRAINT notifications_id_check CHECK ((uuid_extract_version(id) = 7)),
+    CONSTRAINT notifications_recipient_external_id_check CHECK ((recipient_external_id <> ''::text)),
+    CONSTRAINT notifications_recipient_kind_check CHECK ((recipient_kind = 'user'::text)),
+    CONSTRAINT notifications_recipient_names_only_what_its_kind_needs CHECK (((recipient_user_id IS NOT NULL) = (recipient_kind = 'user'::text))),
+    CONSTRAINT notifications_type_check CHECK ((type = 'member_joined'::text))
+);
+
+
+--
 -- Name: postings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -503,6 +527,14 @@ ALTER TABLE ONLY public.notice_acceptances
 
 
 --
+-- Name: notifications notifications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: postings postings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -582,6 +614,13 @@ CREATE UNIQUE INDEX ledger_accounts_one_of_each_kind_per_book ON public.ledger_a
 --
 
 CREATE UNIQUE INDEX members_name_key ON public.members USING btree (group_id, name_key) WHERE (left_at IS NULL);
+
+
+--
+-- Name: notifications_channel_id_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX notifications_channel_id_idx ON public.notifications USING btree (channel, id);
 
 
 --
@@ -740,6 +779,14 @@ ALTER TABLE ONLY public.notice_acceptances
 
 
 --
+-- Name: notifications notifications_recipient_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notifications
+    ADD CONSTRAINT notifications_recipient_user_id_fkey FOREIGN KEY (recipient_user_id) REFERENCES public.users(id);
+
+
+--
 -- Name: postings postings_account_opening_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -844,4 +891,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261225120000'),
     ('20261225130000'),
     ('20261225140000'),
-    ('20261227120000');
+    ('20261227120000'),
+    ('20261227130000');

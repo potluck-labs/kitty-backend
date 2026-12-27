@@ -9,6 +9,7 @@ import {
   type GroupRepository,
 } from '../../src/groups/application/group-repository.js';
 import { JoinGroup } from '../../src/groups/application/join-group.js';
+import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import { systemClock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
 import { systemRandom } from '../../src/shared/random.js';
@@ -52,7 +53,13 @@ describe('joining a Group against Postgres', () => {
   }
 
   function join(userId: Id, inviteCode: string, useCase = backend.get(JoinGroup)) {
-    return useCase.execute({ userId, inviteCode, firstName: 'Ben', lastInitial: null });
+    return useCase.execute({
+      userId,
+      channel: 'telegram',
+      inviteCode,
+      firstName: 'Ben',
+      lastInitial: null,
+    });
   }
 
   /** The same as `join`, on this repository. */
@@ -60,6 +67,7 @@ describe('joining a Group against Postgres', () => {
     const useCase = new JoinGroup(
       groups,
       backend.get(UsersFrontDesk),
+      backend.get(NotificationsFrontDesk),
       backend.get<UnitOfWork>(UNIT_OF_WORK),
       systemClock,
       systemRandom,

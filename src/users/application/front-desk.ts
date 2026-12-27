@@ -42,6 +42,14 @@ export class UsersFrontDesk {
   }
 
   /**
+   * The id each of these Users has in this Channel, by User id. A User with no identity there is
+   * not in the map.
+   */
+  channelUserIdsOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
+    return this.users.channelUserIdsOf(userIds, channel);
+  }
+
+  /**
    * The privacy notice version the User must accept before they act, or undefined when they
    * accepted the one in force.
    */

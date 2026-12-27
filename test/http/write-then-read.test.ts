@@ -111,7 +111,7 @@ describe('write then read', () => {
     expect(tripNames).toEqual(personalNames);
   });
 
-  it('Ana makes a Group, and Ben joins it with its Invite code', async () => {
+  it('Ana makes a Group, Ben joins it with its Invite code, and a pull tells Ana', async () => {
     const { actor: ana } = await signedUpActor(app);
     const { actor: ben } = await signedUpActor(app);
 
@@ -135,6 +135,14 @@ describe('write then read', () => {
 
     expect(joined.status).toBe(201);
     const { member } = joined.body as { member: { id: string } };
+    const pulled = await callOperation(app, 'leaseNotifications');
+    expect(pulled.body).toMatchObject([
+      {
+        type: 'member_joined',
+        recipient: { kind: 'user', external_id: ana },
+        data: { group: { id: groupId, name: 'Flat 3B' }, member: { id: member.id, name: 'Ben' } },
+      },
+    ]);
     for (const actor of [ana, ben]) {
       const read = await callOperation(app, 'getGroup', {
         params: { group_id: groupId },

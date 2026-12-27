@@ -17,6 +17,11 @@ import type {
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Posting } from '../../src/ledger/domain/posting.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
+import type {
+  LeaseRequest,
+  NotificationOutbox,
+} from '../../src/notifications/application/notification-outbox.js';
+import type { Notification } from '../../src/notifications/domain/notification.js';
 import type { Channel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
@@ -161,6 +166,22 @@ export class InMemoryUsers implements UserRepository {
     return Promise.resolve(usernames);
   }
 
+  channelUserIdsOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
+    // A string, as in `usernamesOf`.
+    const wanted: string = channel;
+    return Promise.resolve(
+      new Map(
+        [...this.users.values()]
+          .filter(({ id }) => userIds.includes(id))
+          .flatMap(({ id, channelIdentities }) =>
+            channelIdentities
+              .filter((identity) => identity.channel === wanted)
+              .map((identity) => [id, identity.channelUserId]),
+          ),
+      ),
+    );
+  }
+
   /** Marks an Account as deleted, as `deleted_at` does in its row. */
   deleteAccount(id: Id): void {
     this.deletedAccounts.add(id);
@@ -239,6 +260,33 @@ export class InMemoryGroups implements GroupRepository {
 
   all(): Group[] {
     return [...this.groups.values()];
+  }
+}
+
+export class InMemoryOutbox implements NotificationOutbox {
+  private readonly notifications: Notification[] = [];
+  private readonly leasedUntil = new Map<Id, Date>();
+
+  add(notifications: readonly Notification[]): Promise<void> {
+    this.notifications.push(...structuredClone(notifications));
+    return Promise.resolve();
+  }
+
+  lease({ channel, limit, now, leasedUntil }: LeaseRequest): Promise<Notification[]> {
+    // A string, because the lint rule sees that the only Channel always equals itself.
+    const wanted: string = channel;
+    const leased = this.notifications
+      .filter((notification) => notification.channel === wanted)
+      .filter(({ id }) => (this.leasedUntil.get(id) ?? now) <= now)
+      .sort(byId)
+      .slice(0, limit);
+    for (const { id } of leased) this.leasedUntil.set(id, leasedUntil);
+    return Promise.resolve(structuredClone(leased));
+  }
+
+  /** Every Notification, in the order they were written. */
+  all(): Notification[] {
+    return structuredClone(this.notifications);
   }
 }
 
