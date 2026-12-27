@@ -66,7 +66,7 @@ describe('adding a Placeholder Member', () => {
 
     const dad = await add('Dad');
 
-    expect(dad).toEqual({ id: expect.any(String) as string, name: 'Dad' });
+    expect(dad).toEqual({ id: expect.any(String) as string, name: 'Dad', isPlaceholder: true });
     const added = (await groups.findById('flat'))?.members.find(({ id }) => id === dad.id);
     expect(added).toMatchObject({ userId: null, name: 'Dad', nameKey: 'dad' });
     const untrackedMoney = users.untrackedMoneyOfPlaceholder(dad.id);

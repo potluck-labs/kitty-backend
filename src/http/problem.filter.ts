@@ -19,6 +19,7 @@ import {
   NotPermitted,
   ValidationFailed,
 } from '../shared/refusals.js';
+import { stackFrames } from '../shared/stack-frames.js';
 import { type HttpResponse, SendResponse, sendResponse } from './http-response.js';
 import {
   ActorNotRegistered,
@@ -145,17 +146,4 @@ function invalidRequest(): Problem {
 
 function problem(status: number, code: string, title: string): Problem {
   return { type: 'about:blank', title, status, code };
-}
-
-/**
- * The frames of the stack, without the error's name and message above them. A line of the message
- * can look like a frame, so this finds the frames by where the message ends, not by how they look.
- * It gives none when the stack doesn't begin with the message, such as when the message changed
- * after the stack was written.
- */
-function stackFrames({ message, stack = '' }: Error): string | undefined {
-  const messageAt = stack.indexOf(`${message}\n    at `);
-  // Only the error's name comes before the message, on the same line.
-  if (messageAt === -1 || stack.slice(0, messageAt).includes('\n')) return undefined;
-  return stack.slice(messageAt + message.length + 1);
 }
