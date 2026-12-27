@@ -1,7 +1,9 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CreateGroup } from '../../../src/groups/application/create-group.js';
+import { GetChat } from '../../../src/groups/application/get-chat.js';
 import { signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp, TEST_CHANNEL_API_KEY } from '../../support/app.js';
@@ -16,6 +18,10 @@ describe('PUT /v1/chats/{chat_id}', () => {
     postgres = await startPostgres();
     await migrate(postgres);
     app = await startApp({ databaseUrl: await appDatabaseUrl(postgres) });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -105,6 +111,47 @@ describe('PUT /v1/chats/{chat_id}', () => {
       expect(response.status).toBe(404);
       expect(response.body).toMatchObject({ status: 404, code: 'chat_not_linked' });
     }
+  });
+
+  it('answers a logged 500 when the new chat id has a link already, and moves nothing', async () => {
+    // Long, so that no log line has one of these by chance.
+    const [chatId, takenChatId] = ['-1007319024586', '-1006481937254'];
+    const flat = await groupWithChat(chatId);
+    const trip = await groupWithChat(takenChatId);
+    const lines: string[] = [];
+    // The logger writes errors to stderr, and everything else to stdout.
+    for (const stream of [process.stdout, process.stderr]) {
+      vi.spyOn(stream, 'write').mockImplementation((chunk: string | Uint8Array) => {
+        lines.push(String(chunk));
+        return true;
+      });
+    }
+
+    // Not through `callOperation`: the contract has no 500 for this operation.
+    const response = await request(app.getHttpServer())
+      .put(`/v1/chats/${chatId}`)
+      .set({
+        Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`,
+        'Idempotency-Key': 'tg:migrate:taken',
+      })
+      .send({ new_chat_id: takenChatId });
+
+    expect(response.status).toBe(500);
+    expect(response.headers['content-type']).toMatch(/^application\/problem\+json/);
+    expect(response.body).toMatchObject({ status: 500, code: 'internal_error' });
+    const log = lines.join('');
+    expect(log).toContain('An unexpected error');
+    // The database's error quotes the new id, and the Log rule keeps both out.
+    for (const id of [chatId, takenChatId]) {
+      expect(response.text).not.toContain(id);
+      expect(log).not.toContain(id);
+    }
+    // What `getChat` reads, because a file here may call only its own operation.
+    const getChat = app.get(GetChat, { strict: false });
+    expect(await getChat.execute({ channel: 'telegram', chatId })).toMatchObject({ id: flat });
+    expect(await getChat.execute({ channel: 'telegram', chatId: takenChatId })).toMatchObject({
+      id: trip,
+    });
   });
 
   it('refuses a body that breaks the contract with 400 invalid_request', async () => {
