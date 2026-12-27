@@ -6,10 +6,11 @@ import { type Id, newId } from '../../shared/ids.js';
 import { RANDOM, type Random } from '../../shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { ChatAlreadyLinked, type ChatLink, groupNameFromTitle, newGroup } from '../domain/group.js';
+import { groupNameFromTitle, newGroup } from '../domain/group.js';
 import { newInviteCode } from '../domain/invite-code.js';
 import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
 import { type GroupView, groupView } from './group-view.js';
+import { refuseLinkedChat } from './linked-chat.js';
 
 export type CreateGroupRequest = {
   /** The maker, who becomes the Group owner. */
@@ -59,7 +60,7 @@ export class CreateGroup {
               chatLink: { channel, ...request.chat },
             }
           : { name: request.name, isFallback: false, chatLink: null };
-      if (chatLink !== null) await this.refuseLinkedChat(chatLink);
+      if (chatLink !== null) await refuseLinkedChat(this.groups, chatLink);
       const group = newGroup({
         ids: { group: this.newId(), member: this.newId() },
         inviteCode: newInviteCode(this.random),
@@ -73,11 +74,6 @@ export class CreateGroup {
       await this.ledger.createDefaultCategories(group.id);
       return { ...groupView(group, channel), nameFromFallback: isFallback };
     });
-  }
-
-  private async refuseLinkedChat({ channel, chatId }: ChatLink): Promise<void> {
-    const linked = await this.groups.findByChat(channel, chatId);
-    if (linked !== undefined) throw new ChatAlreadyLinked();
   }
 
   private newId(): Id {
