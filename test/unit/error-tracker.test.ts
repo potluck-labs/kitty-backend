@@ -8,6 +8,9 @@ import {
 } from '../../src/error-tracker.js';
 
 const USER_ID = '01890a5d-ac96-774b-bcce-b302099a8057';
+/** Up here, because an event holds the lines of source code around each frame. */
+const GROUP_NAME = 'Gezelligheim';
+const SEVERAL_LINES = `Could not link the chat\n    at ${GROUP_NAME} (chat.ts:1:1)\nor at ${GROUP_NAME}`;
 
 describe('scrubEvent', () => {
   it('keeps only the internal User id of the user', () => {
@@ -88,6 +91,26 @@ describe('scrubEvent', () => {
 describe('startErrorTracker', () => {
   afterEach(async () => {
     await Sentry.close();
+  });
+
+  it('sends no line of a message as a frame of the stack', async () => {
+    const sent: string[] = [];
+    startErrorTracker({
+      dsn: 'https://abc123@o4500000000000000.ingest.de.sentry.io/4500000000000001',
+      transport: () => ({
+        send: (envelope) => {
+          sent.push(JSON.stringify(envelope));
+          return Promise.resolve({ statusCode: 200 });
+        },
+        flush: () => Promise.resolve(true),
+      }),
+    });
+
+    reportError(new Error(SEVERAL_LINES));
+    await flushErrorTracker();
+
+    expect(sent.join('\n')).toContain('"type":"Error"');
+    expect(sent.join('\n')).not.toContain(GROUP_NAME);
   });
 
   it('sends nothing when no DSN is set', async () => {
