@@ -10,7 +10,7 @@ import { type GroupView, groupView } from './group-view.js';
 import { recipientsIn } from './recipients.js';
 
 export interface RenameGroupRequest {
-  /** The sender, who can be any current Member. */
+  /** The User who renames the Group, who can be any current Member. */
   userId: Id;
   /** The Channel the User renames through. It delivers the Notifications about it. */
   channel: Channel;
