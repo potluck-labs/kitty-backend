@@ -192,7 +192,7 @@ describe('linking a chat', () => {
     },
   );
 
-  it('refuses a sender who is not a Member with NotPermitted, before the chat', async () => {
+  it('refuses a User who is not a Member with NotPermitted, before the chat', async () => {
     const { issue, link } = await setUp();
     // Ben is a Member of another Group of Ana's, but not of this one.
     const code = await issue('trip');

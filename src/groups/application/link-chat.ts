@@ -13,7 +13,7 @@ import { LINK_CODE_REPOSITORY, type LinkCodeRepository } from './link-code-repos
 import { recipientsIn } from './recipients.js';
 
 export interface LinkChatRequest {
-  /** The sender, who must be a current Member of the code's Group. */
+  /** The User who links the chat, who must be a current Member of the code's Group. */
   userId: Id;
   /** The Channel that asks. The chat is one of its own. */
   channel: Channel;
@@ -45,8 +45,8 @@ export class LinkChat {
       // The Group has ended.
       if (found === undefined) throw new LinkCodeUnknown();
       const used = usedLinkCode(linkCode, this.clock.now());
-      const sender = found.members.find((member) => member.userId === userId);
-      if (sender === undefined) throw new NotPermitted();
+      const member = found.members.find((candidate) => candidate.userId === userId);
+      if (member === undefined) throw new NotPermitted();
       // The chat's link comes before the Group's own, as the contract orders the refusals.
       const linked = await this.groups.findByChat(channel, chatId);
       if (linked !== undefined) throw new ChatAlreadyLinked();
@@ -62,7 +62,7 @@ export class LinkChat {
           data: {
             group: groupRef,
             chat_title: title,
-            linked_by: { id: sender.id, name: sender.name },
+            linked_by: { id: member.id, name: member.name },
           },
         },
       });
