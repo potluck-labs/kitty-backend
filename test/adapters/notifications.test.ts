@@ -2,10 +2,22 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { CreateGroup } from '../../src/groups/application/create-group.js';
 import { GetGroup } from '../../src/groups/application/get-group.js';
 import { GetInviteCode } from '../../src/groups/application/get-invite-code.js';
+import {
+  GROUP_REPOSITORY,
+  type GroupRepository,
+} from '../../src/groups/application/group-repository.js';
 import { JoinGroup } from '../../src/groups/application/join-group.js';
+import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import { LeaseNotifications } from '../../src/notifications/application/lease-notifications.js';
+import {
+  NOTIFICATION_OUTBOX,
+  type NotificationOutbox,
+} from '../../src/notifications/application/notification-outbox.js';
+import { systemClock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
+import { systemRandom } from '../../src/shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
+import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
 
@@ -52,11 +64,15 @@ describe('the outbox against Postgres', () => {
     return { maker, groupId, inviteCode };
   }
 
-  async function join(inviteCode: string) {
+  async function join(inviteCode: string, useCase = backend.get(JoinGroup)) {
     const userId = await signUp();
-    return backend
-      .get(JoinGroup)
-      .execute({ userId, channel: 'telegram', inviteCode, firstName: 'Ben', lastInitial: null });
+    return useCase.execute({
+      userId,
+      channel: 'telegram',
+      inviteCode,
+      firstName: 'Ben',
+      lastInitial: null,
+    });
   }
 
   it('gives two pulls at once different Notifications, and neither waits', async () => {
@@ -89,13 +105,26 @@ describe('the outbox against Postgres', () => {
 
   it('leaves no Notification when the join fails', async () => {
     const { maker, groupId, inviteCode } = await newGroup();
+    const outbox = backend.get<NotificationOutbox>(NOTIFICATION_OUTBOX);
+    // Fails only once the Notification is written, so nothing but the unit of work can undo it.
+    const failingOutbox: NotificationOutbox = {
+      add: async (notifications) => {
+        await outbox.add(notifications);
+        throw new Error('The join fails.');
+      },
+      lease: (request) => outbox.lease(request),
+    };
+    const failingJoin = new JoinGroup(
+      backend.get<GroupRepository>(GROUP_REPOSITORY),
+      backend.get(UsersFrontDesk),
+      new NotificationsFrontDesk(failingOutbox, systemClock, systemRandom),
+      backend.get<UnitOfWork>(UNIT_OF_WORK),
+      systemClock,
+      systemRandom,
+    );
 
-    const failed = backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
-      await join(inviteCode);
-      throw new Error('The join fails after it wrote the Notification.');
-    });
+    await expect(join(inviteCode, failingJoin)).rejects.toThrow('The join fails.');
 
-    await expect(failed).rejects.toThrow('The join fails');
     expect(await lease()).toEqual([]);
     const { members } = await backend.get(GetGroup).execute({ userId: maker, groupId });
     expect(members).toHaveLength(1);

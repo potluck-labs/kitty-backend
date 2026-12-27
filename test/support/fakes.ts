@@ -17,7 +17,10 @@ import type {
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Posting } from '../../src/ledger/domain/posting.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
-import type { NotificationOutbox } from '../../src/notifications/application/notification-outbox.js';
+import type {
+  LeaseRequest,
+  NotificationOutbox,
+} from '../../src/notifications/application/notification-outbox.js';
 import type { Notification } from '../../src/notifications/domain/notification.js';
 import type { Channel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
@@ -269,12 +272,7 @@ export class InMemoryOutbox implements NotificationOutbox {
     return Promise.resolve();
   }
 
-  lease({
-    channel,
-    limit,
-    now,
-    leasedUntil,
-  }: Parameters<NotificationOutbox['lease']>[0]): Promise<Notification[]> {
+  lease({ channel, limit, now, leasedUntil }: LeaseRequest): Promise<Notification[]> {
     // A string, because the lint rule sees that the only Channel always equals itself.
     const wanted: string = channel;
     const leased = this.notifications

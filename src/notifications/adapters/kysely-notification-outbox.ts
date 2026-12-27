@@ -3,7 +3,7 @@ import type { Selectable } from 'kysely';
 import type { Notifications } from '../../database/tables.js';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Channel } from '../../shared/channel.js';
-import type { NotificationOutbox } from '../application/notification-outbox.js';
+import type { LeaseRequest, NotificationOutbox } from '../application/notification-outbox.js';
 import type { Notification, NotificationContent, Recipient } from '../domain/notification.js';
 
 /** The outbox in `notifications`. */
@@ -32,12 +32,7 @@ export class KyselyNotificationOutbox implements NotificationOutbox {
       .execute();
   }
 
-  async lease({
-    channel,
-    limit,
-    now,
-    leasedUntil,
-  }: Parameters<NotificationOutbox['lease']>[0]): Promise<Notification[]> {
+  async lease({ channel, limit, now, leasedUntil }: LeaseRequest): Promise<Notification[]> {
     const rows = await this.database
       .get()
       .with('due', (db) =>

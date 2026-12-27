@@ -226,19 +226,18 @@ describe('joining a Group', () => {
     await expect(join({})).resolves.toMatchObject({ warnings: [] });
   });
 
-  it('writes one member_joined to each User Member except the sender', async () => {
+  it('writes one member_joined to each User Member except the one who joins', async () => {
     const { join, groups, outbox, signUpAs } = await setUp();
     const ana = await signUpAs('1001', 'Ana');
     const cem = await signUpAs('1003', 'Cem');
     // Dee has no identity in the Channel, so nothing can reach them there.
     const flat = groupOf(['Dee']);
-    const joined = { nameKey: 'x' };
     await groups.add({
       ...flat,
       members: [
         ...flat.members,
-        { ...joined, id: 'member-ana', userId: ana, name: 'Ana' },
-        { ...joined, id: 'member-cem', userId: cem, name: 'Cem' },
+        { id: 'member-ana', userId: ana, name: 'Ana', nameKey: 'ana' },
+        { id: 'member-cem', userId: cem, name: 'Cem', nameKey: 'cem' },
       ],
     });
 

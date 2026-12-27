@@ -16,7 +16,7 @@ import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
 export interface JoinGroupRequest {
   /** The sender, who becomes a Member. */
   userId: Id;
-  /** The Channel the sender joins through. It delivers the Notifications about it. */
+  /** The Channel the User joins through. It delivers the Notifications about it. */
   channel: Channel;
   inviteCode: string;
   /** The sender's first name in the Channel. */
