@@ -11,7 +11,6 @@ export const UNBUILT_OPERATIONS: readonly string[] = [
   'getChat',
   'migrateChat',
   'unlinkChat',
-  'renameGroup',
   'rotateInviteCode',
   'setGroupOwner',
   'createChatLinkCode',

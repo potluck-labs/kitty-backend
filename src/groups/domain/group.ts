@@ -110,10 +110,29 @@ function personalMember(currentGroups: readonly Group[], userId: Id): Member {
  * there is no Group, so the two look the same to them.
  */
 export function groupOfMember(group: Group | undefined, userId: Id): Group {
-  if (group === undefined || !group.members.some((member) => member.userId === userId)) {
-    throw new NotFound();
+  return groupAndMember(group, userId).group;
+}
+
+/** The same as `groupOfMember`, with the User's own Member in the Group. */
+export function groupAndMember(
+  group: Group | undefined,
+  userId: Id,
+): { group: Group; member: Member } {
+  const member = group?.members.find((candidate) => candidate.userId === userId);
+  if (group === undefined || member === undefined) throw new NotFound();
+  return { group, member };
+}
+
+/**
+ * The Group with another name. Throws a named error when the name breaks a rule, and then for a
+ * Personal Group, which keeps the name it was made with.
+ */
+export function withName(group: Group, name: string): Group {
+  checkGroupName(name);
+  if (group.personalUserId !== null) {
+    throw new Conflict('personal_group_restricted', "A Personal Group can't be renamed.");
   }
-  return group;
+  return { ...group, name };
 }
 
 /** The Group's Invite code. Refuses a Personal Group, which no one else can join. */
