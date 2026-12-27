@@ -11,8 +11,10 @@ export interface GroupRepository {
   add(group: Group): Promise<void>;
   /**
    * Saves a Group that one of the `lockBy` methods loaded in this unit of work. Its name, new
-   * Members, and new chats are all that can have changed, until a use case changes something else.
-   * Throws `ChatAlreadyLinked` for a new chat, as `add` does.
+   * Members, new chats, and the ids of its chats are all that can have changed, until a use case
+   * changes something else. Throws `ChatAlreadyLinked` for a new chat, as `add` does. When a chat's
+   * new id has a link already, that is no refusal but a plain error, because the Channel never
+   * gives two chats one id.
    */
   save(group: Group): Promise<void>;
   /** The Group with this id, or undefined when there is none or it has ended. */
@@ -35,6 +37,12 @@ export interface GroupRepository {
    * that first.
    */
   lockByLinkCode(code: string): Promise<Group | undefined>;
+  /**
+   * The same as `findByChat`, but the Group is held until this unit of work ends (local ADR 0012).
+   * It is undefined, too, when the chat got another id before the Group was held. A use case that
+   * also locks a User does that first.
+   */
+  lockByChat(channel: Channel, chatId: string): Promise<Group | undefined>;
   /** The Group linked to this chat in this Channel, or undefined when none is that is active. */
   findByChat(channel: Channel, chatId: string): Promise<Group | undefined>;
   /**

@@ -21,6 +21,7 @@ import type { Posting } from '../../src/ledger/domain/posting.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type {
   AckBatch,
+  ChatMove,
   LeaseRequest,
   NotificationOutbox,
   RenewalRequest,
@@ -242,14 +243,23 @@ export class InMemoryGroups implements GroupRepository {
   save(group: Group): Promise<void> {
     const stored = this.groups.get(group.id);
     if (stored === undefined) return Promise.reject(new Error('No Group has this id.'));
+    // Only a new chat gets the refusal. The unique constraint on a chat's new id is a plain error.
+    const moved = group.chatLinks.filter((link) => chatLinkIn(stored, link.channel));
+    if (this.hasTakenChat({ ...group, chatLinks: moved })) {
+      return Promise.reject(new Error("The chat's new id is linked to another Group."));
+    }
     if (this.hasTakenChat(group)) return Promise.reject(new ChatAlreadyLinked());
-    // Only the name, new Members, and new chats are written, as the adapter does.
+    // Only the name, new Members, new chats, and the ids of chats are written, as the adapter does.
     const newMembers = group.members.filter(
       (member) => !stored.members.some(({ id }) => id === member.id),
     );
     const members = [...stored.members, ...structuredClone(newMembers)];
     const newLinks = group.chatLinks.filter((link) => !chatLinkIn(stored, link.channel));
-    const chatLinks = [...stored.chatLinks, ...structuredClone(newLinks)];
+    const oldLinks = stored.chatLinks.map((link) => ({
+      ...link,
+      chatId: chatLinkIn(group, link.channel)?.chatId ?? link.chatId,
+    }));
+    const chatLinks = [...oldLinks, ...structuredClone(newLinks)];
     this.groups.set(group.id, { ...stored, name: group.name, members, chatLinks });
     return Promise.resolve();
   }
@@ -276,6 +286,11 @@ export class InMemoryGroups implements GroupRepository {
     // Nothing else runs here meanwhile, so there is no lock to take.
     const groupId = this.linkCodes.groupIdOf(code);
     return groupId === undefined ? Promise.resolve(undefined) : this.findById(groupId);
+  }
+
+  lockByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    return this.findByChat(channel, chatId);
   }
 
   async findByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
@@ -399,6 +414,22 @@ export class InMemoryOutbox implements NotificationOutbox {
       if (result === undefined || notification.channel !== wanted) continue;
       if (!this.acks.has(notification.id)) this.acks.set(notification.id, { result, ackedAt: now });
     }
+    return Promise.resolve();
+  }
+
+  moveToNewChatId({ channel, oldChatId, newChatId }: ChatMove): Promise<void> {
+    const wanted: string = channel;
+    this.notifications = this.notifications.map((notification) => {
+      const { id, recipient } = notification;
+      const moves =
+        notification.channel === wanted &&
+        !this.acks.has(id) &&
+        recipient.kind === 'group' &&
+        recipient.externalChatId === oldChatId;
+      return moves
+        ? { ...notification, recipient: { ...recipient, externalChatId: newChatId } }
+        : notification;
+    });
     return Promise.resolve();
   }
 

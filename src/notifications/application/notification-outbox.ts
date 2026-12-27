@@ -26,6 +26,13 @@ export interface AckBatch {
   now: Date;
 }
 
+export interface ChatMove {
+  /** The Channel whose chat it is. */
+  channel: Channel;
+  oldChatId: string;
+  newChatId: string;
+}
+
 /**
  * The Notifications that Channels deliver (ADR 0005). An acked one stays for a while, but no
  * call leases it again.
@@ -56,6 +63,12 @@ export interface NotificationOutbox {
    * already acked, also by a call at the same time, and one that the Channel doesn't have.
    */
   ack(batch: AckBatch): Promise<void>;
+  /**
+   * Gives the Channel's Notifications to a Group's chat with the old id the new one, when they are
+   * not acked. A leased one keeps its lease. One that is being acked at the same time stays acked,
+   * and keeps the old id when the ack comes first. A Notification to a User never changes.
+   */
+  moveToNewChatId(move: ChatMove): Promise<void>;
   /** Deletes every Channel's Notifications that were acked at `time` or earlier. */
   deleteAckedUntil(time: Date): Promise<void>;
 }

@@ -101,6 +101,7 @@ export async function overlapWritingGroup<First, Second>(
       lockById: (id) => groups.lockById(id),
       lockByInviteCode: (code) => groups.lockByInviteCode(code),
       lockByLinkCode: (code) => groups.lockByLinkCode(code),
+      lockByChat: (channel, chatId) => groups.lockByChat(channel, chatId),
       findById: (id) => groups.findById(id),
       findByChat: (channel, chatId) => groups.findByChat(channel, chatId),
       listForUser: (userId) => groups.listForUser(userId),
