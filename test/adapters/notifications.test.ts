@@ -9,10 +9,10 @@ import {
   type GroupRepository,
 } from '../../src/groups/application/group-repository.js';
 import { JoinGroup } from '../../src/groups/application/join-group.js';
+import { NotificationCleanup } from '../../src/notifications/adapters/notification-cleanup.js';
 import { AckNotifications } from '../../src/notifications/application/ack-notifications.js';
 import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import { LeaseNotifications } from '../../src/notifications/application/lease-notifications.js';
-import { NotificationCleanup } from '../../src/notifications/application/notification-cleanup.js';
 import {
   NOTIFICATION_OUTBOX,
   type NotificationOutbox,

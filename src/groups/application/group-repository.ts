@@ -2,7 +2,7 @@ import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { Group } from '../domain/group.js';
 
-/** Saves and loads Groups whole, with their current Members (ADR 0007). */
+/** Saves and loads Groups whole, with their current Members and their chat links (ADR 0007). */
 export interface GroupRepository {
   /**
    * Saves a new Group with its Members and its chat. Throws `ChatAlreadyLinked` when the chat has

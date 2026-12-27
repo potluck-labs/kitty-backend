@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NotificationCleanup } from '../../src/notifications/adapters/notification-cleanup.js';
 import { AckNotifications } from '../../src/notifications/application/ack-notifications.js';
 import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
-import { NotificationCleanup } from '../../src/notifications/application/notification-cleanup.js';
 import { systemClock } from '../../src/shared/clock.js';
 import { HourlyJobs } from '../../src/shared/hourly-jobs.js';
 import { countingRandom, InMemoryOutbox } from '../support/fakes.js';

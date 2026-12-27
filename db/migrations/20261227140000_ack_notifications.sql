@@ -1,7 +1,8 @@
 -- migrate:up
 
--- How delivery ended. A Channel acks each Notification once, and the first ack stays. An hourly
--- job deletes the row 30 days after its ack, because `data` holds names.
+-- How delivery ended. A Channel can ack a Notification again, but only the first ack counts, and a
+-- later one changes nothing. An hourly job deletes the row 30 days after its ack, because `data`
+-- holds names.
 ALTER TABLE notifications
   ADD COLUMN acked_at timestamptz,
   ADD COLUMN ack_result text CHECK (ack_result IN ('delivered', 'unreachable')),

@@ -4,7 +4,7 @@ import type { Notifications } from '../../database/tables.js';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Channel } from '../../shared/channel.js';
 import type {
-  AckRequest,
+  AckBatch,
   LeaseRequest,
   NotificationOutbox,
 } from '../application/notification-outbox.js';
@@ -66,7 +66,7 @@ export class KyselyNotificationOutbox implements NotificationOutbox {
     return rows.map(notificationOf).sort((a, b) => (a.id < b.id ? -1 : 1));
   }
 
-  async ack({ channel, results, now }: AckRequest): Promise<void> {
+  async ack({ channel, results, now }: AckBatch): Promise<void> {
     const ids = [...results.keys()];
     const acks = sql<{ id: string; result: string }>`
       unnest(${ids}::uuid[], ${[...results.values()]}::text[])

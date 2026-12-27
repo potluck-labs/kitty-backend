@@ -132,19 +132,18 @@ describe('renaming a Group', () => {
     await expect(rename('b'.repeat(64))).resolves.toMatchObject({ name: 'b'.repeat(64) });
   });
 
-  it('refuses a Personal Group with personal_group_restricted, after a name that breaks a rule', async () => {
-    const { rename, groups, personalGroupOfBen: groupId } = await setUp();
+  it.each(['Pocket money', 'Personal', '🏠🏠', 'b'.repeat(65)])(
+    'refuses a Personal Group with personal_group_restricted, whatever the name: "%s"',
+    async (name) => {
+      const { rename, groups, personalGroupOfBen: groupId } = await setUp();
 
-    await expect(rename('Pocket money', { groupId })).rejects.toMatchObject({
-      code: 'personal_group_restricted',
-    });
-    // Its own name is reserved, so not even a rename to that gets through.
-    await expect(rename('Personal', { groupId })).rejects.toMatchObject({
-      errors: [{ field: 'name', code: 'name_reserved' }],
-    });
+      await expect(rename(name, { groupId })).rejects.toMatchObject({
+        code: 'personal_group_restricted',
+      });
 
-    expect((await groups.findById(groupId))?.name).toBe('Personal');
-  });
+      expect((await groups.findById(groupId))?.name).toBe('Personal');
+    },
+  );
 
   it('refuses someone who is not a Member, an unknown Group, and an ended one, before the name', async () => {
     const { rename, groups, personalGroupOfBen, ana } = await setUp();

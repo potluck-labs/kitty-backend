@@ -54,8 +54,12 @@ export class CreateGroup {
       await this.users.lockUser(userId);
       const { name, isFallback, chatLink } =
         'chat' in request
-          ? await this.fromChat({ channel, ...request.chat })
+          ? {
+              ...groupNameFromTitle(request.chat.title),
+              chatLink: { channel, ...request.chat },
+            }
           : { name: request.name, isFallback: false, chatLink: null };
+      if (chatLink !== null) await this.refuseLinkedChat(chatLink);
       const group = newGroup({
         ids: { group: this.newId(), member: this.newId() },
         inviteCode: newInviteCode(this.random),
@@ -71,12 +75,9 @@ export class CreateGroup {
     });
   }
 
-  /** The name a chat gives its Group, and the link. Refuses a chat that has a link already. */
-  private async fromChat(chatLink: ChatLink) {
-    const { name, isFallback } = groupNameFromTitle(chatLink.title);
-    const linked = await this.groups.findByChat(chatLink.channel, chatLink.chatId);
+  private async refuseLinkedChat({ channel, chatId }: ChatLink): Promise<void> {
+    const linked = await this.groups.findByChat(channel, chatId);
     if (linked !== undefined) throw new ChatAlreadyLinked();
-    return { name, isFallback, chatLink };
   }
 
   private newId(): Id {
