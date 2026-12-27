@@ -128,6 +128,14 @@ export class ChatAlreadyLinked extends Conflict {
   }
 }
 
+/** The Group has a chat in this Channel already. Becomes `409 group_already_linked`. */
+export class GroupAlreadyLinked extends Conflict {
+  constructor() {
+    super('group_already_linked', 'The Group already has a chat.');
+    this.name = 'GroupAlreadyLinked';
+  }
+}
+
 /** Refuses a User who is already in as many Groups as they can be. */
 function checkRoomForAnotherGroup(currentGroups: readonly Group[]): void {
   if (currentGroups.length >= MAX_GROUPS) throw new LimitReached('user_groups');
@@ -166,6 +174,13 @@ export function groupAndMember(
   const member = group?.members.find((candidate) => candidate.userId === userId);
   if (group === undefined || member === undefined) throw new NotFound();
   return { group, member };
+}
+
+/** The Group's link to a chat in this Channel, or undefined when it has none there. */
+export function chatLinkIn(group: Group, channel: Channel): ChatLink | undefined {
+  // A string, because the lint rule sees that the only Channel always equals itself.
+  const wanted: string = channel;
+  return group.chatLinks.find((link) => link.channel === wanted);
 }
 
 /**
