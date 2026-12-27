@@ -30,5 +30,4 @@ export const UNBUILT_OPERATIONS: readonly string[] = [
   'getGroupCategoryTotals',
   'getMyCategoryTotals',
   'getGroupMemberSpending',
-  'renewNotificationLeases',
 ];
