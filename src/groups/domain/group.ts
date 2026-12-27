@@ -169,14 +169,14 @@ export function groupAndMember(
 }
 
 /**
- * The Group with another name. Throws a named error when the name breaks a rule, and then for a
- * Personal Group, which keeps the name it was made with.
+ * The Group with another name. Refuses a Personal Group, which keeps the name it was made with,
+ * whatever the new name is. Throws a named error when the name breaks a rule.
  */
 export function withName(group: Group, name: string): Group {
-  checkGroupName(name);
   if (group.personalUserId !== null) {
     throw new Conflict('personal_group_restricted', "A Personal Group can't be renamed.");
   }
+  checkGroupName(name);
   return { ...group, name };
 }
 
