@@ -12,6 +12,7 @@ import { GetGroup } from './application/get-group.js';
 import { GetInviteCode } from './application/get-invite-code.js';
 import { GROUP_REPOSITORY } from './application/group-repository.js';
 import { JoinGroup } from './application/join-group.js';
+import { LinkChat } from './application/link-chat.js';
 import { LINK_CODE_REPOSITORY } from './application/link-code-repository.js';
 import { RenameGroup } from './application/rename-group.js';
 
@@ -31,6 +32,7 @@ import { RenameGroup } from './application/rename-group.js';
     GetGroup,
     GetInviteCode,
     JoinGroup,
+    LinkChat,
     RenameGroup,
     GroupsFrontDesk,
   ],

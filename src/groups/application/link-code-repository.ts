@@ -13,6 +13,11 @@ export interface LinkCodeRepository {
    * 0012), also when that Group has ended. A use case that also locks a User does that first.
    */
   lock(code: string): Promise<LinkCode | undefined>;
+  /**
+   * Saves a Link code that `lock` found in this unit of work. When it was used is all that can
+   * have changed.
+   */
+  save(linkCode: LinkCode): Promise<void>;
 }
 
 export const LINK_CODE_REPOSITORY = Symbol('LinkCodeRepository');

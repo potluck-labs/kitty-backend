@@ -1,6 +1,4 @@
-import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DATABASE, type Database } from '../../src/database/database.js';
 import { CreateChatLinkCode } from '../../src/groups/application/create-chat-link-code.js';
 import { CreateGroup } from '../../src/groups/application/create-group.js';
 import { GetInviteCode } from '../../src/groups/application/get-invite-code.js';
@@ -12,7 +10,7 @@ import {
   LINK_CODE_REPOSITORY,
   type LinkCodeRepository,
 } from '../../src/groups/application/link-code-repository.js';
-import type { LinkCode } from '../../src/groups/domain/link-code.js';
+import { type LinkCode, usedLinkCode } from '../../src/groups/domain/link-code.js';
 import type { Id } from '../../src/shared/ids.js';
 import { systemRandom } from '../../src/shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
@@ -26,14 +24,12 @@ const ONE_HOUR_LATER = new Date('2026-12-27T10:00:00.000Z');
 /** Link codes with the real database adapters, logged in as `kitty_app`. */
 describe('Link codes against Postgres', () => {
   let backend: Backend;
-  let database: Kysely<Database>;
   let linkCodes: LinkCodeRepository;
   let nextChannelUserId = 9001;
   let now = NOW;
 
   beforeAll(async () => {
     backend = await startBackend({ clock: { now: () => now } });
-    database = backend.get(DATABASE);
     linkCodes = backend.get(LINK_CODE_REPOSITORY);
   });
 
@@ -71,6 +67,7 @@ describe('Link codes against Postgres', () => {
         await linkCodes.add(linkCode, at);
       },
       lock: (code) => linkCodes.lock(code),
+      save: (linkCode) => linkCodes.save(linkCode),
     };
     const useCase = new CreateChatLinkCode(
       backend.get<GroupRepository>(GROUP_REPOSITORY),
@@ -86,13 +83,13 @@ describe('Link codes against Postgres', () => {
     return backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(() => linkCodes.lock(code));
   }
 
-  /** Marks the code as used, which no use case does yet. */
-  async function use(code: string): Promise<void> {
-    await database
-      .updateTable('link_codes')
-      .set({ used_at: NOW })
-      .where('code', '=', code)
-      .execute();
+  /** Marks the code as used, without the chat that it would link. */
+  function use(code: string): Promise<void> {
+    return backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
+      const linkCode = await linkCodes.lock(code);
+      if (linkCode === undefined) throw new Error('There is no such Link code.');
+      await linkCodes.save(usedLinkCode(linkCode, NOW));
+    });
   }
 
   it('stores a new code, and finds it after it has expired too', async () => {
@@ -132,6 +129,15 @@ describe('Link codes against Postgres', () => {
 
     expect(await find(used)).toMatchObject({ code: used, usedAt: NOW });
     expect(await find(newer)).toMatchObject({ code: newer, usedAt: null });
+  });
+
+  it('leaves the other codes alone when one is used', async () => {
+    const { code: used } = await issue(await newGroup());
+    const { code: other } = await issue(await newGroup());
+
+    await use(used);
+
+    expect(await find(other)).toMatchObject({ usedAt: null });
   });
 
   it('finds nothing for an Invite code, or for text that is no code', async () => {

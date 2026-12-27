@@ -14,6 +14,7 @@ import {
   type FieldError,
   InviteCodeUnknown,
   LimitReached,
+  LinkCodeUnknown,
   NotFound,
   NotPermitted,
   ValidationFailed,
@@ -109,6 +110,9 @@ function problemFor(error: unknown): Problem {
   }
   if (error instanceof InviteCodeUnknown) {
     return problem(404, 'invite_code_unknown', error.message);
+  }
+  if (error instanceof LinkCodeUnknown) {
+    return problem(404, 'link_code_unknown', error.message);
   }
   if (error instanceof ChatNotLinked) {
     return problem(404, 'chat_not_linked', error.message);
