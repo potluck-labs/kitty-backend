@@ -1,4 +1,5 @@
 import { Console } from 'node:console';
+import { inspect } from 'node:util';
 import { Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
@@ -7,12 +8,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type Random, systemRandom } from '../../src/shared/random.js';
 import { callOperation } from '../support/api.js';
 import { startApp, TEST_CHANNEL_API_KEY } from '../support/app.js';
+import { contract } from '../support/contract.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
 
 /**
- * What the Log rule and `createLogger` keep out of the logs, as the flow below sends it. No log
- * line has one of these by chance, so finding one means it leaked. Amounts are in cents, and longer
- * than a process id or a duration.
+ * What the Log rule and `createLogger` keep out of the logs, as the flows below send it. No log
+ * line has one of these by chance, so finding one means it leaked, and none is part of another.
+ * Amounts are in cents, and longer than a process id or a duration.
  */
 const LISTED_VALUES = {
   telegramId: '7319024586',
@@ -29,10 +31,44 @@ const LISTED_VALUES = {
   expenseAmount: 8273645191,
   incomeAmount: 7462918353,
   transferAmount: 3918274657,
+  otherTelegramId: '8460135792',
+  otherUsername: 'bandicoot_ottilie',
+  otherFirstName: 'Ottiliana',
+  placeholderName: 'Opawilhelm',
+  groupName: 'Gezelligheim',
+  chatId: '-1002847561930',
+  chatTitle: 'Dachsbauten',
+  otherChatId: '-1009173526480',
+  otherChatTitle: 'Murmeltierhof',
+  unlinkedChatId: '-1006382914750',
+};
+
+/** The codes that the backend made in the flow, which the logs must not hold either. */
+const issuedCodes: { inviteCode?: string; linkCode?: string } = {};
+const CODE_NAMES = ['inviteCode', 'linkCode'] as const;
+
+/** The code that the backend made in the flow. It throws when the flow didn't keep it. */
+function issuedCode(name: (typeof CODE_NAMES)[number]): string {
+  const code = issuedCodes[name];
+  if (!code) throw new Error(`The flow kept no ${name}, so nothing looks for it.`);
+  return code;
+}
+
+interface Person {
+  telegramId: string;
+  username: string;
+}
+
+/** Records everything, and makes the Groups. */
+const OWNER: Person = LISTED_VALUES;
+/** Joins a Group. */
+const JOINER: Person = {
+  telegramId: LISTED_VALUES.otherTelegramId,
+  username: LISTED_VALUES.otherUsername,
 };
 
 /**
- * Every key a line of the flow may have, each with a plain value: the logger's own, and those of
+ * Every key a line of the flows may have, each with a plain value: the logger's own, and those of
  * the line about a request.
  */
 const LINE_KEYS = [
@@ -57,9 +93,41 @@ function leaksIn(lines: readonly string[]): string[] {
     .join('\n')
     .toLowerCase()
     .replace(/(?<=\d)[.,](?=\d)/g, '');
-  return Object.entries(LISTED_VALUES)
+  const codes = CODE_NAMES.map((name) => [name, issuedCode(name)] as const);
+  return [...Object.entries(LISTED_VALUES), ...codes]
     .filter(([, value]) => log.includes(String(value).toLowerCase()))
     .map(([name]) => name);
+}
+
+/** The contract's routes as the request log writes them, such as `/v1/chats/:chat_id`. */
+const ROUTES = contract.operations.map(({ path }) => path.replace(/\{(\w+)\}/g, ':$1'));
+
+/**
+ * What these log lines hold that looks like a URL, a path, or a query string, and is no route of
+ * the contract. The start of a route is fine too, since Nest logs the path of each controller.
+ */
+function urlsIn(lines: readonly string[]): string[] {
+  return lines
+    .flatMap((line) => line.match(/[^\s"{},()]*[/?][^\s"{},()]*/g) ?? [])
+    .filter((text) => !ROUTES.some((route) => `${route}/`.startsWith(text.replace(/\/?$/, '/'))));
+}
+
+/**
+ * What these log lines hold that can be a request or response body: another key, an object, or an
+ * object or list written as text. Nest logs each route as `{/v1/groups, POST}`, so a brace before
+ * a path is fine.
+ */
+function bodiesIn(lines: readonly string[]): string[] {
+  return lines.flatMap((line) =>
+    Object.entries(JSON.parse(line) as Record<string, unknown>)
+      .filter(
+        ([key, value]) =>
+          !LINE_KEYS.includes(key) ||
+          (typeof value === 'object' && value !== null) ||
+          (typeof value === 'string' && /\{(?!\/)|\[/.test(value)),
+      )
+      .map(([key, value]) => `${key}: ${JSON.stringify(value)}`),
+  );
 }
 
 /** The ways a message could write a listed value: text as it is, and an amount in cents or euros. */
@@ -103,6 +171,7 @@ describe('logs', () => {
     vi.stubGlobal('console', new Console(process.stdout, process.stderr));
     app = await startApp({ databaseUrl: await appDatabaseUrl(postgres), random });
     await recordEverything();
+    await shareGroups();
   });
 
   afterAll(async () => {
@@ -112,22 +181,35 @@ describe('logs', () => {
     await postgres.stop();
   });
 
-  /** Signs up, makes two Accounts, sets a time zone, and records one Transaction of each kind. */
-  async function recordEverything() {
-    let nextKey = 1;
-    const send = async (operationId: string, status: number, body?: object) => {
+  let nextKey = 1;
+
+  /** Sends requests from this person, each of which must get the status it is given. */
+  function sendAs({ telegramId, username }: Person) {
+    return async (
+      operationId: string,
+      status: number,
+      body?: object,
+      params: Record<string, string> = {},
+    ) => {
+      const { takesIdempotencyKey } = contract.operation(operationId);
       const response = await callOperation(app, operationId, {
+        params,
         headers: {
           Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`,
-          'Kitty-Actor': LISTED_VALUES.telegramId,
-          'Kitty-Actor-Username': LISTED_VALUES.username,
-          ...(body && { 'Idempotency-Key': `tg:${LISTED_VALUES.telegramId}:${nextKey++}` }),
+          'Kitty-Actor': telegramId,
+          'Kitty-Actor-Username': username,
+          ...(takesIdempotencyKey && { 'Idempotency-Key': `tg:${telegramId}:${nextKey++}` }),
         },
         ...(body && { body }),
       });
       expect(response.status, operationId).toBe(status);
       return response.body as unknown;
     };
+  }
+
+  /** Signs up, makes two Accounts, sets a time zone, and records one Transaction of each kind. */
+  async function recordEverything() {
+    const send = sendAs(OWNER);
 
     await send('getHealth', 200);
     await send('createUser', 201, { notice_version: 1, first_name: LISTED_VALUES.firstName });
@@ -173,6 +255,68 @@ describe('logs', () => {
     });
   }
 
+  /**
+   * The owner, who is signed up, makes a Group by name and one from a chat. Someone else signs up
+   * and joins the first one, which then gets a Placeholder Member and a chat. After that, each of
+   * these writes is refused once, and so is looking up a chat with no link.
+   */
+  async function shareGroups() {
+    const sendAsOwner = sendAs(OWNER);
+    const sendAsJoiner = sendAs(JOINER);
+    const signUp = { notice_version: 1, first_name: LISTED_VALUES.otherFirstName };
+    const chat = { chat_id: LISTED_VALUES.chatId, title: LISTED_VALUES.chatTitle };
+    const placeholder = { name: LISTED_VALUES.placeholderName };
+
+    await sendAsJoiner('createUser', 201, signUp);
+    const group = (await sendAsOwner('createGroup', 201, { name: LISTED_VALUES.groupName })) as {
+      id: string;
+    };
+    const ofGroup = { group_id: group.id };
+    await sendAsOwner('createGroup', 201, { chat });
+    const invite = await sendAsOwner('getInviteCode', 200, undefined, ofGroup);
+    issuedCodes.inviteCode = (invite as { code: string }).code;
+    const join = {
+      invite_code: issuedCode('inviteCode'),
+      first_name: LISTED_VALUES.otherFirstName,
+      last_initial: 'N',
+    };
+    await sendAsJoiner('joinGroup', 201, join);
+    await sendAsJoiner('addPlaceholderMember', 201, placeholder, ofGroup);
+    const issued = await sendAsOwner('createChatLinkCode', 201, undefined, ofGroup);
+    issuedCodes.linkCode = (issued as { code: string }).code;
+    const link = {
+      link_code: issuedCode('linkCode'),
+      chat_id: LISTED_VALUES.otherChatId,
+      title: LISTED_VALUES.otherChatTitle,
+    };
+    await sendAsJoiner('linkChat', 201, link);
+    await sendAsOwner('getChat', 200, undefined, { chat_id: LISTED_VALUES.otherChatId });
+    const pulled = await sendAsOwner('leaseNotifications', 200);
+    expect(pulled).toMatchObject([{ type: 'member_joined' }, { type: 'chat_linked' }]);
+
+    const tooLong = { name: LISTED_VALUES.groupName.repeat(6) };
+    const refusals = [
+      await sendAsJoiner('createUser', 409, signUp),
+      await sendAsOwner('createGroup', 422, tooLong),
+      await sendAsOwner('createGroup', 409, { chat }),
+      await sendAsJoiner('joinGroup', 409, join),
+      await sendAsJoiner('addPlaceholderMember', 409, placeholder, ofGroup),
+      await sendAsOwner('createChatLinkCode', 409, undefined, ofGroup),
+      await sendAsJoiner('linkChat', 409, link),
+      await sendAsOwner('getChat', 404, undefined, { chat_id: LISTED_VALUES.unlinkedChatId }),
+    ];
+    expect(refusals).toMatchObject([
+      { code: 'already_registered' },
+      { code: 'validation_failed', errors: [{ code: 'name_invalid' }] },
+      { code: 'chat_already_linked' },
+      { code: 'already_member' },
+      { code: 'name_taken' },
+      { code: 'group_already_linked' },
+      { code: 'link_code_used' },
+      { code: 'chat_not_linked' },
+    ]);
+  }
+
   it('are JSON lines', () => {
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {
@@ -183,35 +327,86 @@ describe('logs', () => {
   it('log each request by method, route, and status', () => {
     const requests = lines
       .map((line) => JSON.parse(line) as Record<string, unknown>)
-      .filter((entry) => entry.context === 'HttpRequest');
+      .filter((entry) => entry.context === 'HttpRequest')
+      .map(({ method, route, status }) => [method, route, status]);
 
     expect(requests).toEqual([
-      expect.objectContaining({ method: 'GET', route: '/health', status: 200 }),
-      expect.objectContaining({ method: 'POST', route: '/v1/users', status: 201 }),
-      expect.objectContaining({ method: 'POST', route: '/v1/me/accounts', status: 201 }),
-      expect.objectContaining({ method: 'POST', route: '/v1/me/accounts', status: 201 }),
-      expect.objectContaining({ method: 'PUT', route: '/v1/me/time-zone', status: 204 }),
-      expect.objectContaining({ method: 'GET', route: '/v1/me/directory', status: 200 }),
-      expect.objectContaining({ method: 'POST', route: '/v1/transactions', status: 201 }),
-      expect.objectContaining({ method: 'POST', route: '/v1/transactions', status: 201 }),
-      expect.objectContaining({ method: 'POST', route: '/v1/transactions', status: 201 }),
+      ['GET', '/health', 200],
+      ['POST', '/v1/users', 201],
+      ['POST', '/v1/me/accounts', 201],
+      ['POST', '/v1/me/accounts', 201],
+      ['PUT', '/v1/me/time-zone', 204],
+      ['GET', '/v1/me/directory', 200],
+      ['POST', '/v1/transactions', 201],
+      ['POST', '/v1/transactions', 201],
+      ['POST', '/v1/transactions', 201],
+      // The Group flow.
+      ['POST', '/v1/users', 201],
+      ['POST', '/v1/groups', 201],
+      ['POST', '/v1/groups', 201],
+      ['GET', '/v1/groups/:group_id/invite-code', 200],
+      ['POST', '/v1/memberships', 201],
+      ['POST', '/v1/groups/:group_id/members', 201],
+      ['POST', '/v1/groups/:group_id/chat-link-codes', 201],
+      ['POST', '/v1/chats', 201],
+      ['GET', '/v1/chats/:chat_id', 200],
+      ['GET', '/v1/notifications', 200],
+      // What it refuses.
+      ['POST', '/v1/users', 409],
+      ['POST', '/v1/groups', 422],
+      ['POST', '/v1/groups', 409],
+      ['POST', '/v1/memberships', 409],
+      ['POST', '/v1/groups/:group_id/members', 409],
+      ['POST', '/v1/groups/:group_id/chat-link-codes', 409],
+      ['POST', '/v1/chats', 409],
+      ['GET', '/v1/chats/:chat_id', 404],
     ]);
   });
 
-  it('never hold a listed value through a whole recording flow', () => {
+  it('never hold a listed value through a whole recording flow and Group flow', () => {
     expect(leaksIn(lines)).toEqual([]);
   });
 
+  it('never carry a URL', () => {
+    expect(urlsIn(lines)).toEqual([]);
+  });
+
+  it.each([
+    {
+      what: 'a path that no route matches',
+      path: `/v1/chats/${LISTED_VALUES.chatId}/nothing`,
+      status: 404,
+    },
+    {
+      what: 'a path that is badly encoded',
+      path: `/v1/chats/${LISTED_VALUES.chatId}%zz`,
+      status: 400,
+    },
+    {
+      what: 'a body that is not JSON',
+      path: '/v1/groups',
+      body: LISTED_VALUES.groupName,
+      status: 400,
+    },
+  ])('hold no listed value and no URL for $what', async ({ path, body, status }) => {
+    const flowLines = lines.length;
+
+    // Not through `callOperation`: the contract has no request like these.
+    const pending = request(app.getHttpServer())
+      .post(path)
+      .set({ Authorization: `Bearer ${TEST_CHANNEL_API_KEY}`, 'Content-Type': 'application/json' });
+    const response = await pending.send(body);
+
+    // Taken out again, so the other tests see only the lines of the flows.
+    const written = lines.splice(flowLines);
+    expect(response.status).toBe(status);
+    expect(written.length).toBeGreaterThan(0);
+    expect(leaksIn(written)).toEqual([]);
+    expect(urlsIn(written)).toEqual([]);
+  });
+
   it('never carry a request or response body', () => {
-    for (const line of lines) {
-      const fields = Object.entries(JSON.parse(line) as Record<string, unknown>);
-
-      const unexpected = fields.filter(
-        ([key, value]) => !LINE_KEYS.includes(key) || (typeof value === 'object' && value !== null),
-      );
-
-      expect(unexpected, line).toEqual([]);
-    }
+    expect(bodiesIn(lines)).toEqual([]);
   });
 
   it('mask what a request body holds when code logs one as an object', () => {
@@ -225,6 +420,53 @@ describe('logs', () => {
       amount: LISTED_VALUES.expenseAmount,
       merchant: LISTED_VALUES.merchant,
       note: LISTED_VALUES.note,
+      origin_chat_id: LISTED_VALUES.chatId,
+    });
+
+    const logged = lines.splice(flowLines);
+    expect(logged).toHaveLength(1);
+    expect(leaksIn(logged)).toEqual([]);
+  });
+
+  it('mask what the requests, responses, and headers of the Group flow hold', () => {
+    const flowLines = lines.length;
+
+    new Logger('Groups').error('Could not answer', {
+      'idempotency-key': `tg:${LISTED_VALUES.chatId}:1`,
+      invite_code: issuedCode('inviteCode'),
+      first_name: LISTED_VALUES.otherFirstName,
+      last_initial: LISTED_VALUES.otherFirstName,
+      link_code: issuedCode('linkCode'),
+      code: issuedCode('linkCode'),
+      new_chat_id: LISTED_VALUES.otherChatId,
+      chat: { chat_id: LISTED_VALUES.chatId, title: LISTED_VALUES.chatTitle },
+      members: [{ name: LISTED_VALUES.placeholderName, username: LISTED_VALUES.otherUsername }],
+      recipient: {
+        external_id: LISTED_VALUES.otherTelegramId,
+        external_chat_id: LISTED_VALUES.chatId,
+      },
+      data: { group: { name: LISTED_VALUES.groupName }, chat_title: LISTED_VALUES.otherChatTitle },
+    });
+
+    const logged = lines.splice(flowLines);
+    expect(logged).toHaveLength(1);
+    expect(leaksIn(logged)).toEqual([]);
+  });
+
+  it('mask what an object of the backend holds when code logs one', () => {
+    const flowLines = lines.length;
+
+    new Logger('Groups').error('Could not save', {
+      group: {
+        inviteCode: issuedCode('inviteCode'),
+        chatLinks: [{ chatId: LISTED_VALUES.chatId, title: LISTED_VALUES.chatTitle }],
+      },
+      linkCode: issuedCode('linkCode'),
+      firstName: LISTED_VALUES.firstName,
+      externalId: LISTED_VALUES.telegramId,
+      openingBalance: LISTED_VALUES.openingBalance,
+      timeZone: LISTED_VALUES.timeZone,
+      idempotencyKey: `tg:${LISTED_VALUES.otherChatId}:1`,
     });
 
     const logged = lines.splice(flowLines);
@@ -248,7 +490,7 @@ describe('logs', () => {
         .send({ name: 'Savings', opening_balance: 0 });
       newError = undefined;
       expect(response.status).toBe(500);
-      // Taken out again, so the other tests see only the lines of the flow.
+      // Taken out again, so the other tests see only the lines of the flows.
       const written = lines.splice(flowLines);
       const entries = written.map((line) => JSON.parse(line) as Record<string, unknown>);
       return { written, entry: entries.find(({ context }) => context === 'ProblemFilter') };
@@ -272,12 +514,16 @@ describe('logs', () => {
       for (const frame of others) expect(frame).toMatch(/^ {4}at /);
     });
 
-    it('hold no stack when its message changed after the stack was written', async () => {
+    it.each([
+      { what: 'changed', message: 'Could not record the Transaction' },
+      { what: 'was emptied', message: '' },
+      { what: 'was cut to its first line', message: 'Could not record' },
+    ])('hold no stack when its message $what after the stack was written', async ({ message }) => {
       const { written, entry } = await logged(() => {
-        const error = new Error(`Could not record\n    at ${LISTED_VALUES.note}`);
+        const error = new Error(`Could not record\n    at ${LISTED_VALUES.note} (note.ts:1:1)`);
         // Reading the stack writes it, with the message as it is now.
         expect(error.stack).toContain(LISTED_VALUES.note);
-        error.message = 'Could not record the Transaction';
+        error.message = message;
         return error;
       });
 
@@ -291,18 +537,46 @@ describe('logs', () => {
     expect(lines.join('\n')).not.toContain(TEST_CHANNEL_API_KEY);
   });
 
-  describe('would fail the test of the flow', () => {
+  describe('would fail the tests of the flows', () => {
+    /** The lines of an error with this message, taken out again, so other tests don't see them. */
+    function logged(message: string): string[] {
+      const flowLines = lines.length;
+      new Logger('Recording').error(message);
+      return lines.splice(flowLines);
+    }
+
     const written = Object.entries(LISTED_VALUES).flatMap(([name, value]) =>
       waysToWrite(value).map((text) => ({ name, text })),
     );
 
     it.each(written)('with $name in a message as $text', ({ name, text }) => {
-      const flowLines = lines.length;
+      expect(leaksIn(logged(`Could not record ${text} for the User`))).toEqual([name]);
+    });
 
-      new Logger('Recording').error(`Could not record ${text} for the User`);
+    // The backend makes the codes, so their values are known only once the flow has run.
+    it.each(CODE_NAMES)('with the %s in a message', (name) => {
+      expect(leaksIn(logged(`Could not use ${issuedCode(name)}`))).toEqual([name]);
+    });
 
-      // Taken out again, so the other tests see only the lines of the flow.
-      expect(leaksIn(lines.splice(flowLines))).toEqual([name]);
+    it.each([
+      `/v1/chats/${LISTED_VALUES.chatId}`,
+      '/v1/groups/01890a5d-ac96-774b-bcce-b302099a8057/members',
+      '/v1/me/directory?since=1',
+      'http://backend/v1/groups',
+    ])('with the URL %s in a message', (url) => {
+      expect(urlsIn(logged(`Could not answer ${url} in time`))).toEqual([url]);
+    });
+
+    const ids = { group_id: '01890a5d-ac96-774b-bcce-b302099a8057' };
+
+    it.each([
+      { what: 'a body', message: JSON.stringify(ids) },
+      { what: 'a body inside a longer message', message: `Sent ${JSON.stringify(ids)} again` },
+      { what: 'a body on several lines', message: JSON.stringify(ids, null, 2) },
+      { what: 'a body that is a list', message: `Sent ${JSON.stringify([ids.group_id])}` },
+      { what: 'a body as Node prints it', message: inspect(ids) },
+    ])('with $what as a string', ({ message }) => {
+      expect(bodiesIn(logged(message))).toEqual([`message: ${JSON.stringify(message)}`]);
     });
   });
 });

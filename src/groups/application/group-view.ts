@@ -1,6 +1,17 @@
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
-import { chatLinkIn, type Group } from '../domain/group.js';
+import { chatLinkIn, type Group, type Member } from '../domain/group.js';
+
+/** A Member, as a use case of this module returns it. */
+export interface MemberView {
+  id: Id;
+  name: string;
+  isPlaceholder: boolean;
+}
+
+export function memberView({ id, userId, name }: Member): MemberView {
+  return { id, name, isPlaceholder: userId === null };
+}
 
 /** A Group with its current Members, as a use case of this module returns it. */
 export interface GroupView {
@@ -9,7 +20,7 @@ export interface GroupView {
   isPersonal: boolean;
   /** The Group owner's Member. */
   ownerMemberId: Id;
-  members: { id: Id; name: string; isPlaceholder: boolean }[];
+  members: MemberView[];
   /** The chat linked in the Channel that asks, or `null` when there is none. */
   chat: { chatId: string; title: string } | null;
 }
@@ -25,11 +36,7 @@ export function groupView(group: Group, channel: Channel): GroupView {
     name: group.name,
     isPersonal: group.personalUserId !== null,
     ownerMemberId: owner.id,
-    members: group.members.map(({ id, userId, name }) => ({
-      id,
-      name,
-      isPlaceholder: userId === null,
-    })),
+    members: group.members.map(memberView),
     chat: chat === undefined ? null : { chatId: chat.chatId, title: chat.title },
   };
 }

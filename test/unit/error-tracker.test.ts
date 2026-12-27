@@ -1,13 +1,17 @@
 import * as Sentry from '@sentry/node';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   flushErrorTracker,
   reportError,
   scrubEvent,
   startErrorTracker,
 } from '../../src/error-tracker.js';
+import { eventsIn, fakeSentry, SENTRY_DSN } from '../support/sentry.js';
 
 const USER_ID = '01890a5d-ac96-774b-bcce-b302099a8057';
+/** Up here, because an event holds the lines of source code around each frame. */
+const GROUP_NAME = 'Gezelligheim';
+const SEVERAL_LINES = `Could not link the chat\n    at ${GROUP_NAME} (chat.ts:1:1)\nor at ${GROUP_NAME}`;
 
 describe('scrubEvent', () => {
   it('keeps only the internal User id of the user', () => {
@@ -41,17 +45,22 @@ describe('scrubEvent', () => {
     expect(event.request).toEqual({ method: 'POST' });
   });
 
-  it("keeps an exception's type and stack, but not its message, which can quote a request", () => {
-    const event = scrubEvent({
+  describe('with an exception', () => {
+    const message = 'Could not sign up Zebulonia';
+    const event: Sentry.ErrorEvent = {
       type: undefined,
-      exception: {
-        values: [
-          { type: 'Error', value: 'Could not sign up Zebulonia', stacktrace: { frames: [] } },
-        ],
-      },
+      exception: { values: [{ type: 'Error', value: message, stacktrace: { frames: [] } }] },
+    };
+
+    it('keeps its type and stack, but not its message, which can quote a request', () => {
+      const { exception } = scrubEvent(event, { originalException: new Error(message) });
+
+      expect(exception?.values).toEqual([{ type: 'Error', stacktrace: { frames: [] } }]);
     });
 
-    expect(event.exception?.values).toEqual([{ type: 'Error', stacktrace: { frames: [] } }]);
+    it('keeps only its type without the error itself, since the stack can quote its message', () => {
+      expect(scrubEvent(event).exception?.values).toEqual([{ type: 'Error' }]);
+    });
   });
 
   it('drops the message, log entry, extra data, and tags, which can quote anything', () => {
@@ -85,24 +94,96 @@ describe('scrubEvent', () => {
   });
 });
 
-describe('startErrorTracker', () => {
-  afterEach(async () => {
+describe('a reported error', () => {
+  const { sent, transport } = fakeSentry();
+
+  beforeAll(() => {
+    startErrorTracker({ dsn: SENTRY_DSN, transport });
+  });
+
+  afterAll(async () => {
     await Sentry.close();
   });
 
-  it('sends nothing when no DSN is set', async () => {
-    const sent: unknown[] = [];
+  /** What leaves for Sentry when the backend reports this error. */
+  async function sentFor(error: unknown): Promise<string[]> {
+    sent.length = 0;
+    reportError(error);
+    await flushErrorTracker();
+    return [...sent];
+  }
 
-    startErrorTracker({
-      dsn: undefined,
-      transport: () => ({
-        send: (envelope) => {
-          sent.push(envelope);
-          return Promise.resolve({ statusCode: 200 });
-        },
-        flush: () => Promise.resolve(true),
-      }),
-    });
+  /** An error whose message became `message` after its stack was written. */
+  function changedTo(message: string): Error {
+    const error = new Error(SEVERAL_LINES);
+    // Reading the stack writes it, with the message as it is now.
+    expect(error.stack).toContain(GROUP_NAME);
+    error.message = message;
+    return error;
+  }
+
+  function withErrorAndSuppressed(): Error {
+    const outer = new Error('Could not close the connection');
+    return Object.assign(outer, { error: new Error('Closed'), suppressed: changedTo('') });
+  }
+
+  function withItselfAsCause(): Error {
+    const error = changedTo('');
+    error.cause = error;
+    return error;
+  }
+
+  it.each([
+    { what: 'a message with several lines', error: () => new Error(SEVERAL_LINES) },
+    { what: 'a message that changed', error: () => changedTo('Could not link') },
+    { what: 'a message that was emptied', error: () => changedTo('') },
+    {
+      what: 'a message that was cut to its first line',
+      error: () => changedTo('Could not link the chat'),
+    },
+    {
+      what: 'the cause of its cause',
+      error: () => new Error('Outer', { cause: new Error('Middle', { cause: changedTo('') }) }),
+    },
+    {
+      what: 'one of the errors of an AggregateError',
+      error: () => new AggregateError([new Error('First'), changedTo('')], 'Several failed'),
+    },
+    {
+      what: 'the cause of one of the errors of an AggregateError',
+      error: () => new AggregateError([new Error('First', { cause: changedTo('') })], 'Failed'),
+    },
+    { what: 'an error that another one suppressed', error: withErrorAndSuppressed },
+    { what: 'an error that is its own cause', error: withItselfAsCause },
+    { what: 'an error inside a thrown object', error: () => ({ reason: changedTo('') }) },
+  ])('sends no line of a message as a frame for $what', async ({ error }) => {
+    const envelopes = await sentFor(error());
+
+    expect(eventsIn(envelopes)).toHaveLength(1);
+    expect(envelopes.join('\n')).not.toContain(GROUP_NAME);
+  });
+
+  it('sends the frames of an error with one line, and of its cause', async () => {
+    const envelopes = await sentFor(new Error('Outer', { cause: new TypeError('Inner') }));
+
+    const thisFile = expect.stringContaining('error-tracker.test') as string;
+    const frames = expect.arrayContaining([
+      expect.objectContaining({ filename: thisFile }),
+    ]) as Sentry.StackFrame[];
+    expect(eventsIn(envelopes).map(({ exception }) => exception?.values)).toEqual([
+      [
+        expect.objectContaining({ type: 'TypeError', stacktrace: { frames } }),
+        expect.objectContaining({ type: 'Error', stacktrace: { frames } }),
+      ],
+    ]);
+  });
+});
+
+describe('startErrorTracker', () => {
+  it('sends nothing when no DSN is set', async () => {
+    const { sent, transport } = fakeSentry();
+
+    startErrorTracker({ dsn: undefined, transport });
     reportError(new Error('Something broke'));
     await flushErrorTracker();
 

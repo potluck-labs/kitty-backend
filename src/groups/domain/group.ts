@@ -311,12 +311,48 @@ export function withPlaceholderMember(
 ): { group: Group; member: PlaceholderMember } {
   refusePersonalGroup(group, 'A Personal Group has only one Member.');
   const nameKey = typedMemberNameKey(name);
-  if (group.members.some((member) => member.nameKey === nameKey)) {
-    throw new Conflict('name_taken', 'Another Member of the Group has a name that matches.');
-  }
+  checkMemberNameIsFree(nameKey, group.members);
   checkRoomForAnotherMember(group);
   const member = { id, userId: null, untrackedMoneyId, name, nameKey };
   return { group: { ...group, members: [...group.members, member] }, member };
+}
+
+export interface MemberRename {
+  /** The User who renames the Member, who is a current Member of the Group. */
+  readonly userId: Id;
+  readonly memberId: Id;
+  /** The name as the User typed it. */
+  readonly name: string;
+}
+
+/**
+ * The Group with another name for one of its Members. A User renames only themselves, and any
+ * Member renames a Placeholder Member. Throws `NotFound` when the Group has no such Member,
+ * `NotPermitted` for another User's, and then a named error when the name breaks a rule or is
+ * taken. The Member's own name now doesn't count as taken, so "Ben" can become "BEN".
+ */
+export function withMemberName(
+  group: Group,
+  { userId, memberId, name }: MemberRename,
+): { group: Group; member: Member } {
+  const found = group.members.find(({ id }) => id === memberId);
+  if (found === undefined) throw new NotFound();
+  if (found.userId !== null && found.userId !== userId) throw new NotPermitted();
+  const nameKey = typedMemberNameKey(name);
+  checkMemberNameIsFree(
+    nameKey,
+    group.members.filter((other) => other !== found),
+  );
+  const member = { ...found, name, nameKey };
+  const members = group.members.map((other) => (other === found ? member : other));
+  return { group: { ...group, members }, member };
+}
+
+/** Refuses a name whose match key one of these Members has. */
+function checkMemberNameIsFree(nameKey: string, members: readonly Member[]): void {
+  if (members.some((member) => member.nameKey === nameKey)) {
+    throw new Conflict('name_taken', 'Another Member of the Group has a name that matches.');
+  }
 }
 
 /** Refuses one more Member in a Group that is full. Placeholder Members count too. */

@@ -6,8 +6,9 @@ import { CreateChatLinkCode } from '../../application/create-chat-link-code.js';
 import { CreateGroup } from '../../application/create-group.js';
 import { GetGroup } from '../../application/get-group.js';
 import { GetInviteCode } from '../../application/get-invite-code.js';
-import type { GroupView } from '../../application/group-view.js';
+import type { GroupView, MemberView } from '../../application/group-view.js';
 import { RenameGroup } from '../../application/rename-group.js';
+import { RenameMember } from '../../application/rename-member.js';
 import { storableText } from './storable-text.js';
 
 /** The body of `POST /v1/groups`. The request check has held it to one of its two forms. */
@@ -17,8 +18,9 @@ type CreateGroupRequest =
   | { chat: { chat_id: string; title: string } };
 
 /**
- * The body of `PATCH /v1/groups/{group_id}` and of `POST /v1/groups/{group_id}/members`. The
- * request check has held it to `NameRequest`.
+ * The body of `PATCH /v1/groups/{group_id}`, `POST /v1/groups/{group_id}/members`, and
+ * `PATCH /v1/groups/{group_id}/members/{member_id}`. The request check has held it to
+ * `NameRequest`.
  */
 interface NameRequest {
   name: string;
@@ -26,7 +28,8 @@ interface NameRequest {
 
 /**
  * `/v1/groups`: makes a Group for the acting User, reads or renames one they are a Member of, reads
- * its Invite code, issues Link codes for it, and adds Placeholder Members to it.
+ * its Invite code, issues Link codes for it, adds Placeholder Members to it, and renames its
+ * Members.
  */
 @Controller('v1/groups')
 export class GroupsController {
@@ -37,6 +40,7 @@ export class GroupsController {
     private readonly renameGroup: RenameGroup,
     private readonly createChatLinkCode: CreateChatLinkCode,
     private readonly addPlaceholderMember: AddPlaceholderMember,
+    private readonly renameMember: RenameMember,
   ) {}
 
   @Post()
@@ -112,13 +116,28 @@ export class GroupsController {
     @Param('group_id') groupId: Id,
     @Body() body: NameRequest,
   ) {
-    const { id, name } = await this.addPlaceholderMember.execute({
-      userId,
-      groupId,
-      name: body.name,
-    });
-    return { id, name, is_placeholder: true };
+    return memberBody(
+      await this.addPlaceholderMember.execute({ userId, groupId, name: body.name }),
+    );
   }
+
+  @Patch(':group_id/members/:member_id')
+  @NeedsUser()
+  async changeMemberName(
+    @ActingUser() userId: Id,
+    @Param('group_id') groupId: Id,
+    @Param('member_id') memberId: Id,
+    @Body() body: NameRequest,
+  ) {
+    return memberBody(
+      await this.renameMember.execute({ userId, groupId, memberId, name: body.name }),
+    );
+  }
+}
+
+/** The contract's `GroupMember`. */
+function memberBody({ id, name, isPlaceholder }: MemberView) {
+  return { id, name, is_placeholder: isPlaceholder };
 }
 
 /** The contract's `Group`. */
@@ -128,11 +147,7 @@ function groupBody(group: GroupView) {
     name: group.name,
     is_personal: group.isPersonal,
     owner_member_id: group.ownerMemberId,
-    members: group.members.map((member) => ({
-      id: member.id,
-      name: member.name,
-      is_placeholder: member.isPlaceholder,
-    })),
+    members: group.members.map(memberBody),
     chat: group.chat === null ? null : { chat_id: group.chat.chatId, title: group.chat.title },
   };
 }

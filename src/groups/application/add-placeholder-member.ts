@@ -6,6 +6,7 @@ import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
 import { groupOfMember, withPlaceholderMember } from '../domain/group.js';
 import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
+import { type MemberView, memberView } from './group-view.js';
 
 export interface AddPlaceholderMemberRequest {
   /** The User who adds them, who can be any current Member. */
@@ -26,11 +27,7 @@ export class AddPlaceholderMember {
     @Inject(RANDOM) private readonly random: Random,
   ) {}
 
-  execute({
-    userId,
-    groupId,
-    name,
-  }: AddPlaceholderMemberRequest): Promise<{ id: Id; name: string }> {
+  execute({ userId, groupId, name }: AddPlaceholderMemberRequest): Promise<MemberView> {
     return this.unitOfWork.allOrNothing(async () => {
       const found = groupOfMember(await this.groups.lockById(groupId), userId);
       const { group, member } = withPlaceholderMember(found, {
@@ -43,7 +40,7 @@ export class AddPlaceholderMember {
         memberId: member.id,
         accountId: member.untrackedMoneyId,
       });
-      return { id: member.id, name: member.name };
+      return memberView(member);
     });
   }
 }
