@@ -2,7 +2,13 @@ import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
 import { cutToNameLength, validNameKey } from '../../shared/name-rules.js';
-import { Conflict, LimitReached, NotFound, ValidationFailed } from '../../shared/refusals.js';
+import {
+  Conflict,
+  LimitReached,
+  NotFound,
+  NotPermitted,
+  ValidationFailed,
+} from '../../shared/refusals.js';
 import { canBeStoredAsSent } from '../../shared/stored-text.js';
 
 /** The name every Personal Group gets. The contract reserves it. */
@@ -171,9 +177,24 @@ export function groupAndMember(
   group: Group | undefined,
   userId: Id,
 ): { group: Group; member: Member } {
-  const member = group?.members.find((candidate) => candidate.userId === userId);
+  const member = group && memberOf(group, userId);
   if (group === undefined || member === undefined) throw new NotFound();
   return { group, member };
+}
+
+/**
+ * The Member who links a chat to the Group. Any current Member can. Throws `NotPermitted` for
+ * anyone else, and not `NotFound`, because the Link code already told them that there is a Group.
+ */
+export function memberWhoLinks(group: Group, userId: Id): Member {
+  const member = memberOf(group, userId);
+  if (member === undefined) throw new NotPermitted();
+  return member;
+}
+
+/** The User's own Member in the Group, or undefined when they are no current Member of it. */
+function memberOf(group: Group, userId: Id): Member | undefined {
+  return group.members.find((member) => member.userId === userId);
 }
 
 /** The Group's link to a chat in this Channel, or undefined when it has none there. */

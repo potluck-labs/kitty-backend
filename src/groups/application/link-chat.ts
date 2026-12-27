@@ -3,10 +3,10 @@ import { NotificationsFrontDesk } from '../../notifications/application/front-de
 import type { Channel } from '../../shared/channel.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import type { Id } from '../../shared/ids.js';
-import { LinkCodeUnknown, NotPermitted } from '../../shared/refusals.js';
+import { LinkCodeUnknown } from '../../shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { ChatAlreadyLinked, withChatLink } from '../domain/group.js';
+import { ChatAlreadyLinked, memberWhoLinks, withChatLink } from '../domain/group.js';
 import { usedLinkCode } from '../domain/link-code.js';
 import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
 import { LINK_CODE_REPOSITORY, type LinkCodeRepository } from './link-code-repository.js';
@@ -45,8 +45,7 @@ export class LinkChat {
       // The Group has ended.
       if (found === undefined) throw new LinkCodeUnknown();
       const used = usedLinkCode(linkCode, this.clock.now());
-      const member = found.members.find((candidate) => candidate.userId === userId);
-      if (member === undefined) throw new NotPermitted();
+      const member = memberWhoLinks(found, userId);
       // The chat's link comes before the Group's own, as the contract orders the refusals.
       const linked = await this.groups.findByChat(channel, chatId);
       if (linked !== undefined) throw new ChatAlreadyLinked();
