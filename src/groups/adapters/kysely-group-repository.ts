@@ -1,17 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import type { Selectable } from 'kysely';
-import type { Groups } from '../../database/tables.js';
+import type { Groups, Members } from '../../database/tables.js';
 import { isUniqueViolation } from '../../database/errors.js';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { canBeStoredAsSent } from '../../shared/stored-text.js';
 import type { GroupRepository } from '../application/group-repository.js';
-import { ChatAlreadyLinked, chatLinkIn, type Group } from '../domain/group.js';
+import { ChatAlreadyLinked, chatLinkIn, type Group, type Member } from '../domain/group.js';
 
 type GroupRow = Pick<Selectable<Groups>, 'id' | 'name' | 'owner_user_id' | 'personal_user_id'> & {
   invite_code: string | null;
 };
+
+type MemberRow = Pick<
+  Selectable<Members>,
+  'id' | 'user_id' | 'untracked_money_id' | 'name' | 'name_key'
+>;
 
 /**
  * Groups in `groups`, with their Members in `members`, their codes in `invite_codes`, and their
@@ -171,6 +176,8 @@ export class KyselyGroupRepository implements GroupRepository {
           id: member.id,
           group_id: group.id,
           user_id: member.userId,
+          // The key to the Account is checked at commit (local ADR 0003).
+          untracked_money_id: member.userId === null ? member.untrackedMoneyId : null,
           name: member.name,
           name_key: member.nameKey,
         })),
@@ -235,7 +242,7 @@ export class KyselyGroupRepository implements GroupRepository {
     const members = await this.database
       .get()
       .selectFrom('members')
-      .select(['id', 'group_id', 'user_id', 'name', 'name_key'])
+      .select(['id', 'group_id', 'user_id', 'untracked_money_id', 'name', 'name_key'])
       .where('group_id', 'in', groupIds)
       .where('left_at', 'is', null)
       .orderBy('id')
@@ -254,14 +261,7 @@ export class KyselyGroupRepository implements GroupRepository {
       ownerUserId: row.owner_user_id,
       personalUserId: row.personal_user_id,
       inviteCode: row.invite_code,
-      members: members
-        .filter((member) => member.group_id === row.id)
-        .map((member) => ({
-          id: member.id,
-          userId: member.user_id,
-          name: member.name,
-          nameKey: member.name_key,
-        })),
+      members: members.filter((member) => member.group_id === row.id).map(memberOf),
       chatLinks: links
         .filter((link) => link.group_id === row.id)
         .map((link) => ({
@@ -271,4 +271,13 @@ export class KyselyGroupRepository implements GroupRepository {
         })),
     }));
   }
+}
+
+/** The User Member or Placeholder Member of this row. */
+function memberOf(row: MemberRow): Member {
+  const named = { id: row.id, name: row.name, nameKey: row.name_key };
+  if (row.user_id !== null) return { ...named, userId: row.user_id };
+  // A check on the table allows no such row, so this is a bug in the backend.
+  if (row.untracked_money_id === null) throw new Error('A Member has no User and no Account.');
+  return { ...named, userId: null, untrackedMoneyId: row.untracked_money_id };
 }

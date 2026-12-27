@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { PrivacyNotice } from '../domain/privacy-notice.js';
-import { noticeToAccept } from '../domain/user.js';
+import { newUntrackedMoney, noticeToAccept } from '../domain/user.js';
 import { lockActingUser } from './acting-user.js';
 import { KeepUsername, type KeepUsernameRequest } from './keep-username.js';
 import { PRIVACY_NOTICES } from './privacy-notices.js';
@@ -74,6 +74,16 @@ export class UsersFrontDesk {
    */
   async lockUser(userId: Id): Promise<void> {
     await lockActingUser(this.users, userId);
+  }
+
+  /**
+   * Adds a Placeholder Member's own Untracked money (ADR 0012), which no User ever sees. The
+   * caller picks its id, because the Member's row names it (local ADR 0003). Call this after the
+   * Member is saved, in the same unit of work.
+   */
+  addPlaceholderUntrackedMoney(request: { memberId: Id; accountId: Id }): Promise<void> {
+    const untrackedMoney = newUntrackedMoney(request.accountId);
+    return this.users.addPlaceholderUntrackedMoney(request.memberId, untrackedMoney);
   }
 
   /**

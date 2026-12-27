@@ -11,7 +11,8 @@ export interface CurrentGroup {
   id: Id;
   name: string;
   isPersonal: boolean;
-  members: { id: Id; userId: Id; name: string }[];
+  /** Only a Placeholder Member has a `null` User. */
+  members: { id: Id; userId: Id | null; name: string }[];
   /** The Channels in which a chat is linked to it. */
   chatChannels: Channel[];
 }

@@ -34,6 +34,7 @@ export interface SenderGroup {
 
 export interface GroupMember {
   readonly id: Id;
-  readonly userId: Id;
+  /** `null` for a Placeholder Member, who has no User. */
+  readonly userId: Id | null;
   readonly name: string;
 }

@@ -1,6 +1,6 @@
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
-import type { User } from '../domain/user.js';
+import type { Account, User } from '../domain/user.js';
 
 /** Saves and loads Users whole (ADR 0007). */
 export interface UserRepository {
@@ -48,6 +48,11 @@ export interface UserRepository {
    * not in the map.
    */
   channelUserIdsOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>>;
+  /**
+   * Saves the Untracked money of a Placeholder Member, which the groups module saved before in
+   * the same unit of work. No User has this Account, so no `User` here ever does.
+   */
+  addPlaceholderUntrackedMoney(memberId: Id, untrackedMoney: Account): Promise<void>;
   /** The id of the User who has this Channel identity, if any. */
   idOfChannelIdentity(channel: Channel, channelUserId: string): Promise<Id | undefined>;
 }

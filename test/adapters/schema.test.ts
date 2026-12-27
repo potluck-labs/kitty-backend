@@ -101,6 +101,19 @@ describe('the schema', () => {
           .execute(),
       ).rejects.toThrow(/permission denied for table accounts/);
     });
+
+    it.each([
+      ['accounts', 'user_id'],
+      ['accounts', 'placeholder_member_id'],
+      ['books', 'user_id'],
+      ['books', 'placeholder_member_id'],
+      ['members', 'user_id'],
+      ['members', 'untracked_money_id'],
+    ])("can't change who a row belongs to: %s.%s", async (table, column) => {
+      const change = sql`update ${sql.table(table)} set ${sql.ref(column)} = null`;
+
+      await expect(change.execute(app)).rejects.toThrow(`permission denied for table ${table}`);
+    });
   });
 
   it('gives kitty_owner every table', async () => {
@@ -418,6 +431,165 @@ describe('the schema', () => {
       expect(await linkAtOnce([groupId, '-1002'], [groupId, '-1003'])).toMatchObject(refused);
       await expect(linkChat(app, groupId, '-1003')).rejects.toMatchObject(refused);
     });
+  });
+
+  describe('Placeholder Members', () => {
+    it('takes one with its own Untracked money', async () => {
+      const groupId = await addGroup((await signUp()).userId, 'Ana');
+
+      await expect(addPlaceholderMember({ groupId })).resolves.toBeDefined();
+    });
+
+    it('refuses a Member with neither a User nor Untracked money', async () => {
+      const groupId = await addGroup((await signUp()).userId, 'Ana');
+
+      await expect(insertMember(app, { groupId })).rejects.toMatchObject({
+        constraint: 'members_user_or_placeholder',
+      });
+    });
+
+    it('refuses a Member with both a User and Untracked money', async () => {
+      const groupId = await addGroup((await signUp()).userId, 'Ana');
+      const ben = await signUp();
+
+      await expect(
+        insertMember(app, {
+          groupId,
+          userId: ben.userId,
+          untrackedMoneyId: ben.untrackedMoneyId,
+        }),
+      ).rejects.toMatchObject({ constraint: 'members_user_or_placeholder' });
+    });
+
+    it('refuses one whose Untracked money is missing or belongs to someone else', async () => {
+      const ana = await signUp();
+      const groupId = await addGroup(ana.userId, 'Ana');
+      const dad = await addPlaceholderMember({ groupId });
+      const refused = { constraint: 'members_untracked_money_fkey' };
+
+      for (const untrackedMoneyId of [uuidv7(), ana.untrackedMoneyId, dad.untrackedMoneyId]) {
+        await expect(
+          insertMember(app, { groupId, name: 'Mum', untrackedMoneyId }),
+        ).rejects.toMatchObject(refused);
+      }
+    });
+
+    it("refuses a name that matches a User Member's", async () => {
+      const groupId = await addGroup((await signUp()).userId, 'Ana');
+
+      await expect(addPlaceholderMember({ groupId, name: 'ANA' })).rejects.toMatchObject({
+        constraint: 'members_name_key',
+      });
+    });
+
+    it('refuses a second Account for one', async () => {
+      const groupId = await addGroup((await signUp()).userId, 'Ana');
+      const { memberId } = await addPlaceholderMember({ groupId });
+
+      await expect(insertUntrackedMoney(app, { memberId })).rejects.toMatchObject({
+        constraint: 'accounts_one_per_placeholder_member',
+      });
+    });
+
+    it('refuses an Account that belongs to no one, or to a User and a Placeholder Member', async () => {
+      const ana = await signUp();
+      const refused = { constraint: 'accounts_one_owner' };
+
+      await expect(insertUntrackedMoney(app, {})).rejects.toMatchObject(refused);
+      await expect(
+        insertUntrackedMoney(app, { userId: ana.userId, memberId: ana.memberId }),
+      ).rejects.toMatchObject(refused);
+    });
+
+    it('takes one Book for one, and refuses a Book with no owner or two', async () => {
+      const ana = await signUp();
+      const groupId = await addGroup(ana.userId, 'Ana');
+      const { memberId } = await addPlaceholderMember({ groupId });
+      const addBook = (owner: { user_id?: string; placeholder_member_id?: string }) =>
+        app
+          .insertInto('books')
+          .values({ id: uuidv7(), ...owner })
+          .execute();
+      const refused = { constraint: 'books_one_owner' };
+
+      await expect(addBook({})).rejects.toMatchObject(refused);
+      await expect(
+        addBook({ user_id: ana.userId, placeholder_member_id: memberId }),
+      ).rejects.toMatchObject(refused);
+      await expect(addBook({ placeholder_member_id: memberId })).resolves.toBeDefined();
+      await expect(addBook({ placeholder_member_id: memberId })).rejects.toMatchObject({
+        constraint: 'books_one_per_placeholder_member',
+      });
+    });
+
+    it('refuses one as the Group owner', async () => {
+      const ana = await signUp();
+      /** A Group whose only Member is a Placeholder Member. */
+      const addGroupOf = (ownerUserId: string | null) =>
+        app.transaction().execute(async (trx) => {
+          const groupId = uuidv7();
+          await sql`insert into groups (id, name, owner_user_id)
+            values (${groupId}, 'Flat 3B', ${ownerUserId})`.execute(trx);
+          await addPlaceholderMember({ groupId }, trx);
+        });
+
+      await expect(addGroupOf(null)).rejects.toMatchObject({ column: 'owner_user_id' });
+      await expect(addGroupOf(ana.userId)).rejects.toMatchObject({
+        constraint: 'groups_owner_is_a_member',
+      });
+    });
+
+    /** A Placeholder Member with its Untracked money, in its own transaction unless it gets one. */
+    async function addPlaceholderMember(
+      { groupId, name = 'Dad' }: { groupId: string; name?: string },
+      inTransaction?: Kysely<Database>,
+    ): Promise<{ memberId: string; untrackedMoneyId: string }> {
+      const untrackedMoneyId = uuidv7();
+      const write = async (trx: Kysely<Database>) => {
+        const memberId = await insertMember(trx, { groupId, name, untrackedMoneyId });
+        await insertUntrackedMoney(trx, { id: untrackedMoneyId, memberId });
+        return { memberId, untrackedMoneyId };
+      };
+      return inTransaction ? write(inTransaction) : app.transaction().execute(write);
+    }
+
+    async function insertMember(
+      db: Kysely<Database>,
+      row: { groupId: string; name?: string; userId?: string; untrackedMoneyId?: string },
+    ): Promise<string> {
+      const { groupId, name = 'Dad', userId = null, untrackedMoneyId = null } = row;
+      const id = uuidv7();
+      await db
+        .insertInto('members')
+        .values({
+          id,
+          group_id: groupId,
+          user_id: userId,
+          untracked_money_id: untrackedMoneyId,
+          name,
+          name_key: matchKey(name),
+        })
+        .execute();
+      return id;
+    }
+
+    async function insertUntrackedMoney(
+      db: Kysely<Database>,
+      row: { id?: string; userId?: string; memberId?: string },
+    ): Promise<void> {
+      const { id = uuidv7(), userId = null, memberId = null } = row;
+      await db
+        .insertInto('accounts')
+        .values({
+          id,
+          user_id: userId,
+          placeholder_member_id: memberId,
+          // Not "Untracked", because a User has an Account with that name already.
+          name: 'Money',
+          name_key: 'money',
+        })
+        .execute();
+    }
   });
 
   describe('Notifications', () => {

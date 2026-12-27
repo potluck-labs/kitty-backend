@@ -25,8 +25,11 @@ export function groupView(group: Group, channel: Channel): GroupView {
     name: group.name,
     isPersonal: group.personalUserId !== null,
     ownerMemberId: owner.id,
-    // Every Member is a User until Groups can have Placeholder Members.
-    members: group.members.map(({ id, name }) => ({ id, name, isPlaceholder: false })),
+    members: group.members.map(({ id, userId, name }) => ({
+      id,
+      name,
+      isPlaceholder: userId === null,
+    })),
     chat: chat === undefined ? null : { chatId: chat.chatId, title: chat.title },
   };
 }

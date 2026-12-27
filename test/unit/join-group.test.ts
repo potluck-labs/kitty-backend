@@ -102,6 +102,18 @@ function withMember(group: Group, userId: Id): Group {
   return { ...group, members: [...group.members, member] };
 }
 
+/** The same Group with a Placeholder Member of this name. */
+function withPlaceholderMember(group: Group, name: string): Group {
+  const member = {
+    id: `${group.id}-placeholder`,
+    userId: null,
+    untrackedMoneyId: `${group.id}-placeholder-untracked`,
+    name,
+    nameKey: matchKey(name),
+  };
+  return { ...group, members: [...group.members, member] };
+}
+
 /** This many names that don't match each other. */
 function names(count: number): string[] {
   return Array.from({ length: count }, (_, index) => `Person ${index}`);
@@ -207,6 +219,29 @@ describe('joining a Group', () => {
     });
     expect((await groups.findById('full'))?.members).toHaveLength(50);
     await expect(join({})).resolves.toMatchObject({ warnings: [] });
+  });
+
+  it('counts a Placeholder Member to the 50 Members', async () => {
+    const { join, groups } = await setUp();
+    await groups.add(withPlaceholderMember(groupOf(names(49)), 'Dad'));
+
+    await expect(join({})).rejects.toMatchObject({
+      code: 'limit_reached',
+      limit: 'group_members',
+    });
+  });
+
+  it("avoids a Placeholder Member's name, and writes no Notification for it", async () => {
+    const { join, groups, outbox, signUpAs } = await setUp();
+    const ana = await signUpAs('1001', 'Ana');
+    await groups.add(withPlaceholderMember(withMember(groupOf(['Owner']), ana), 'Ben'));
+
+    const { member } = await join({ lastInitial: 'N' });
+
+    expect(member.name).toBe('Ben N.');
+    expect(outbox.all().map(({ recipient }) => recipient)).toEqual([
+      { kind: 'user', userId: ana, externalId: '1001' },
+    ]);
   });
 
   it('warns with same_group_name when another current Group of the sender matches', async () => {

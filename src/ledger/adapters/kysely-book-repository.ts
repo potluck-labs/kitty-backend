@@ -37,23 +37,27 @@ export class KyselyBookRepository implements BookRepository {
 
   /** The Book of a User who has one. */
   private bookOf(db: Kysely<Database>, userId: Id): Promise<Book> {
-    return db
-      .selectFrom('books')
-      .innerJoin('ledger_accounts as opening_balance', 'opening_balance.book_id', 'books.id')
-      .innerJoin('ledger_accounts as income', 'income.book_id', 'books.id')
-      .innerJoin('ledger_accounts as correction', 'correction.book_id', 'books.id')
-      .where('books.user_id', '=', userId)
-      .where('opening_balance.kind', '=', 'opening_balance')
-      .where('income.kind', '=', 'income')
-      .where('correction.kind', '=', 'correction')
-      .select([
-        'books.id',
-        'books.user_id as userId',
-        'opening_balance.id as openingBalanceLedgerAccountId',
-        'income.id as incomeLedgerAccountId',
-        'correction.id as correctionLedgerAccountId',
-      ])
-      .executeTakeFirstOrThrow();
+    return (
+      db
+        .selectFrom('books')
+        .innerJoin('ledger_accounts as opening_balance', 'opening_balance.book_id', 'books.id')
+        .innerJoin('ledger_accounts as income', 'income.book_id', 'books.id')
+        .innerJoin('ledger_accounts as correction', 'correction.book_id', 'books.id')
+        .where('books.user_id', '=', userId)
+        .where('opening_balance.kind', '=', 'opening_balance')
+        .where('income.kind', '=', 'income')
+        .where('correction.kind', '=', 'correction')
+        .select([
+          'books.id',
+          'books.user_id as userId',
+          'opening_balance.id as openingBalanceLedgerAccountId',
+          'income.id as incomeLedgerAccountId',
+          'correction.id as correctionLedgerAccountId',
+        ])
+        // Only a Placeholder Member's Book has no User, and this one was found by its User.
+        .$narrowType<{ userId: Id }>()
+        .executeTakeFirstOrThrow()
+    );
   }
 
   async addOpening(opening: AccountOpening): Promise<void> {

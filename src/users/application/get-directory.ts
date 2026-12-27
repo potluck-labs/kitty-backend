@@ -63,7 +63,9 @@ export class GetDirectory {
     const user = await findActingUser(this.users, userId);
     const groups = await this.groups.currentGroupsOf(userId);
     // One lookup for the Members of every Group, not one for each Member.
-    const memberUserIds = groups.flatMap(({ members }) => members.map((member) => member.userId));
+    const memberUserIds = groups
+      .flatMap(({ members }) => members.map((member) => member.userId))
+      .filter((memberUserId) => memberUserId !== null);
     const usernames = await this.users.usernamesOf([...new Set(memberUserIds)], channel);
 
     return {
@@ -94,10 +96,9 @@ export class GetDirectory {
       members: group.members.map((member) => ({
         id: member.id,
         name: member.name,
-        username: asked.usernames.get(member.userId) ?? null,
+        username: member.userId === null ? null : (asked.usernames.get(member.userId) ?? null),
         isMe: member.userId === asked.userId,
-        // Every Member is a User until Groups can have Placeholder Members.
-        isPlaceholder: false,
+        isPlaceholder: member.userId === null,
       })),
       categories: await this.ledger.categoriesOf(group.id),
     };

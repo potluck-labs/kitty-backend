@@ -52,6 +52,33 @@ describe('reading a Group', () => {
     });
   });
 
+  it('marks a Placeholder Member', async () => {
+    const { groups, get } = await setUp();
+    await groups.add({
+      id: 'home',
+      name: 'Home',
+      ownerUserId: 'ana',
+      personalUserId: null,
+      inviteCode: 'home-code',
+      chatLinks: [],
+      members: [
+        { id: 'ana-in-home', userId: 'ana', name: 'Ana', nameKey: 'ana' },
+        {
+          id: 'dad-in-home',
+          userId: null,
+          untrackedMoneyId: 'dad-untracked',
+          name: 'Dad',
+          nameKey: 'dad',
+        },
+      ],
+    });
+
+    expect((await get('ana', 'home')).members).toEqual([
+      { id: 'ana-in-home', name: 'Ana', isPlaceholder: false },
+      { id: 'dad-in-home', name: 'Dad', isPlaceholder: true },
+    ]);
+  });
+
   it('shows no chat to a Channel other than the one it is linked in', async () => {
     const { get } = await setUp();
 

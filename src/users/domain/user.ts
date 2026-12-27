@@ -116,16 +116,19 @@ export function newUser({
       { id: ids.channelIdentity, channel, channelUserId, username: storedUsername(username) },
     ],
     noticeAcceptances: [{ version: noticeVersion, acceptedAt }],
-    accounts: [
-      {
-        id: ids.untrackedMoney,
-        name: UNTRACKED_MONEY_NAME,
-        nameKey: matchKey(UNTRACKED_MONEY_NAME),
-        openedAt: null,
-        closedAt: null,
-      },
-    ],
+    accounts: [newUntrackedMoney(ids.untrackedMoney)],
     newlyDeletedAccounts: [],
+  };
+}
+
+/** The Untracked money of a new User or a new Placeholder Member. It never opened (ADR 0012). */
+export function newUntrackedMoney(id: Id): Account {
+  return {
+    id,
+    name: UNTRACKED_MONEY_NAME,
+    nameKey: matchKey(UNTRACKED_MONEY_NAME),
+    openedAt: null,
+    closedAt: null,
   };
 }
 
