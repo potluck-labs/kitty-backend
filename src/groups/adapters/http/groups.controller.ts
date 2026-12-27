@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { type ActingIdentity, ActingUser, Actor, NeedsUser } from '../../../http/actor.js';
 import type { Id } from '../../../shared/ids.js';
+import { AddPlaceholderMember } from '../../application/add-placeholder-member.js';
 import { CreateChatLinkCode } from '../../application/create-chat-link-code.js';
 import { CreateGroup } from '../../application/create-group.js';
 import { GetGroup } from '../../application/get-group.js';
@@ -15,14 +16,17 @@ type CreateGroupRequest =
   /** From `/start@kitty_bot` in a chat with no link. */
   | { chat: { chat_id: string; title: string } };
 
-/** The body of `PATCH /v1/groups/{group_id}`. The request check has held it to `NameRequest`. */
+/**
+ * The body of `PATCH /v1/groups/{group_id}` and of `POST /v1/groups/{group_id}/members`. The
+ * request check has held it to `NameRequest`.
+ */
 interface NameRequest {
   name: string;
 }
 
 /**
  * `/v1/groups`: makes a Group for the acting User, reads or renames one they are a Member of, reads
- * its Invite code, and issues Link codes for it.
+ * its Invite code, issues Link codes for it, and adds Placeholder Members to it.
  */
 @Controller('v1/groups')
 export class GroupsController {
@@ -32,6 +36,7 @@ export class GroupsController {
     private readonly getInviteCode: GetInviteCode,
     private readonly renameGroup: RenameGroup,
     private readonly createChatLinkCode: CreateChatLinkCode,
+    private readonly addPlaceholderMember: AddPlaceholderMember,
   ) {}
 
   @Post()
@@ -97,6 +102,22 @@ export class GroupsController {
       groupId,
     });
     return { code, expires_at: expiresAt.toISOString() };
+  }
+
+  @Post(':group_id/members')
+  @HttpCode(201)
+  @NeedsUser()
+  async addMember(
+    @ActingUser() userId: Id,
+    @Param('group_id') groupId: Id,
+    @Body() body: NameRequest,
+  ) {
+    const { id, name } = await this.addPlaceholderMember.execute({
+      userId,
+      groupId,
+      name: body.name,
+    });
+    return { id, name, is_placeholder: true };
   }
 }
 
