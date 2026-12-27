@@ -105,16 +105,8 @@ export class KyselyGroupRepository implements GroupRepository {
   }
 
   async lockByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
-    // Postgres refuses to compare such text, and no link has it.
-    if (!canBeStoredAsSent(chatId)) return undefined;
-    const row = await this.database
-      .get()
-      .selectFrom('chat_links')
-      .select('group_id')
-      .where('channel', '=', channel)
-      .where('chat_id', '=', chatId)
-      .executeTakeFirst();
-    const group = row && (await this.lockById(row.group_id));
+    const found = await this.findByChat(channel, chatId);
+    const group = found && (await this.lockById(found.id));
     // The chat can have got another id before this held the Group.
     return group && chatLinkIn(group, channel)?.chatId === chatId ? group : undefined;
   }
@@ -261,7 +253,7 @@ export class KyselyGroupRepository implements GroupRepository {
       ownerUserId: row.owner_user_id,
       personalUserId: row.personal_user_id,
       inviteCode: row.invite_code,
-      members: members.filter((member) => member.group_id === row.id).map(memberOf),
+      members: members.filter((member) => member.group_id === row.id).map(memberFromRow),
       chatLinks: links
         .filter((link) => link.group_id === row.id)
         .map((link) => ({
@@ -274,7 +266,7 @@ export class KyselyGroupRepository implements GroupRepository {
 }
 
 /** The User Member or Placeholder Member of this row. */
-function memberOf(row: MemberRow): Member {
+function memberFromRow(row: MemberRow): Member {
   const named = { id: row.id, name: row.name, nameKey: row.name_key };
   if (row.user_id !== null) return { ...named, userId: row.user_id };
   // A check on the table allows no such row, so this is a bug in the backend.
