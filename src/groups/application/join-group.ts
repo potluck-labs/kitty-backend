@@ -1,8 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import {
-  NotificationsFrontDesk,
-  type Recipient,
-} from '../../notifications/application/front-desk.js';
+import { NotificationsFrontDesk } from '../../notifications/application/front-desk.js';
 import type { Channel } from '../../shared/channel.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import { type Id, newId } from '../../shared/ids.js';
@@ -10,8 +7,9 @@ import { RANDOM, type Random } from '../../shared/random.js';
 import { InviteCodeUnknown } from '../../shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { type Group, sharesNameWithOneOf, withNewMember } from '../domain/group.js';
+import { sharesNameWithOneOf, withNewMember } from '../domain/group.js';
 import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
+import { recipientsIn } from './recipients.js';
 
 export interface JoinGroupRequest {
   /** The sender, who becomes a Member. */
@@ -67,7 +65,7 @@ export class JoinGroup {
       };
       await this.notifications.write({
         channel,
-        recipients: await this.recipientsIn(group, { channel, actor: userId }),
+        recipients: await recipientsIn(group, { users: this.users, channel, actor: userId }),
         content: { type: 'member_joined', data: joined },
       });
       return {
@@ -75,19 +73,6 @@ export class JoinGroup {
         // The User wasn't in the Group yet, so all of these are other Groups.
         warnings: sharesNameWithOneOf(group, currentGroups) ? ['same_group_name'] : [],
       };
-    });
-  }
-
-  /** Each current User Member except the actor. One with no identity in the Channel is left out. */
-  private async recipientsIn(
-    group: Group,
-    { channel, actor }: { channel: Channel; actor: Id },
-  ): Promise<Recipient[]> {
-    const userIds = group.members.map(({ userId }) => userId).filter((userId) => userId !== actor);
-    const externalIds = await this.users.channelUserIdsOf(userIds, channel);
-    return userIds.flatMap((userId) => {
-      const externalId = externalIds.get(userId);
-      return externalId === undefined ? [] : [{ kind: 'user', userId, externalId }];
     });
   }
 }

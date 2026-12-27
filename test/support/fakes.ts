@@ -214,12 +214,12 @@ export class InMemoryGroups implements GroupRepository {
   save(group: Group): Promise<void> {
     const stored = this.groups.get(group.id);
     if (stored === undefined) return Promise.reject(new Error('No Group has this id.'));
-    // Only new Members are written, as the adapter does.
+    // Only the name and new Members are written, as the adapter does.
     const newMembers = group.members.filter(
       (member) => !stored.members.some(({ id }) => id === member.id),
     );
     const members = [...stored.members, ...structuredClone(newMembers)];
-    this.groups.set(group.id, { ...stored, members });
+    this.groups.set(group.id, { ...stored, name: group.name, members });
     return Promise.resolve();
   }
 
@@ -228,6 +228,11 @@ export class InMemoryGroups implements GroupRepository {
     return Promise.resolve(
       group === undefined || this.ended.has(id) ? undefined : this.loaded(group),
     );
+  }
+
+  lockById(id: Id): Promise<Group | undefined> {
+    // Nothing else runs here meanwhile, so there is no lock to take.
+    return this.findById(id);
   }
 
   lockByInviteCode(code: string): Promise<Group | undefined> {
