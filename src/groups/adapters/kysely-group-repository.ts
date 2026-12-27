@@ -58,9 +58,7 @@ export class KyselyGroupRepository implements GroupRepository {
 
   async findById(id: Id): Promise<Group | undefined> {
     const row = await this.activeGroups().where('groups.id', '=', id).executeTakeFirst();
-    if (row === undefined) return undefined;
-    const [group] = await this.withMembersAndChats([row]);
-    return group;
+    return this.groupOf(row);
   }
 
   async findByChat(channel: Channel, chatId: string): Promise<Group | undefined> {
@@ -71,9 +69,7 @@ export class KyselyGroupRepository implements GroupRepository {
       .where('chat_links.channel', '=', channel)
       .where('chat_links.chat_id', '=', chatId)
       .executeTakeFirst();
-    if (row === undefined) return undefined;
-    const [group] = await this.withMembersAndChats([row]);
-    return group;
+    return this.groupOf(row);
   }
 
   async lockById(id: Id): Promise<Group | undefined> {
@@ -172,10 +168,18 @@ export class KyselyGroupRepository implements GroupRepository {
         )
         .execute();
     } catch (error) {
-      // Another request linked the chat first, while this one waited on the key.
+      // The chat has a link that `findByChat` didn't return: another request saved it since then,
+      // or its Group has ended.
       if (isUniqueViolation(error, 'chat_links_one_group_per_chat')) throw new ChatAlreadyLinked();
       throw error;
     }
+  }
+
+  /** The whole Group of this row, or undefined when there is no row. */
+  private async groupOf(row: GroupRow | undefined): Promise<Group | undefined> {
+    if (row === undefined) return undefined;
+    const [group] = await this.withMembersAndChats([row]);
+    return group;
   }
 
   /** The Groups of these rows with their current Members and their chats, one query for each. */
