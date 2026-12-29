@@ -96,12 +96,12 @@ async function setUp({ chatLinks = [FLAT_CHAT] }: { chatLinks?: ChatLink[] } = {
       return [income.id, transfer.id];
     },
     /** This User deletes it, at revision 1. Gives only the Notifications that this wrote. */
-    removeAs: (userId: string, transactionId: string) =>
+    removeAs: (userId: string, transactionId: string, revision = 1) =>
       writtenBy(() =>
         world.deleteTransaction.execute({
           userId,
           transactionId,
-          revision: 1,
+          revision,
           channel: 'telegram',
         }),
       ),
@@ -166,6 +166,45 @@ const BANK = { id: 'bank', name: 'Bank', is_untracked: false, is_closed: false }
 function untrackedOf(userId: string) {
   return { id: `${userId}-untracked`, name: 'Untracked', is_untracked: true, is_closed: false };
 }
+
+/** What an edit or a recording of a Loan or a Settlement between these two sends. */
+const betweenThem = {
+  amount: 4000,
+  groupId: 'flat-3b',
+  accountId: undefined,
+  note: null,
+  happenedAt: undefined,
+};
+
+/** What Ana's recording of one sends besides those fields. */
+const sentByAna = { userId: 'ana', channel: 'telegram', originChatId: undefined } as const;
+
+/** Both kinds, with their fields and what every reader sees of them, by which way the money goes. */
+const BOTH_KINDS = [
+  {
+    kind: 'a Loan',
+    fieldsOf: (from: string, to: string) =>
+      ({ ...betweenThem, kind: 'loan', lenderMemberId: from, borrowerMemberId: to }) as const,
+    shownOf: (from: object, to: object) => ({ kind: 'loan', lender: from, borrower: to }),
+  },
+  {
+    kind: 'a Settlement',
+    fieldsOf: (from: string, to: string) =>
+      ({
+        ...betweenThem,
+        kind: 'settlement',
+        payerMemberId: from,
+        payeeMemberId: to,
+        balance: 'shared',
+      }) as const,
+    shownOf: (from: object, to: object) => ({
+      kind: 'settlement',
+      payer: from,
+      payee: to,
+      balance: 'shared',
+    }),
+  },
+];
 
 describe('Notifications of a new Expense', () => {
   it('go to every other Party when it comes from a private chat', async () => {
@@ -489,17 +528,6 @@ describe('Notifications of a new Loan or Settlement', () => {
 
 describe('Notifications of a deleted Transaction', () => {
   const DELETED_AT = '2026-12-26T09:00:00.000Z';
-  const between = {
-    userId: 'ana',
-    amount: 4000,
-    groupId: 'flat-3b',
-    accountId: undefined,
-    note: null,
-    happenedAt: undefined,
-    channel: 'telegram',
-    originChatId: undefined,
-  } as const;
-
   it('go to every other Party of an Expense, each with what they read after the delete', async () => {
     const { record, removeAs, readAs } = await setUp();
     const split = equally(ANA, BEN, CARA);
@@ -564,55 +592,56 @@ describe('Notifications of a deleted Transaction', () => {
     ]);
   });
 
-  it.each([
-    {
-      kind: 'a Loan',
-      request: { ...between, kind: 'loan', lenderMemberId: ANA, borrowerMemberId: BEN },
-      shown: { kind: 'loan', lender: ana, borrower: ben },
-    },
-    {
-      kind: 'a Settlement',
-      request: {
-        ...between,
-        kind: 'settlement',
-        payerMemberId: ANA,
-        payeeMemberId: BEN,
-        balance: 'shared',
-      },
-      shown: { kind: 'settlement', payer: ana, payee: ben, balance: 'shared' },
-    },
-  ] as const)('go to the other side of $kind, whoever deletes it', async ({ request, shown }) => {
-    for (const { by, deletedBy, recipient, account } of [
+  describe.each(BOTH_KINDS)('of $kind', ({ fieldsOf, shownOf }) => {
+    it.each([
       { by: 'ana', deletedBy: ana, recipient: toBen, account: untrackedOf('ben') },
       { by: 'ben', deletedBy: ben, recipient: toAna, account: BANK },
-    ]) {
-      const { recordBetween, removeAs } = await setUp();
-      const { id } = await recordBetween(request);
+    ])(
+      'go to the other side when $by deletes it',
+      async ({ by, deletedBy, recipient, account }) => {
+        const { recordBetween, removeAs } = await setUp();
+        const { id } = await recordBetween({ ...fieldsOf(ANA, BEN), ...sentByAna });
+
+        const transaction = {
+          ...shownOnAnyKind,
+          id,
+          amount: 4000,
+          ...shownOf(ana, ben),
+          my_account: account,
+          deleted_at: DELETED_AT,
+        };
+        expect(await removeAs(by, id)).toEqual([
+          { recipient, type: 'transaction_deleted', data: { transaction, deleted_by: deletedBy } },
+        ]);
+      },
+    );
+
+    it('go to who recorded it and is on no side, but not to a Placeholder Member', async () => {
+      const { recordBetween, editAs, removeAs } = await setUp();
+      const { id } = await recordBetween({ ...fieldsOf(ANA, BEN), ...sentByAna });
+      await editAs('ben', id, fieldsOf(DAD, BEN));
 
       const transaction = {
         ...shownOnAnyKind,
         id,
+        revision: 2,
         amount: 4000,
-        ...shown,
-        my_account: account,
+        ...shownOf({ id: DAD, name: 'Dad' }, ben),
+        my_account: null,
+        can_change: false,
         deleted_at: DELETED_AT,
       };
-      expect(await removeAs(by, id)).toEqual([
-        { recipient, type: 'transaction_deleted', data: { transaction, deleted_by: deletedBy } },
+      expect(await removeAs('ben', id, 2)).toEqual([
+        { recipient: toAna, type: 'transaction_deleted', data: { transaction, deleted_by: ben } },
       ]);
-    }
-  });
-
-  it('are none when the other side is a Placeholder Member', async () => {
-    const { recordBetween, removeAs } = await setUp();
-    const { id } = await recordBetween({
-      ...between,
-      kind: 'loan',
-      lenderMemberId: DAD,
-      borrowerMemberId: ANA,
     });
 
-    expect(await removeAs('ana', id)).toEqual([]);
+    it('are none when the other side is a Placeholder Member', async () => {
+      const { recordBetween, removeAs } = await setUp();
+      const { id } = await recordBetween({ ...fieldsOf(DAD, ANA), ...sentByAna });
+
+      expect(await removeAs('ana', id)).toEqual([]);
+    });
   });
 
   it('are none for an Income or a Transfer', async () => {
@@ -845,45 +874,11 @@ describe('Notifications of an edited Expense', () => {
   });
 });
 
-/** What an edit or a recording of a Loan or a Settlement between these two sends. */
-const betweenThem = {
-  amount: 4000,
-  groupId: 'flat-3b',
-  accountId: undefined,
-  note: null,
-  happenedAt: undefined,
-};
-
-describe.each([
-  {
-    kind: 'a Loan',
-    fieldsOf: (from: string, to: string) =>
-      ({ ...betweenThem, kind: 'loan', lenderMemberId: from, borrowerMemberId: to }) as const,
-    shownOf: (from: object, to: object) => ({ kind: 'loan', lender: from, borrower: to }),
-  },
-  {
-    kind: 'a Settlement',
-    fieldsOf: (from: string, to: string) =>
-      ({
-        ...betweenThem,
-        kind: 'settlement',
-        payerMemberId: from,
-        payeeMemberId: to,
-        balance: 'shared',
-      }) as const,
-    shownOf: (from: object, to: object) => ({
-      kind: 'settlement',
-      payer: from,
-      payee: to,
-      balance: 'shared',
-    }),
-  },
-])('Notifications of $kind that is edited', ({ fieldsOf, shownOf }) => {
+describe.each(BOTH_KINDS)('Notifications of $kind that is edited', ({ fieldsOf, shownOf }) => {
   /** Ana recorded that this Member gave the money to that one. */
   async function recorded(from: string, to: string) {
     const world = await setUp();
-    const byAna = { userId: 'ana', channel: 'telegram', originChatId: undefined } as const;
-    const { id } = await world.recordBetween({ ...fieldsOf(from, to), ...byAna });
+    const { id } = await world.recordBetween({ ...fieldsOf(from, to), ...sentByAna });
     return { ...world, id, shown: { ...shownOnAnyKind, id, amount: 4000 } };
   }
 
