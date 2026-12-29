@@ -8,7 +8,7 @@ import { KeepUsername, type KeepUsernameRequest } from './keep-username.js';
 import { PRIVACY_NOTICES } from './privacy-notices.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
 
-/** A User who records a Transaction, as other modules see them. */
+/** A User who records, edits, or deletes a Transaction, as other modules see them. */
 export interface Sender {
   /** An IANA time zone name. */
   readonly timeZone: string;
@@ -94,9 +94,9 @@ export class UsersFrontDesk {
   }
 
   /**
-   * The acting User, for a use case that records a Transaction. Holds them until its unit of
-   * work ends (local ADR 0008), so none of their Accounts closes or is deleted before the
-   * Transaction is there.
+   * The acting User, for a use case that records or edits a Transaction. Holds them until its unit
+   * of work ends (local ADR 0008), so none of their Accounts closes or is deleted before the
+   * Transaction or its new revision is there.
    */
   async lockSender(userId: Id): Promise<Sender> {
     const user = await lockActingUser(this.users, userId);
