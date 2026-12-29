@@ -7,6 +7,7 @@ import {
   mayReadWithNoGroup,
   type RecordedTransaction,
 } from '../domain/recorded-transaction.js';
+import type { GroupMember, SeenGroup } from '../domain/sender.js';
 import { ownGroup } from '../domain/transaction.js';
 import type { TransactionRepository } from './transaction-repository.js';
 
@@ -16,6 +17,15 @@ export interface ChangeRequest {
   readonly transactionId: Id;
   /** The number of that revision, from `If-Match`. */
   readonly revision: number;
+}
+
+/** A Transaction that this unit of work holds, and what the User has in its Group. */
+export interface LockedTransaction {
+  readonly transaction: RecordedTransaction;
+  /** Its Group and the User's own Member in it, or `null` when it has no Group. */
+  readonly inGroup: { readonly group: SeenGroup; readonly ownMember: GroupMember } | null;
+  /** Every Group where the User is a current Member. Empty for a Transaction with no Group. */
+  readonly groups: readonly SeenGroup[];
 }
 
 /**
@@ -30,30 +40,17 @@ export interface ChangeRequest {
  */
 export async function lockForChange(
   transactions: TransactionRepository,
-  groups: GroupsFrontDesk,
+  groupsFrontDesk: GroupsFrontDesk,
   { userId, transactionId, revision }: ChangeRequest,
-): Promise<RecordedTransaction> {
+): Promise<LockedTransaction> {
   const transaction = await transactions.lockById(transactionId);
   if (transaction === undefined) throw new NotFound();
-  const ownMemberId = await ownMemberIdOn(transaction, userId, groups);
+  const { groupId } = transaction;
+  const groups = groupId === null ? [] : await groupsFrontDesk.currentGroupsOf(userId);
+  const inGroup = groupId === null ? null : ownGroup({ userId, groups }, groupId);
+  if (inGroup === null && !mayReadWithNoGroup(transaction, userId)) throw new NotFound();
+  const ownMemberId = inGroup?.ownMember.id ?? null;
   if (!mayChange(transaction, { userId, ownMemberId })) throw new NotPermitted();
   checkIsCurrent(transaction, revision);
-  return transaction;
-}
-
-/**
- * The User's Member in the Transaction's Group, or `null` when it has no Group. Throws `NotFound`
- * for a User who may not read it.
- */
-async function ownMemberIdOn(
-  transaction: RecordedTransaction,
-  userId: Id,
-  groups: GroupsFrontDesk,
-): Promise<Id | null> {
-  if (transaction.groupId === null) {
-    if (!mayReadWithNoGroup(transaction, userId)) throw new NotFound();
-    return null;
-  }
-  const seen = { userId, groups: await groups.currentGroupsOf(userId) };
-  return ownGroup(seen, transaction.groupId).ownMember.id;
+  return { transaction, inGroup, groups };
 }

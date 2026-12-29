@@ -25,7 +25,7 @@ import { type ConcernedByEdit, concernedByEdit } from '../domain/party.js';
 import type { PlannedPosting } from '../domain/planned-posting.js';
 import { moneyIn, moneyOut, type RecordedTransaction } from '../domain/recorded-transaction.js';
 import type { GroupMember, Sender } from '../domain/sender.js';
-import type { Revision, TransactionFields } from '../domain/transaction.js';
+import type { Revision, Seen, TransactionFields } from '../domain/transaction.js';
 import { checkTransfer, type TransferFields, transferPostings } from '../domain/transfer.js';
 import { accountOnSide, accountsOnSides } from './account-on-side.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
@@ -50,9 +50,8 @@ export interface EditTransactionRequest extends ChangeRequest {
   readonly channel: Channel;
 }
 
-/** The User who sends an edit, and when. */
-interface EditSender extends Sender {
-  readonly userId: Id;
+/** The User who sends an edit, their Groups, and when. */
+interface EditSender extends Sender, Seen {
   readonly now: Date;
 }
 
@@ -85,11 +84,12 @@ export class EditTransaction {
     const { userId, transactionId } = change;
     return this.unitOfWork.allOrNothing(async () => {
       const sender = await this.users.lockSender(userId);
-      const transaction = await lockForChange(this.transactions, this.groups, change);
+      const { transaction, groups } = await lockForChange(this.transactions, this.groups, change);
       checkKindStays(transaction, edit.kind);
       const { revision, editedBy, concerned } = await this.revise(transaction, edit, {
         ...sender,
         userId,
+        groups,
         now: this.clock.now(),
       });
       const told = await this.notifyParties.withPrevious(concerned, transactionId);
@@ -135,12 +135,9 @@ export class EditTransaction {
     sender: EditSender,
   ): Promise<Revised> {
     checkGroupStays(transaction, fields.groupId);
-    const { userId, timeZone, now } = sender;
-    const seen = {
-      userId,
-      groups: await this.groups.currentGroupsOf(userId),
-      category: await this.categories.findById(fields.categoryId),
-    };
+    const { userId, groups, timeZone, now } = sender;
+    const category = await this.categories.findById(fields.categoryId);
+    const seen = { userId, groups, category };
     const checked = checkExpense(fields, sender, seen, now, moneyOut(transaction));
     const shares = sharesAfterEdit(transaction, fields, checked, this.random);
     const paidFrom = await accountOnSide(this.users, checked.payer, checked.paidFrom);
@@ -173,10 +170,9 @@ export class EditTransaction {
     sender: EditSender,
   ): Promise<Revised> {
     checkGroupStays(transaction, fields.groupId);
-    const { userId, timeZone, now } = sender;
-    const seen = { userId, groups: await this.groups.currentGroupsOf(userId) };
+    const { timeZone, now } = sender;
     const before = { from: moneyOut(transaction), to: moneyIn(transaction) };
-    const checked = checkLoanOrSettlement(fields, sender, seen, now, before);
+    const checked = checkLoanOrSettlement(fields, sender, sender, now, before);
     const sides = await accountsOnSides(this.users, checked);
     const planned = loanOrSettlementPostings(fields, sides);
     const postings = await placePostings(this.books, planned, this.newId);

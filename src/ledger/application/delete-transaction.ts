@@ -8,8 +8,6 @@ import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
 import { deletionOf } from '../domain/deletion.js';
 import { usersConcernedBy } from '../domain/party.js';
-import type { RecordedTransaction } from '../domain/recorded-transaction.js';
-import { ownGroup } from '../domain/transaction.js';
 import { type ChangeRequest, lockForChange } from './lock-for-change.js';
 import { NotifyParties } from './notify-parties.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
@@ -40,26 +38,19 @@ export class DeleteTransaction {
     const { userId, transactionId } = change;
     return this.unitOfWork.allOrNothing(async () => {
       await this.users.lockUser(userId);
-      const transaction = await lockForChange(this.transactions, this.groups, change);
-      const seen = await this.groupOf(transaction, userId);
-      const by = seen?.ownMember.id ?? null;
+      const { transaction, inGroup } = await lockForChange(this.transactions, this.groups, change);
+      const by = inGroup?.ownMember.id ?? null;
       const deletion = deletionOf(transaction, { by, now: this.clock.now() }, this.newId);
       await this.transactions.addDeletion(transactionId, deletion);
-      if (seen === null) return;
+      if (inGroup === null) return;
       await this.notifyParties.ofDeleted({
         transactionId,
         userId,
         channel,
-        deletedBy: seen.ownMember,
-        userIds: usersConcernedBy(transaction, seen.group),
+        deletedBy: inGroup.ownMember,
+        userIds: usersConcernedBy(transaction, inGroup.group),
       });
     });
-  }
-
-  /** The Transaction's Group and the User's Member in it, or `null` when it has no Group. */
-  private async groupOf({ groupId }: RecordedTransaction, userId: Id) {
-    if (groupId === null) return null;
-    return ownGroup({ userId, groups: await this.groups.currentGroupsOf(userId) }, groupId);
   }
 
   private readonly newId = (): Id => newId(this.clock, this.random);
