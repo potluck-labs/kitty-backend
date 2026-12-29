@@ -12,12 +12,15 @@ import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import type { TransactionRepository } from '../../src/ledger/application/transaction-repository.js';
 import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
 import type {
+  BalanceKind,
+  BalanceLedgerAccount,
   Book,
   CategoryLedgerAccount,
   UntrackedMoneyLedgerAccount,
 } from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Posting } from '../../src/ledger/domain/posting.js';
+import type { RecordedTransaction } from '../../src/ledger/domain/recorded-transaction.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type {
   AckBatch,
@@ -27,7 +30,7 @@ import type {
   RenewalRequest,
 } from '../../src/notifications/application/notification-outbox.js';
 import type { AckResult, Notification } from '../../src/notifications/domain/notification.js';
-import type { Channel } from '../../src/shared/channel.js';
+import { type Channel, isSameChannel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
 import type { Random } from '../../src/shared/random.js';
@@ -163,13 +166,11 @@ export class InMemoryUsers implements UserRepository {
   }
 
   usernamesOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
-    // A string, because the lint rule sees that the only Channel always equals itself.
-    const wanted: string = channel;
     const usernames = new Map<Id, string>();
     for (const { id, channelIdentities } of this.users.values()) {
       if (!userIds.includes(id)) continue;
       for (const identity of channelIdentities) {
-        if (identity.channel === wanted && identity.username !== null) {
+        if (isSameChannel(identity.channel, channel) && identity.username !== null) {
           usernames.set(id, identity.username);
         }
       }
@@ -178,15 +179,13 @@ export class InMemoryUsers implements UserRepository {
   }
 
   channelUserIdsOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
-    // A string, as in `usernamesOf`.
-    const wanted: string = channel;
     return Promise.resolve(
       new Map(
         [...this.users.values()]
           .filter(({ id }) => userIds.includes(id))
           .flatMap(({ id, channelIdentities }) =>
             channelIdentities
-              .filter((identity) => identity.channel === wanted)
+              .filter((identity) => isSameChannel(identity.channel, channel))
               .map((identity) => [id, identity.channelUserId]),
           ),
       ),
@@ -386,10 +385,8 @@ export class InMemoryOutbox implements NotificationOutbox {
   }
 
   lease({ channel, limit, now, leasedUntil }: LeaseRequest): Promise<Notification[]> {
-    // A string, because the lint rule sees that the only Channel always equals itself.
-    const wanted: string = channel;
     const leased = this.notifications
-      .filter((notification) => notification.channel === wanted)
+      .filter((notification) => isSameChannel(notification.channel, channel))
       .filter(({ id }) => !this.acks.has(id))
       .filter(({ id }) => (this.leasedUntil.get(id) ?? now) <= now)
       .sort(byId)
@@ -399,9 +396,8 @@ export class InMemoryOutbox implements NotificationOutbox {
   }
 
   renew({ channel, ids, now, leasedUntil }: RenewalRequest): Promise<ReadonlySet<Id>> {
-    const wanted: string = channel;
     const renewed = this.notifications
-      .filter((notification) => notification.channel === wanted)
+      .filter((notification) => isSameChannel(notification.channel, channel))
       .filter(({ id }) => ids.includes(id) && !this.acks.has(id))
       .filter(({ id }) => {
         const until = this.leasedUntil.get(id);
@@ -413,21 +409,19 @@ export class InMemoryOutbox implements NotificationOutbox {
   }
 
   ack({ channel, results, now }: AckBatch): Promise<void> {
-    const wanted: string = channel;
     for (const notification of this.notifications) {
       const result = results.get(notification.id);
-      if (result === undefined || notification.channel !== wanted) continue;
+      if (result === undefined || !isSameChannel(notification.channel, channel)) continue;
       if (!this.acks.has(notification.id)) this.acks.set(notification.id, { result, ackedAt: now });
     }
     return Promise.resolve();
   }
 
   moveToNewChatId({ channel, oldChatId, newChatId }: ChatMove): Promise<void> {
-    const wanted: string = channel;
     this.notifications = this.notifications.map((notification) => {
       const { id, recipient } = notification;
       const moves =
-        notification.channel === wanted &&
+        isSameChannel(notification.channel, channel) &&
         !this.acks.has(id) &&
         recipient.kind === 'group' &&
         recipient.externalChatId === oldChatId;
@@ -478,23 +472,35 @@ export class InMemoryCategories implements CategoryRepository {
   }
 }
 
+/** A Ledger account, as a test names it. */
+export interface DescribedLedgerAccount {
+  /** The User or the Placeholder Member whose Book it is in. */
+  readonly ownerId: Id;
+  readonly kind: 'account' | 'category' | BalanceKind | 'opening_balance' | 'income' | 'correction';
+  /** Its Account, its Category, or the other Member. `null` when a Book has only one of the kind. */
+  readonly heldId: Id | null;
+}
+
 export class InMemoryBooks implements BookRepository {
+  /** By the id of the User or the Placeholder Member they belong to. */
   private readonly books = new Map<Id, Book>();
   private readonly openings = new Map<Id, AccountOpening>();
   /** The Ledger account of each Account that has one, by Account id. */
-  private readonly ledgerAccounts = new Map<Id, Id>();
+  private readonly ledgerAccounts = new Map<Id, { readonly id: Id; readonly bookId: Id }>();
   private readonly categoryLedgerAccounts: CategoryLedgerAccount[] = [];
+  private readonly balanceLedgerAccounts: BalanceLedgerAccount[] = [];
 
   addIfMissing(book: Book): Promise<Book> {
-    const existing = this.books.get(book.userId);
+    const existing = this.books.get(book.owner.id);
     if (existing !== undefined) return Promise.resolve(structuredClone(existing));
-    this.books.set(book.userId, structuredClone(book));
+    this.books.set(book.owner.id, structuredClone(book));
     return Promise.resolve(book);
   }
 
   addOpening(opening: AccountOpening): Promise<void> {
     this.openings.set(opening.id, structuredClone(opening));
-    this.ledgerAccounts.set(opening.accountId, opening.ledgerAccountId);
+    const { ledgerAccountId: id, bookId } = opening;
+    this.ledgerAccounts.set(opening.accountId, { id, bookId });
     return Promise.resolve();
   }
 
@@ -513,18 +519,21 @@ export class InMemoryBooks implements BookRepository {
   }
 
   ledgerAccountOf(accountId: Id): Promise<Id> {
-    const id = this.ledgerAccounts.get(accountId);
-    if (id === undefined) return Promise.reject(new Error('The Account has no Ledger account.'));
-    return Promise.resolve(id);
+    const ledgerAccount = this.ledgerAccounts.get(accountId);
+    if (ledgerAccount === undefined) {
+      return Promise.reject(new Error('The Account has no Ledger account.'));
+    }
+    return Promise.resolve(ledgerAccount.id);
   }
 
   addUntrackedMoneyLedgerAccountIfMissing({
     id,
+    bookId,
     accountId,
   }: UntrackedMoneyLedgerAccount): Promise<Id> {
     const existing = this.ledgerAccounts.get(accountId);
-    if (existing !== undefined) return Promise.resolve(existing);
-    this.ledgerAccounts.set(accountId, id);
+    if (existing !== undefined) return Promise.resolve(existing.id);
+    this.ledgerAccounts.set(accountId, { id, bookId });
     return Promise.resolve(id);
   }
 
@@ -538,9 +547,21 @@ export class InMemoryBooks implements BookRepository {
     return Promise.resolve(ledgerAccount.id);
   }
 
-  /** A User's Book, so a test can check what is on its Ledger accounts. */
-  bookOf(userId: Id): Book | undefined {
-    return this.books.get(userId);
+  addBalanceLedgerAccountIfMissing(ledgerAccount: BalanceLedgerAccount): Promise<Id> {
+    const existing = this.balanceLedgerAccounts.find(
+      ({ bookId, otherMemberId, balance }) =>
+        bookId === ledgerAccount.bookId &&
+        otherMemberId === ledgerAccount.otherMemberId &&
+        balance === ledgerAccount.balance,
+    );
+    if (existing !== undefined) return Promise.resolve(existing.id);
+    this.balanceLedgerAccounts.push({ ...ledgerAccount });
+    return Promise.resolve(ledgerAccount.id);
+  }
+
+  /** The Book of a User or a Placeholder Member, so a test can check its Ledger accounts. */
+  bookOf(ownerId: Id): Book | undefined {
+    return this.books.get(ownerId);
   }
 
   /** The Ledger account of a User's Category total, so a test can check what is on it. */
@@ -551,6 +572,45 @@ export class InMemoryBooks implements BookRepository {
     )?.id;
   }
 
+  /** Whose Book a Ledger account is in, and what it holds. */
+  describe(ledgerAccountId: Id): DescribedLedgerAccount {
+    const named = [
+      ...[...this.ledgerAccounts].map(([accountId, { id, bookId }]) => ({
+        id,
+        bookId,
+        kind: 'account' as const,
+        heldId: accountId,
+      })),
+      ...this.categoryLedgerAccounts.map(({ id, bookId, categoryId }) => ({
+        id,
+        bookId,
+        kind: 'category' as const,
+        heldId: categoryId,
+      })),
+      ...this.balanceLedgerAccounts.map(({ id, bookId, balance, otherMemberId }) => ({
+        id,
+        bookId,
+        kind: balance,
+        heldId: otherMemberId,
+      })),
+      ...[...this.books.values()].flatMap((book) =>
+        (
+          [
+            ['opening_balance', book.openingBalanceLedgerAccountId],
+            ['income', book.incomeLedgerAccountId],
+            ['correction', book.correctionLedgerAccountId],
+          ] as const
+        ).map(([kind, id]) => ({ id, bookId: book.id, kind, heldId: null })),
+      ),
+    ].filter(({ id }) => id === ledgerAccountId);
+    const [found, ...others] = named;
+    const book = [...this.books.values()].find(({ id }) => id === found?.bookId);
+    if (found === undefined || others.length > 0 || book === undefined) {
+      throw new Error('Not exactly one Ledger account in a Book has this id.');
+    }
+    return { ownerId: book.owner.id, kind: found.kind, heldId: found.heldId };
+  }
+
   /** Every Account's opening, the oldest first. */
   allOpenings(): AccountOpening[] {
     return [...this.openings.values()];
@@ -558,16 +618,41 @@ export class InMemoryBooks implements BookRepository {
 
   /** The Ledger account of each Account that has one, by Account id. */
   allLedgerAccounts(): Map<Id, Id> {
-    return new Map(this.ledgerAccounts);
+    return new Map([...this.ledgerAccounts].map(([accountId, { id }]) => [accountId, id]));
   }
 }
 
 export class InMemoryTransactions implements TransactionRepository {
+  /** @param books Where `findById` looks up whose Book each Posting is in. */
+  constructor(private readonly books = new InMemoryBooks()) {}
+
   private readonly transactions: Transaction[] = [];
 
   add(transaction: Transaction): Promise<void> {
     this.transactions.push(structuredClone(transaction));
     return Promise.resolve();
+  }
+
+  findById(id: Id): Promise<RecordedTransaction | undefined> {
+    const stored = this.transactions.find((transaction) => transaction.id === id);
+    if (stored === undefined) return Promise.resolve(undefined);
+    const { revision, ...transaction } = structuredClone(stored);
+    const postings = revision.postings.map(({ ledgerAccountId, amount, isCorrection }) => {
+      const { ownerId, kind, heldId } = this.books.describe(ledgerAccountId);
+      return {
+        ownerId,
+        accountId: kind === 'account' ? heldId : null,
+        categoryId: kind === 'category' ? heldId : null,
+        amount,
+        isCorrection,
+      };
+    });
+    // The adapter promises no order. So this reverses them, and a use case can't count on the
+    // corrections coming last, as they were written.
+    postings.reverse();
+    // A Transaction here has only its first revision, because no use case adds another one yet.
+    const partyIds = new Set(postings.map(({ ownerId }) => ownerId));
+    return Promise.resolve({ ...transaction, revision: { ...revision, postings }, partyIds });
   }
 
   /** Every Transaction, the oldest first, so a test can check what was written. */

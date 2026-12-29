@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { contract } from '../support/contract.js';
 
-const version = { 'kitty-api-version': '1.2.0' };
+const version = { 'kitty-api-version': '1.3.0' };
 const problemJson = { ...version, 'content-type': 'application/problem+json; charset=utf-8' };
 
 const ID = '01941f29-7c00-7aaa-8bbb-cccccccccccc';

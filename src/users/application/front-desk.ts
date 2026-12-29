@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { PrivacyNotice } from '../domain/privacy-notice.js';
-import { newUntrackedMoney, noticeToAccept } from '../domain/user.js';
+import { newUntrackedMoney, noticeToAccept, type User } from '../domain/user.js';
 import { lockActingUser } from './acting-user.js';
 import { KeepUsername, type KeepUsernameRequest } from './keep-username.js';
 import { PRIVACY_NOTICES } from './privacy-notices.js';
@@ -15,10 +15,11 @@ export interface Sender {
   /** `null` until the User adds an Account. It is never Untracked money. */
   readonly defaultAccountId: Id | null;
   /** Open and Closed. An Account the User deleted is not in here. */
-  readonly accounts: readonly SenderAccount[];
+  readonly accounts: readonly OwnAccount[];
 }
 
-export interface SenderAccount {
+/** A User's own Account, as other modules see it. Show it to nobody else. */
+export interface OwnAccount {
   readonly id: Id;
   readonly name: string;
   readonly isUntracked: boolean;
@@ -50,13 +51,19 @@ export class UsersFrontDesk {
   }
 
   /**
+   * The id of a User's Untracked money, which never changes. For a use case that records money of
+   * a User who isn't the sender (ADR 0012), so it holds no one. `lockSender` gives the sender's.
+   */
+  async untrackedMoneyIdOf(userId: Id): Promise<Id> {
+    return (await this.userWith(userId)).untrackedMoneyId;
+  }
+
+  /**
    * The privacy notice version the User must accept before they act, or undefined when they
    * accepted the one in force.
    */
   async noticeToAccept(userId: Id): Promise<number | undefined> {
-    const user = await this.users.findById(userId);
-    if (user === undefined) throw new Error('No User has this id.');
-    return noticeToAccept(user, this.notices);
+    return noticeToAccept(await this.userWith(userId), this.notices);
   }
 
   /**
@@ -96,13 +103,33 @@ export class UsersFrontDesk {
     return {
       timeZone: user.timeZone,
       defaultAccountId: user.defaultAccountId,
-      accounts: user.accounts.map(({ id, name, openedAt, closedAt }) => ({
-        id,
-        name,
-        isUntracked: id === user.untrackedMoneyId,
-        isClosed: closedAt !== null,
-        openedAt,
-      })),
+      accounts: ownAccounts(user),
     };
   }
+
+  /**
+   * A User's Accounts, Open and Closed, to show them on a Transaction that this User reads. It
+   * holds no one, so a use case can ask it for a User who isn't the sender. Show them to nobody
+   * else.
+   */
+  async accountsOf(userId: Id): Promise<OwnAccount[]> {
+    return ownAccounts(await this.userWith(userId));
+  }
+
+  /** The User with this id, who must exist. It holds no one. */
+  private async userWith(id: Id): Promise<User> {
+    const user = await this.users.findById(id);
+    if (user === undefined) throw new Error('No User has this id.');
+    return user;
+  }
+}
+
+function ownAccounts({ accounts, untrackedMoneyId }: User): OwnAccount[] {
+  return accounts.map(({ id, name, openedAt, closedAt }) => ({
+    id,
+    name,
+    isUntracked: id === untrackedMoneyId,
+    isClosed: closedAt !== null,
+    openedAt,
+  }));
 }

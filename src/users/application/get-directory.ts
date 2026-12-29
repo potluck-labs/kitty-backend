@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { type CurrentGroup, GroupsFrontDesk } from '../../groups/application/front-desk.js';
 import { LedgerFrontDesk } from '../../ledger/application/front-desk.js';
-import type { Channel } from '../../shared/channel.js';
+import { type Channel, isSameChannel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { findActingUser } from './acting-user.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
@@ -92,7 +92,7 @@ export class GetDirectory {
       id: group.id,
       name: group.name,
       isPersonal: group.isPersonal,
-      hasChat: group.chatChannels.includes(asked.channel),
+      hasChat: group.chats.some(({ channel }) => isSameChannel(channel, asked.channel)),
       members: group.members.map((member) => ({
         id: member.id,
         name: member.name,

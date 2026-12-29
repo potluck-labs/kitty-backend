@@ -1,7 +1,12 @@
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { newPersonalGroup } from '../../src/groups/domain/group.js';
+import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
+import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
+import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import type { Category } from '../../src/ledger/domain/category.js';
+import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import { matchKey } from '../../src/shared/match-key.js';
+import type { Random } from '../../src/shared/random.js';
 import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { KeepUsername } from '../../src/users/application/keep-username.js';
 import { type Account, newUser, type User } from '../../src/users/domain/user.js';
@@ -12,6 +17,7 @@ import {
   InMemoryBooks,
   InMemoryCategories,
   InMemoryGroups,
+  InMemoryOutbox,
   InMemoryTransactions,
   InMemoryUsers,
   passThroughUnitOfWork,
@@ -28,23 +34,29 @@ export const NOW = new Date('2026-12-25T09:00:00.000Z');
  * Users who can record Transactions, over fakes, with what a use case that records one needs.
  *
  * Ana's Default Account is Bank. Her Book holds 15000 on it and 2000 on Cash. Her Account Old is
- * Closed, and she deleted Gone. Ben has Savings. Cleo and Dan have only Untracked money, which has
- * no opening. Cash opened on 15 October, and every other Account but Untracked money on 1 November.
+ * Closed, and she deleted Gone. Ben's Default Account is Savings, at 0. Cleo and Dan have only
+ * Untracked money, which has no opening. Cash opened on 15 October, and every other Account but
+ * Untracked money on 1 November.
  *
  * Each has a Personal Group, such as `ana-personal`, with the Member `ana-member` and the Category
  * `ana-eating-out`. Ana and Ben also share the Group `flat`, with the Members `ana-in-flat` and
  * `ben-in-flat` and the Category `flat-rent`. Ana, Ben, and Dan share the Group `trip`, with the
- * Members `ana-in-trip`, `ben-in-trip`, and `dan-in-trip`. Ana shares the Group `home` with the
- * Placeholder Member `dad-in-home`. She is `ana-in-home` there, and it has the Category `home-rent`.
+ * Members `ana-in-trip`, `ben-in-trip`, and `dan-in-trip` and the Category `trip-groceries`. Ana
+ * shares the Group `home` with the Placeholder Member `dad-in-home`. She is `ana-in-home` there, and
+ * it has the Category `home-rent`.
+ *
+ * No Group has a chat.
  */
-export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
+export async function usersWhoRecord({
+  timeZone = 'Europe/Berlin',
+  random = countingRandom(),
+}: { timeZone?: string | undefined; random?: Random | undefined } = {}) {
   const users = new InMemoryUsers();
   const books = new InMemoryBooks();
-  const transactions = new InMemoryTransactions();
+  const transactions = new InMemoryTransactions(books);
   const groups = new InMemoryGroups();
   const categories = new InMemoryCategories();
   const clock = fixedClock(NOW);
-  const random = countingRandom();
   const ledger = fakeLedger({ clock, random, categories, books, transactions });
   const ana = user('ana', '1001');
   await users.add({
@@ -68,11 +80,12 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
   });
   await users.add(user('cleo', '1003'));
   await users.add(user('dan', '1004'));
-  for (const [accountId, openedOn, openingBalance] of [
-    ['bank', '2026-11-01', 15000],
-    ['cash', '2026-10-15', 2000],
+  for (const [userId, accountId, openedOn, openingBalance] of [
+    ['ana', 'bank', '2026-11-01', 15000],
+    ['ana', 'cash', '2026-10-15', 2000],
+    ['ben', 'savings', '2026-11-01', 0],
   ] as const) {
-    await ledger.openAccount({ userId: 'ana', accountId, openedOn, openingBalance });
+    await ledger.openAccount({ userId, accountId, openedOn, openingBalance });
   }
   for (const [userId, firstName] of [
     ['ana', 'Ana'],
@@ -110,6 +123,7 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
       { id: 'dan-in-trip', userId: 'dan', name: 'Dan', nameKey: 'dan' },
     ],
   });
+  await categories.add([category('trip-groceries', 'Groceries', 'trip')]);
   await groups.add({
     id: 'home',
     name: 'Home',
@@ -129,12 +143,36 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
     ],
   });
   await categories.add([category('home-rent', 'Rent', 'home')]);
+  const usersDesk = new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []);
+  const groupsDesk = new GroupsFrontDesk(groups, clock, random);
+  const outbox = new InMemoryOutbox();
+  const getTransaction = new GetTransaction(usersDesk, groupsDesk, categories, transactions);
   return {
-    users: new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []),
-    groups: new GroupsFrontDesk(groups, clock, random),
+    users: usersDesk,
+    groups: groupsDesk,
+    /** For a test that adds a User or a Group of its own. */
+    repositories: { users, groups },
     categories,
     books,
     transactions,
+    getTransaction,
+    outbox,
+    recordExpense: new RecordExpense(
+      usersDesk,
+      groupsDesk,
+      categories,
+      books,
+      transactions,
+      getTransaction,
+      new NotifyParties(
+        usersDesk,
+        new NotificationsFrontDesk(outbox, clock, random),
+        getTransaction,
+      ),
+      passThroughUnitOfWork,
+      clock,
+      random,
+    ),
     ledger,
     unitOfWork: passThroughUnitOfWork,
     clock,
@@ -143,7 +181,7 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
 }
 
 /** A User as sign-up creates them, so with only Untracked money. */
-function user(id: string, channelUserId: string): User {
+export function user(id: string, channelUserId: string): User {
   return newUser({
     ids: {
       user: id,

@@ -4,11 +4,12 @@ import { type Id, newId } from '../../shared/ids.js';
 import { RANDOM, type Random } from '../../shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { newBook } from '../domain/book.js';
+import { newUserBook } from '../domain/book.js';
 import { checkIncome, type IncomeFields, newIncome } from '../domain/income.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
+import { GetTransaction } from './get-transaction.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
-import { type IncomeView, incomeView } from './transaction-view.js';
+import type { TransactionView } from './transaction-view.js';
 
 export interface RecordIncomeRequest extends IncomeFields {
   readonly userId: Id;
@@ -21,18 +22,19 @@ export class RecordIncome {
     private readonly users: UsersFrontDesk,
     @Inject(BOOK_REPOSITORY) private readonly books: BookRepository,
     @Inject(TRANSACTION_REPOSITORY) private readonly transactions: TransactionRepository,
+    private readonly getTransaction: GetTransaction,
     @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWork,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(RANDOM) private readonly random: Random,
   ) {}
 
-  execute({ userId, ...fields }: RecordIncomeRequest): Promise<IncomeView> {
+  execute({ userId, ...fields }: RecordIncomeRequest): Promise<TransactionView> {
     return this.unitOfWork.allOrNothing(async () => {
       const sender = await this.users.lockSender(userId);
       const now = this.clock.now();
       const account = checkIncome(fields, sender, now);
 
-      const book = await this.books.addIfMissing(newBook(userId, this.newId));
+      const book = await this.books.addIfMissing(newUserBook(userId, this.newId));
       const ledgerAccountId = await this.books.ledgerAccountOf(account.id);
       const income = newIncome(
         fields,
@@ -46,7 +48,7 @@ export class RecordIncome {
         this.newId,
       );
       await this.transactions.add(income);
-      return incomeView(income, account, fields.amount);
+      return this.getTransaction.execute({ userId, transactionId: income.id });
     });
   }
 

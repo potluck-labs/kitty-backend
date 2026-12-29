@@ -5,6 +5,7 @@ import {
   BOOK_REPOSITORY,
   type BookRepository,
 } from '../../src/ledger/application/book-repository.js';
+import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
 import type { Clock } from '../../src/shared/clock.js';
@@ -108,6 +109,7 @@ describe('recording a Transfer against Postgres', () => {
       is_correction: false,
       kind: 'account',
       category_id: null,
+      other_member_id: null,
     };
     expect(postings).toEqual([
       { ...onRevision, amount: 4000, account_id: cash },
@@ -144,6 +146,7 @@ describe('recording a Transfer against Postgres', () => {
           backend.get(UsersFrontDesk),
           backend.get<BookRepository>(BOOK_REPOSITORY),
           pausing,
+          backend.get(GetTransaction),
           backend.get<UnitOfWork>(UNIT_OF_WORK),
           clock,
           systemRandom,

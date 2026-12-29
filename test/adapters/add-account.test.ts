@@ -181,6 +181,7 @@ describe('adding an Account against Postgres', () => {
         books.addUntrackedMoneyLedgerAccountIfMissing(added),
       addCategoryTotalLedgerAccountIfMissing: (added) =>
         books.addCategoryTotalLedgerAccountIfMissing(added),
+      addBalanceLedgerAccountIfMissing: (added) => books.addBalanceLedgerAccountIfMissing(added),
     };
     const addAccount = new AddAccount(
       users,

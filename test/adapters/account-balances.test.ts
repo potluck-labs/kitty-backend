@@ -27,8 +27,8 @@ const TODAY = '2026-12-25';
 const newId = (): Id => newIdFrom(systemClock, systemRandom);
 
 /**
- * Account balances summed in Postgres, logged in as `kitty_app`. No endpoint changes an opening
- * balance or records a Transaction yet, so the tests write those rows themselves.
+ * Account balances summed in Postgres, logged in as `kitty_app`. The tests write the rows
+ * themselves, so each one picks the Postings that the sum counts.
  */
 describe('Account balances against Postgres', () => {
   let backend: Backend;
@@ -57,7 +57,7 @@ describe('Account balances against Postgres', () => {
     });
     const users = backend.get<UserRepository>(USER_REPOSITORY);
     const books = backend.get<BookRepository>(BOOK_REPOSITORY);
-    const book = newBook(userId, newId);
+    const book = newBook({ kind: 'user', id: userId }, newId);
     const [accountId, ledgerAccountId] = [newId(), newId()];
     await backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
       const user = await users.lockById(userId);

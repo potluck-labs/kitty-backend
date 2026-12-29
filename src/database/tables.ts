@@ -101,6 +101,7 @@ export interface LedgerAccounts {
   category_id: string | null;
   id: string;
   kind: string;
+  other_member_id: string | null;
 }
 
 export interface LinkCodes {

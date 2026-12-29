@@ -63,8 +63,7 @@ export function splitErrorCode(
   split: Split,
   groupMemberIds: readonly Id[],
 ): string | null {
-  const listed =
-    split.kind === 'equal' ? split.member_ids : split.shares.map((share) => share.member_id);
+  const listed = splitMemberIds(split);
   if (listed.some((id) => !groupMemberIds.includes(id))) return 'member_not_in_group';
   if (new Set(listed).size < listed.length) return 'member_listed_twice';
   switch (split.kind) {
@@ -79,6 +78,11 @@ export function splitErrorCode(
       return sum(percents.map(hundredths)) === 10_000 ? null : 'split_does_not_add_up';
     }
   }
+}
+
+/** The Members that a Split lists, in its order. */
+export function splitMemberIds(split: Split): readonly Id[] {
+  return split.kind === 'equal' ? split.member_ids : split.shares.map((share) => share.member_id);
 }
 
 /**

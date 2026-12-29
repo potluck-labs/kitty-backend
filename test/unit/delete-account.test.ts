@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
+import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
 import { newIncome } from '../../src/ledger/domain/income.js';
 import { NotFound } from '../../src/shared/refusals.js';
@@ -11,6 +13,8 @@ import {
   fakeLedger,
   fixedClock,
   InMemoryBooks,
+  InMemoryCategories,
+  InMemoryGroups,
   InMemoryTransactions,
   InMemoryUsers,
   passThroughUnitOfWork,
@@ -29,7 +33,7 @@ async function setUp() {
   const random = countingRandom();
   const users = new InMemoryUsers();
   const books = new InMemoryBooks();
-  const transactions = new InMemoryTransactions();
+  const transactions = new InMemoryTransactions(books);
   const ledger = fakeLedger({ clock, random, books, transactions });
   const ana = newUser({
     ids: {
@@ -61,10 +65,13 @@ async function setUp() {
   ] as const) {
     await ledger.openAccount({ userId: 'ana', accountId, openedOn: '2026-12-21', openingBalance });
   }
+  const usersDesk = new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []);
+  const groupsDesk = new GroupsFrontDesk(new InMemoryGroups(), clock, random);
   const recordTransfer = new RecordTransfer(
-    new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []),
+    usersDesk,
     books,
     transactions,
+    new GetTransaction(usersDesk, groupsDesk, new InMemoryCategories(), transactions),
     passThroughUnitOfWork,
     clock,
     random,

@@ -1,4 +1,4 @@
-import type { Channel } from '../../shared/channel.js';
+import { type Channel, isSameChannel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { matchKey } from '../../shared/match-key.js';
 import { cutToNameLength, validNameKey } from '../../shared/name-rules.js';
@@ -216,9 +216,7 @@ function memberOf(group: Group, userId: Id): Member | undefined {
 
 /** The Group's link to a chat in this Channel, or undefined when it has none there. */
 export function chatLinkIn(group: Group, channel: Channel): ChatLink | undefined {
-  // A string, because the lint rule sees that the only Channel always equals itself.
-  const wanted: string = channel;
-  return group.chatLinks.find((link) => link.channel === wanted);
+  return group.chatLinks.find((link) => isSameChannel(link.channel, channel));
 }
 
 /** The same as `chatLinkIn`, for a Group that was found by its chat in this Channel. */

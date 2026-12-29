@@ -3,10 +3,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import {
-  BOOK_REPOSITORY,
-  type BookRepository,
-} from '../../src/ledger/application/book-repository.js';
-import {
   CATEGORY_REPOSITORY,
   type CategoryRepository,
 } from '../../src/ledger/application/category-repository.js';
@@ -14,17 +10,16 @@ import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
-import { systemRandom } from '../../src/shared/random.js';
 import { AccountClosed } from '../../src/shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
 import { AddAccount } from '../../src/users/application/add-account.js';
 import { CloseAccount } from '../../src/users/application/close-account.js';
-import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { balancesOfBankAndCash } from '../support/balances.js';
 import { overlap, overlapRecording } from '../support/overlap.js';
 import { transactionPostingsOf } from '../support/postings.js';
+import { recordExpenseWith } from '../support/record-expense.js';
 
 const OPENED_AT = new Date('2026-11-01T09:00:00.000Z');
 const NOW = new Date('2026-12-25T09:00:00.000Z');
@@ -91,6 +86,8 @@ describe('recording an Expense against Postgres', () => {
       merchant: 'lidl',
       note: 'team lunch',
       happenedAt: undefined,
+      channel: 'telegram',
+      originChatId: undefined,
     } as const;
   }
 
@@ -132,7 +129,12 @@ describe('recording an Expense against Postgres', () => {
     const { id } = await backend.get(RecordExpense).execute(expense());
 
     const postings = await transactionPostingsOf(database, userId);
-    const onRevision = { transaction_id: id, revision_number: 1, is_correction: false };
+    const onRevision = {
+      transaction_id: id,
+      revision_number: 1,
+      is_correction: false,
+      other_member_id: null,
+    };
     expect(postings).toEqual([
       { ...onRevision, amount: 450, kind: 'category', account_id: null, category_id: categoryId },
       { ...onRevision, amount: -450, kind: 'account', account_id: cash, category_id: null },
@@ -149,7 +151,12 @@ describe('recording an Expense against Postgres', () => {
 
     const { id } = await backend.get(RecordExpense).execute({ ...expense(), happenedAt });
 
-    const onRevision = { transaction_id: id, revision_number: 1, is_correction: false };
+    const onRevision = {
+      transaction_id: id,
+      revision_number: 1,
+      is_correction: false,
+      other_member_id: null,
+    };
     const corrected = { ...onRevision, is_correction: true };
     const onCash = { kind: 'account', account_id: cash, category_id: null };
     expect(await transactionPostingsOf(database, userId)).toEqual([
@@ -164,17 +171,7 @@ describe('recording an Expense against Postgres', () => {
   it('keeps its Account from closing while it is being recorded', async () => {
     const [{ id }, refusal] = await overlapRecording(
       backend,
-      (pausing) =>
-        new RecordExpense(
-          backend.get(UsersFrontDesk),
-          backend.get(GroupsFrontDesk),
-          backend.get<CategoryRepository>(CATEGORY_REPOSITORY),
-          backend.get<BookRepository>(BOOK_REPOSITORY),
-          pausing,
-          backend.get<UnitOfWork>(UNIT_OF_WORK),
-          clock,
-          systemRandom,
-        ).execute(expense()),
+      (transactions) => recordExpenseWith(backend, { transactions }).execute(expense()),
       () =>
         backend
           .get(CloseAccount)

@@ -10,6 +10,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
 import type { Clock } from './shared/clock.js';
 import type { Random } from './shared/random.js';
 import { SharedModule } from './shared/shared.module.js';
+import { StatisticsModule } from './statistics/statistics.module.js';
 import { UsersModule } from './users/users.module.js';
 
 export interface AppModuleOptions {
@@ -34,6 +35,7 @@ export class AppModule {
         GroupsModule,
         LedgerModule,
         NotificationsModule,
+        StatisticsModule,
       ],
     };
   }

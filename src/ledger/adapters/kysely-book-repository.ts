@@ -5,8 +5,20 @@ import { CurrentDatabase } from '../../database/transactions.js';
 import type { Id } from '../../shared/ids.js';
 import type { BookRepository } from '../application/book-repository.js';
 import type { AccountOpening } from '../domain/account-opening.js';
-import type { Book, CategoryLedgerAccount, UntrackedMoneyLedgerAccount } from '../domain/book.js';
+import type {
+  BalanceLedgerAccount,
+  Book,
+  BookOwner,
+  CategoryLedgerAccount,
+  UntrackedMoneyLedgerAccount,
+} from '../domain/book.js';
 import type { Posting } from '../domain/posting.js';
+
+/** The column of `books` that names each kind of owner. */
+const OWNER_COLUMNS = {
+  user: 'user_id',
+  placeholder_member: 'placeholder_member_id',
+} as const satisfies Record<BookOwner['kind'], string>;
 
 /** Books in `books`, `ledger_accounts`, `account_openings`, and `postings`. */
 @Injectable()
@@ -15,15 +27,20 @@ export class KyselyBookRepository implements BookRepository {
 
   async addIfMissing(book: Book): Promise<Book> {
     const db = this.database.get();
-    // When another transaction is adding the User's Book, this waits for it to commit, then
+    const { owner } = book;
+    // When another transaction is adding this person's Book, this waits for it to commit, then
     // finds the row and adds nothing.
     const added = await db
       .insertInto('books')
-      .values({ id: book.id, user_id: book.userId })
-      .onConflict((conflict) => conflict.column('user_id').doNothing())
+      .values({
+        id: book.id,
+        user_id: owner.kind === 'user' ? owner.id : null,
+        placeholder_member_id: owner.kind === 'placeholder_member' ? owner.id : null,
+      })
+      .onConflict((conflict) => conflict.column(OWNER_COLUMNS[owner.kind]).doNothing())
       .returning('id')
       .executeTakeFirst();
-    if (added === undefined) return this.bookOf(db, book.userId);
+    if (added === undefined) return this.bookOf(db, owner);
     await db
       .insertInto('ledger_accounts')
       .values([
@@ -35,29 +52,25 @@ export class KyselyBookRepository implements BookRepository {
     return book;
   }
 
-  /** The Book of a User who has one. */
-  private bookOf(db: Kysely<Database>, userId: Id): Promise<Book> {
-    return (
-      db
-        .selectFrom('books')
-        .innerJoin('ledger_accounts as opening_balance', 'opening_balance.book_id', 'books.id')
-        .innerJoin('ledger_accounts as income', 'income.book_id', 'books.id')
-        .innerJoin('ledger_accounts as correction', 'correction.book_id', 'books.id')
-        .where('books.user_id', '=', userId)
-        .where('opening_balance.kind', '=', 'opening_balance')
-        .where('income.kind', '=', 'income')
-        .where('correction.kind', '=', 'correction')
-        .select([
-          'books.id',
-          'books.user_id as userId',
-          'opening_balance.id as openingBalanceLedgerAccountId',
-          'income.id as incomeLedgerAccountId',
-          'correction.id as correctionLedgerAccountId',
-        ])
-        // Only a Placeholder Member's Book has no User, and this one was found by its User.
-        .$narrowType<{ userId: Id }>()
-        .executeTakeFirstOrThrow()
-    );
+  /** The Book of someone who has one. */
+  private async bookOf(db: Kysely<Database>, owner: BookOwner): Promise<Book> {
+    const book = await db
+      .selectFrom('books')
+      .innerJoin('ledger_accounts as opening_balance', 'opening_balance.book_id', 'books.id')
+      .innerJoin('ledger_accounts as income', 'income.book_id', 'books.id')
+      .innerJoin('ledger_accounts as correction', 'correction.book_id', 'books.id')
+      .where(`books.${OWNER_COLUMNS[owner.kind]}`, '=', owner.id)
+      .where('opening_balance.kind', '=', 'opening_balance')
+      .where('income.kind', '=', 'income')
+      .where('correction.kind', '=', 'correction')
+      .select([
+        'books.id',
+        'opening_balance.id as openingBalanceLedgerAccountId',
+        'income.id as incomeLedgerAccountId',
+        'correction.id as correctionLedgerAccountId',
+      ])
+      .executeTakeFirstOrThrow();
+    return { ...book, owner };
   }
 
   async addOpening(opening: AccountOpening): Promise<void> {
@@ -168,6 +181,33 @@ export class KyselyBookRepository implements BookRepository {
       .selectFrom('ledger_accounts')
       .where('book_id', '=', bookId)
       .where('category_id', '=', categoryId)
+      .select('id')
+      .executeTakeFirstOrThrow();
+    return existing.id;
+  }
+
+  async addBalanceLedgerAccountIfMissing({
+    id,
+    bookId,
+    balance,
+    otherMemberId,
+  }: BalanceLedgerAccount): Promise<Id> {
+    const db = this.database.get();
+    // Waits for another transaction that is adding the same one, as above.
+    const added = await db
+      .insertInto('ledger_accounts')
+      .values({ id, book_id: bookId, kind: balance, other_member_id: otherMemberId })
+      .onConflict((conflict) =>
+        conflict.columns(['book_id', 'other_member_id', 'kind']).doNothing(),
+      )
+      .returning('id')
+      .executeTakeFirst();
+    if (added !== undefined) return id;
+    const existing = await db
+      .selectFrom('ledger_accounts')
+      .where('book_id', '=', bookId)
+      .where('other_member_id', '=', otherMemberId)
+      .where('kind', '=', balance)
       .select('id')
       .executeTakeFirstOrThrow();
     return existing.id;

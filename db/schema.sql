@@ -219,9 +219,10 @@ CREATE TABLE public.ledger_accounts (
     kind text NOT NULL,
     account_id uuid,
     category_id uuid,
+    other_member_id uuid,
     CONSTRAINT ledger_accounts_id_check CHECK ((uuid_extract_version(id) = 7)),
-    CONSTRAINT ledger_accounts_kind_check CHECK ((kind = ANY (ARRAY['account'::text, 'category'::text, 'opening_balance'::text, 'income'::text, 'correction'::text]))),
-    CONSTRAINT ledger_accounts_names_only_what_its_kind_needs CHECK ((((account_id IS NOT NULL) = (kind = 'account'::text)) AND ((category_id IS NOT NULL) = (kind = 'category'::text))))
+    CONSTRAINT ledger_accounts_kind_check CHECK ((kind = ANY (ARRAY['account'::text, 'category'::text, 'opening_balance'::text, 'income'::text, 'correction'::text, 'shared'::text, 'loan'::text]))),
+    CONSTRAINT ledger_accounts_names_only_what_its_kind_needs CHECK ((((account_id IS NOT NULL) = (kind = 'account'::text)) AND ((category_id IS NOT NULL) = (kind = 'category'::text)) AND ((other_member_id IS NOT NULL) = (kind = ANY (ARRAY['shared'::text, 'loan'::text])))))
 );
 
 
@@ -296,7 +297,7 @@ CREATE TABLE public.notifications (
     CONSTRAINT notifications_recipient_external_id_check CHECK ((recipient_external_id <> ''::text)),
     CONSTRAINT notifications_recipient_kind_check CHECK ((recipient_kind = ANY (ARRAY['user'::text, 'group'::text]))),
     CONSTRAINT notifications_recipient_names_only_what_its_kind_needs CHECK ((((recipient_user_id IS NOT NULL) = (recipient_kind = 'user'::text)) AND ((recipient_group_id IS NOT NULL) = (recipient_kind = 'group'::text)))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['member_joined'::text, 'group_renamed'::text, 'chat_linked'::text, 'chat_unlinked'::text])))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['transaction_recorded'::text, 'untracked_money_added'::text, 'member_joined'::text, 'group_renamed'::text, 'chat_linked'::text, 'chat_unlinked'::text])))
 );
 
 
@@ -572,6 +573,14 @@ ALTER TABLE ONLY public.ledger_accounts
 
 ALTER TABLE ONLY public.ledger_accounts
     ADD CONSTRAINT ledger_accounts_category_id_key UNIQUE (book_id, category_id);
+
+
+--
+-- Name: ledger_accounts ledger_accounts_one_per_other_member_and_kind; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_accounts
+    ADD CONSTRAINT ledger_accounts_one_per_other_member_and_kind UNIQUE (book_id, other_member_id, kind);
 
 
 --
@@ -881,6 +890,14 @@ ALTER TABLE ONLY public.ledger_accounts
 
 
 --
+-- Name: ledger_accounts ledger_accounts_other_member_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_accounts
+    ADD CONSTRAINT ledger_accounts_other_member_id_fkey FOREIGN KEY (other_member_id) REFERENCES public.members(id);
+
+
+--
 -- Name: link_codes link_codes_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1050,4 +1067,6 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261227180000'),
     ('20261227190000'),
     ('20261227200000'),
-    ('20261227210000');
+    ('20261227210000'),
+    ('20261229130000'),
+    ('20261229150000');

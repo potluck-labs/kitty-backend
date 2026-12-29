@@ -5,6 +5,7 @@ import {
   BOOK_REPOSITORY,
   type BookRepository,
 } from '../../src/ledger/application/book-repository.js';
+import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
 import type { Clock } from '../../src/shared/clock.js';
@@ -103,6 +104,7 @@ describe('deleting an Account against Postgres', () => {
           backend.get(UsersFrontDesk),
           backend.get<BookRepository>(BOOK_REPOSITORY),
           pausing,
+          backend.get(GetTransaction),
           backend.get<UnitOfWork>(UNIT_OF_WORK),
           clock,
           systemRandom,

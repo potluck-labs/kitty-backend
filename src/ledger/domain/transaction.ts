@@ -2,8 +2,9 @@ import type { Id } from '../../shared/ids.js';
 import { type FieldError, NotFound, ValidationFailed } from '../../shared/refusals.js';
 import { transactionDate } from '../../shared/transaction-date.js';
 import { correctionPostings } from './correction.js';
-import { bothSides, type LedgerSide, type TransactionPosting } from './posting.js';
-import type { GroupMember, Sender, SenderAccount, SenderGroup } from './sender.js';
+import type { PlacedPosting } from './planned-posting.js';
+import type { LedgerSide, TransactionPosting } from './posting.js';
+import type { GroupMember, OwnAccount, SeenGroup, Sender } from './sender.js';
 import type { Split } from './split.js';
 
 /** The most characters a Note has, counted as code points, as `char_length` does. */
@@ -83,37 +84,41 @@ export function refuseInvalid(errors: readonly FieldError[]): void {
  * The sender's own Account with this id. Throws `NotFound` for any other id: another User's
  * Account, one the sender deleted, or one that never existed.
  */
-export function ownAccount(sender: Sender, id: Id): SenderAccount {
+export function ownAccount(sender: Sender, id: Id): OwnAccount {
   const account = sender.accounts.find((candidate) => candidate.id === id);
   if (account === undefined) throw new NotFound();
   return account;
 }
 
-/** The sender's User id, and the Groups where they are a current Member. */
+/** A User who records or reads a Transaction, and the Groups where they are a current Member. */
 export interface Seen {
   readonly userId: Id;
-  readonly groups: readonly SenderGroup[];
+  readonly groups: readonly SeenGroup[];
 }
 
 /**
- * The sender's Group with this id, and their own Member in it. Throws `NotFound` for any other id:
+ * The User's Group with this id, and their own Member in it. Throws `NotFound` for any other id:
  * a Group where they are not a current Member, or one that never existed.
  */
 export function ownGroup(
   { userId, groups }: Seen,
   id: Id,
-): { group: SenderGroup; ownMember: GroupMember } {
+): { group: SeenGroup; ownMember: GroupMember } {
   const group = groups.find((candidate) => candidate.id === id);
   const ownMember = group?.members.find((member) => member.userId === userId);
   if (group === undefined || ownMember === undefined) throw new NotFound();
   return { group, ownMember };
 }
 
-/** What a new Transaction of any kind needs besides its fields and its `LedgerSides`. */
-export interface RecordingContext {
+/** What decides the times and the date of a new Transaction, besides its fields. */
+export interface RecordingTime {
   /** The sender's, which decides the Transaction date (ADR 0014). */
   readonly timeZone: string;
   readonly now: Date;
+}
+
+/** What a new Transaction with no Group needs besides its fields and its `LedgerSides`. */
+export interface RecordingContext extends RecordingTime {
   /** The one in the sender's Book, on the other side of every correction (ADR 0012). */
   readonly correctionLedgerAccountId: Id;
 }
@@ -129,19 +134,17 @@ type KindFields = Pick<Transaction, 'kind' | 'groupId' | 'recordedByMemberId'> &
   Pick<Revision, 'categoryId' | 'merchant' | 'split'>;
 
 /**
- * A Transaction of any kind, at revision 1. Its amount goes to one Ledger account and comes from
- * another, and each side that is an Account which opened later gets its correction (ADR 0012). The
+ * A Transaction of any kind, at revision 1, with these Postings, which sum to zero in each Book.
+ * Each one on an Account which opened later gets its correction in the same Book (ADR 0012). The
  * check of its kind has passed on the fields. `newId` gives everything new its id.
  */
 export function newTransaction(
   { kind, groupId, recordedByMemberId, categoryId, merchant, split }: KindFields,
   fields: TransactionFields,
-  { to, from, correctionLedgerAccountId, timeZone, now }: LedgerSides & RecordingContext,
+  { postings, timeZone, now }: { postings: readonly PlacedPosting[] } & RecordingTime,
   newId: () => Id,
 ): Transaction {
-  const { amount } = fields;
   const happenedAt = fields.happenedAt ?? now;
-  const dated = { happenedAt, correctionLedgerAccountId };
   return {
     id: newId(),
     kind,
@@ -159,11 +162,15 @@ export function newTransaction(
       merchant,
       split,
       postings: [
-        ...bothSides({ to: to.ledgerAccountId, from: from.ledgerAccountId, amount }, newId).map(
-          (posting) => ({ ...posting, isCorrection: false }),
+        ...postings.map(({ ledgerAccountId, amount }) => ({
+          id: newId(),
+          ledgerAccountId,
+          amount,
+          isCorrection: false,
+        })),
+        ...postings.flatMap(({ amount, correctionLedgerAccountId, ...side }) =>
+          correctionPostings(side, amount, { happenedAt, correctionLedgerAccountId }, newId),
         ),
-        ...correctionPostings(to, amount, dated, newId),
-        ...correctionPostings(from, 0 - amount, dated, newId),
       ],
     },
   };
@@ -176,9 +183,10 @@ export function newTransaction(
 export function newTransactionWithNoGroup(
   kind: 'income' | 'transfer',
   fields: TransactionFields,
-  recorded: LedgerSides & RecordingContext,
+  { to, from, correctionLedgerAccountId, ...time }: LedgerSides & RecordingContext,
   newId: () => Id,
 ): Transaction {
+  const { amount } = fields;
   return newTransaction(
     {
       kind,
@@ -189,7 +197,14 @@ export function newTransactionWithNoGroup(
       split: null,
     },
     fields,
-    recorded,
+    {
+      postings: [
+        { ...to, amount, correctionLedgerAccountId },
+        // Subtracted from 0, as in `bothSides`.
+        { ...from, amount: 0 - amount, correctionLedgerAccountId },
+      ],
+      ...time,
+    },
     newId,
   );
 }

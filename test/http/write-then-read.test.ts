@@ -1014,5 +1014,39 @@ describe('write then read', () => {
       expect(recorded.status).toBe(201);
       expect(accounts.body).toEqual([{ ...newUntrackedMoney, balance: -450 }]);
     });
+
+    it("take it from the Payer's Untracked money when another Member recorded it", async () => {
+      const { ana, ben, groupId, anaId, benId } = await groupOfAnaAndBen('Flat 3B');
+      const bank = await callOperation(app, 'createAccount', {
+        headers: headersFor(ben, `tg:${ben}:bank`),
+        body: { name: 'Bank', opening_balance: 15000 },
+      });
+      const directory = await callOperation(app, 'getDirectory', { headers: headersFor(ana) });
+      const { groups } = directory.body as {
+        groups: { id: string; categories: { id: string }[] }[];
+      };
+      const group = groups.find(({ id }) => id === groupId);
+
+      const recorded = await callOperation(app, 'createTransaction', {
+        headers: headersFor(ana, `tg:${ana}:ben-paid`),
+        body: {
+          kind: 'expense',
+          amount: 3690,
+          group_id: groupId,
+          category_id: group?.categories[0]?.id,
+          payer_member_id: benId,
+          split: { kind: 'equal', member_ids: [anaId, benId] },
+        },
+      });
+      const [anas, bens] = [await listAccounts(ana), await listAccounts(ben)];
+
+      expect(recorded.status).toBe(201);
+      expect(recorded.body).toMatchObject({ payer: { id: benId }, my_account: null });
+      expect(bens.body).toEqual([
+        { ...newUntrackedMoney, balance: -3690 },
+        { ...(bank.body as object), is_default: true, balance: 15000 },
+      ]);
+      expect(anas.body).toEqual([newUntrackedMoney]);
+    });
   });
 });
