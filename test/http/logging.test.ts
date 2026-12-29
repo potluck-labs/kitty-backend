@@ -14,7 +14,8 @@ import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
 /**
  * What the Log rule and `createLogger` keep out of the logs, as the flows below send it. No log
  * line has one of these by chance, so finding one means it leaked, and none is part of another.
- * Amounts are in cents, and longer than a process id or a duration.
+ * Amounts are in cents, and longer than a process id or a duration. None can be the first digits of
+ * a timestamp in milliseconds.
  */
 const LISTED_VALUES = {
   telegramId: '7319024586',
@@ -33,6 +34,22 @@ const LISTED_VALUES = {
   ownShare: 2759384016,
   otherShare: 5863194207,
   placeholderShare: 782594613,
+  sharedCategoryName: 'Groceries',
+  loanAmount: 6170358294,
+  loanNote: 'kakapo-fahrkarte',
+  settlementAmount: 1947263805,
+  settlementNote: 'axolotl-pfand',
+  // What the joiner owes the owner in the end: `otherShare` - `ownShare` - `settlementAmount`.
+  sharedBalance: 1156546386,
+  editedExpenseAmount: 7682387382,
+  editedOwnShare: 3816049275,
+  editedOtherShare: 2490517638,
+  editedPlaceholderShare: 1375820469,
+  editedCategoryName: 'Household',
+  editedMerchant: 'Okapinosti',
+  editedNote: 'tapir-tiramisu',
+  editedLoanAmount: 4539026187,
+  editedLoanNote: 'narwal-zugticket',
   incomeAmount: 7462918353,
   transferAmount: 3918274657,
   otherTelegramId: '8460135792',
@@ -152,6 +169,8 @@ describe('logs', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: NestExpressApplication;
   const lines: string[] = [];
+  /** What each request of the flows sent and got, so a test can show that a value was in there. */
+  const traffic: string[] = [];
   /** While it is there, making an id throws the error it gives. */
   let newError: (() => Error) | undefined;
   const random: Random = {
@@ -175,7 +194,7 @@ describe('logs', () => {
     vi.stubGlobal('console', new Console(process.stdout, process.stderr));
     app = await startApp({ databaseUrl: await appDatabaseUrl(postgres), random });
     await recordEverything();
-    await shareGroups();
+    await shareMoney(await shareGroups());
   });
 
   afterAll(async () => {
@@ -194,6 +213,7 @@ describe('logs', () => {
       status: number,
       body?: object,
       params: Record<string, string> = {},
+      revision?: number,
     ) => {
       const { takesIdempotencyKey } = contract.operation(operationId);
       const response = await callOperation(app, operationId, {
@@ -203,10 +223,12 @@ describe('logs', () => {
           'Kitty-Actor': telegramId,
           'Kitty-Actor-Username': username,
           ...(takesIdempotencyKey && { 'Idempotency-Key': `tg:${telegramId}:${nextKey++}` }),
+          ...(revision !== undefined && { 'If-Match': `"${revision}"` }),
         },
         ...(body && { body }),
       });
       expect(response.status, operationId).toBe(status);
+      traffic.push(JSON.stringify([telegramId, username, params, body, response.body]));
       return response.body as unknown;
     };
   }
@@ -265,11 +287,10 @@ describe('logs', () => {
 
   /**
    * The owner, who is signed up, makes a Group by name and one from a chat. Someone else signs up
-   * and joins the first one, which then gets a Placeholder Member, two Expenses that all three
-   * share, and a chat. The owner paid one Expense and the joiner the other, so the joiner gets both
-   * types of Notification about them. After that, each of these writes is refused once, and so is
-   * looking up a chat with no link. At last, the joiner unlinks the chat of the first Group, but
-   * may not unlink the other one's.
+   * and joins the first one, which then gets a Placeholder Member and a chat. After that, each of
+   * these writes is refused once, and so is looking up a chat with no link. At last, the joiner
+   * unlinks the chat of the first Group, but may not unlink the other one's. It gives the first
+   * Group and its three Members.
    */
   async function shareGroups() {
     const sendAsOwner = sendAs(OWNER);
@@ -294,30 +315,6 @@ describe('logs', () => {
     };
     const joined = (await sendAsJoiner('joinGroup', 201, join)) as { member: { id: string } };
     const dad = await sendAsJoiner('addPlaceholderMember', 201, placeholder, ofGroup);
-    const me = group.members[0]?.id;
-    const { groups } = (await sendAsOwner('getDirectory', 200)) as {
-      groups: { id: string; categories: { id: string }[] }[];
-    };
-    const sharedExpense = {
-      kind: 'expense',
-      amount: LISTED_VALUES.sharedExpenseAmount,
-      group_id: group.id,
-      category_id: groups.find(({ id }) => id === group.id)?.categories[0]?.id,
-      payer_member_id: me,
-      split: {
-        kind: 'exact',
-        shares: [
-          { member_id: me, amount: LISTED_VALUES.ownShare },
-          { member_id: joined.member.id, amount: LISTED_VALUES.otherShare },
-          { member_id: (dad as { id: string }).id, amount: LISTED_VALUES.placeholderShare },
-        ],
-      },
-      merchant: LISTED_VALUES.merchant,
-      note: LISTED_VALUES.note,
-    };
-    await sendAsOwner('createTransaction', 201, sharedExpense);
-    const joinerPaid = { ...sharedExpense, payer_member_id: joined.member.id };
-    await sendAsOwner('createTransaction', 201, joinerPaid);
     const issued = await sendAsOwner('createChatLinkCode', 201, undefined, ofGroup);
     issuedCodes.linkCode = (issued as { code: string }).code;
     const link = {
@@ -328,12 +325,7 @@ describe('logs', () => {
     await sendAsJoiner('linkChat', 201, link);
     await sendAsOwner('getChat', 200, undefined, { chat_id: LISTED_VALUES.otherChatId });
     const pulled = await sendAsOwner('leaseNotifications', 200);
-    expect(pulled).toMatchObject([
-      { type: 'member_joined' },
-      { type: 'transaction_recorded' },
-      { type: 'untracked_money_added' },
-      { type: 'chat_linked' },
-    ]);
+    expect(pulled).toMatchObject([{ type: 'member_joined' }, { type: 'chat_linked' }]);
 
     const tooLong = { name: LISTED_VALUES.groupName.repeat(6) };
     const refusals = [
@@ -359,6 +351,152 @@ describe('logs', () => {
       { code: 'not_permitted' },
     ]);
     await sendAsJoiner('unlinkChat', 204, undefined, { chat_id: LISTED_VALUES.otherChatId });
+    return {
+      groupId: group.id,
+      owner: group.members[0]?.id,
+      joiner: joined.member.id,
+      placeholder: (dad as { id: string }).id,
+    };
+  }
+
+  /**
+   * In this Group, the owner records two Expenses that all three share, one that they paid and one
+   * that the joiner paid, and a Loan to the joiner. The joiner records a Settlement. Both read a
+   * Transaction and the balances. The joiner edits the first Expense and the Loan, and the owner
+   * deletes that Expense. So a pull has all four types of Notification about Transactions. Each of
+   * these writes is refused too.
+   */
+  async function shareMoney({
+    groupId,
+    owner,
+    joiner,
+    placeholder,
+  }: Awaited<ReturnType<typeof shareGroups>>) {
+    const sendAsOwner = sendAs(OWNER);
+    const sendAsJoiner = sendAs(JOINER);
+    const { groups } = (await sendAsOwner('getDirectory', 200)) as {
+      groups: { id: string; categories: { id: string; name: string }[] }[];
+    };
+    const categoryId = (name: string) =>
+      groups.find(({ id }) => id === groupId)?.categories.find((one) => one.name === name)?.id;
+    const inGroup = { group_id: groupId, origin_chat_id: LISTED_VALUES.otherChatId };
+
+    const expense = {
+      ...inGroup,
+      kind: 'expense',
+      amount: LISTED_VALUES.sharedExpenseAmount,
+      category_id: categoryId(LISTED_VALUES.sharedCategoryName),
+      payer_member_id: owner,
+      split: {
+        kind: 'exact',
+        shares: [
+          { member_id: owner, amount: LISTED_VALUES.ownShare },
+          { member_id: joiner, amount: LISTED_VALUES.otherShare },
+          { member_id: placeholder, amount: LISTED_VALUES.placeholderShare },
+        ],
+      },
+      merchant: LISTED_VALUES.merchant,
+      note: LISTED_VALUES.note,
+    };
+    const joinerPaid = { ...expense, payer_member_id: joiner };
+    const loan = {
+      ...inGroup,
+      kind: 'loan',
+      amount: LISTED_VALUES.loanAmount,
+      lender_member_id: owner,
+      borrower_member_id: joiner,
+      note: LISTED_VALUES.loanNote,
+    };
+    const settlement = {
+      ...inGroup,
+      kind: 'settlement',
+      amount: LISTED_VALUES.settlementAmount,
+      payer_member_id: joiner,
+      payee_member_id: owner,
+      balance: 'shared',
+      note: LISTED_VALUES.settlementNote,
+    };
+    const recorded = (await sendAsOwner('createTransaction', 201, expense)) as { id: string };
+    await sendAsOwner('createTransaction', 201, joinerPaid);
+    const lent = (await sendAsOwner('createTransaction', 201, loan)) as { id: string };
+    await sendAsJoiner('createTransaction', 201, settlement);
+    const ofExpense = { transaction_id: recorded.id };
+    const ofLoan = { transaction_id: lent.id };
+
+    await sendAsJoiner('getTransaction', 200, undefined, ofExpense);
+    const balances = [
+      await sendAsOwner('getGroupBalances', 200, undefined, { group_id: groupId }),
+      await sendAsJoiner('getMyBalances', 200),
+    ];
+    for (const read of balances) {
+      const shown = leaksIn([JSON.stringify(read)]);
+      expect(shown).toEqual(expect.arrayContaining(['sharedBalance', 'loanAmount']));
+    }
+
+    const editedExpense = {
+      ...expense,
+      amount: LISTED_VALUES.editedExpenseAmount,
+      category_id: categoryId(LISTED_VALUES.editedCategoryName),
+      split: {
+        kind: 'exact',
+        shares: [
+          { member_id: owner, amount: LISTED_VALUES.editedOwnShare },
+          { member_id: joiner, amount: LISTED_VALUES.editedOtherShare },
+          { member_id: placeholder, amount: LISTED_VALUES.editedPlaceholderShare },
+        ],
+      },
+      merchant: LISTED_VALUES.editedMerchant,
+      note: LISTED_VALUES.editedNote,
+    };
+    const editedLoan = {
+      ...loan,
+      amount: LISTED_VALUES.editedLoanAmount,
+      note: LISTED_VALUES.editedLoanNote,
+    };
+    await sendAsJoiner('replaceTransaction', 200, editedExpense, ofExpense, 1);
+    await sendAsJoiner('replaceTransaction', 200, editedLoan, ofLoan, 1);
+    // A deleted Transaction is refused as deleted, so an old revision is refused before that.
+    const staleRefusals = [
+      await sendAsJoiner('replaceTransaction', 412, editedExpense, ofExpense, 1),
+      await sendAsJoiner('replaceTransaction', 412, editedLoan, ofLoan, 1),
+      await sendAsOwner('deleteTransaction', 412, undefined, ofExpense, 1),
+    ];
+    for (const refusal of staleRefusals) {
+      expect(refusal).toMatchObject({ code: 'revision_conflict' });
+    }
+    await sendAsOwner('deleteTransaction', 204, undefined, ofExpense, 2);
+
+    const pulled = (await sendAsOwner('leaseNotifications', 200)) as { type: string }[];
+    expect(pulled.map(({ type }) => type).sort()).toEqual([
+      // Of the Group flow, which unlinked a chat at the end.
+      'chat_unlinked',
+      'transaction_deleted',
+      'transaction_edited',
+      'transaction_edited',
+      'transaction_recorded',
+      // The Expense that the joiner paid, the Loan to them, and their Settlement to the owner.
+      'untracked_money_added',
+      'untracked_money_added',
+      'untracked_money_added',
+    ]);
+
+    const wrongSum = { amount: LISTED_VALUES.editedExpenseAmount };
+    const refusals = [
+      await sendAsOwner('createTransaction', 422, { ...expense, ...wrongSum }),
+      await sendAsOwner('createTransaction', 422, { ...joinerPaid, ...wrongSum }),
+      await sendAsOwner('createTransaction', 422, { ...loan, borrower_member_id: owner }),
+      await sendAsOwner('createTransaction', 403, { ...settlement, payee_member_id: placeholder }),
+      await sendAsJoiner('replaceTransaction', 409, editedExpense, ofExpense, 2),
+      await sendAsOwner('deleteTransaction', 409, undefined, ofExpense, 2),
+    ];
+    expect(refusals).toMatchObject([
+      { code: 'validation_failed', errors: [{ code: 'split_does_not_add_up' }] },
+      { code: 'validation_failed', errors: [{ code: 'split_does_not_add_up' }] },
+      { code: 'validation_failed', errors: [{ code: 'same_member' }] },
+      { code: 'not_permitted' },
+      { code: 'transaction_deleted' },
+      { code: 'transaction_deleted' },
+    ]);
   }
 
   it('are JSON lines', () => {
@@ -392,9 +530,6 @@ describe('logs', () => {
       ['GET', '/v1/groups/:group_id/invite-code', 200],
       ['POST', '/v1/memberships', 201],
       ['POST', '/v1/groups/:group_id/members', 201],
-      ['GET', '/v1/me/directory', 200],
-      ['POST', '/v1/transactions', 201],
-      ['POST', '/v1/transactions', 201],
       ['POST', '/v1/groups/:group_id/chat-link-codes', 201],
       ['POST', '/v1/chats', 201],
       ['GET', '/v1/chats/:chat_id', 200],
@@ -410,11 +545,38 @@ describe('logs', () => {
       ['GET', '/v1/chats/:chat_id', 404],
       ['DELETE', '/v1/chats/:chat_id', 403],
       ['DELETE', '/v1/chats/:chat_id', 204],
+      // The shared money flow.
+      ['GET', '/v1/me/directory', 200],
+      ['POST', '/v1/transactions', 201],
+      ['POST', '/v1/transactions', 201],
+      ['POST', '/v1/transactions', 201],
+      ['POST', '/v1/transactions', 201],
+      ['GET', '/v1/transactions/:transaction_id', 200],
+      ['GET', '/v1/groups/:group_id/balances', 200],
+      ['GET', '/v1/me/balances', 200],
+      ['PUT', '/v1/transactions/:transaction_id', 200],
+      ['PUT', '/v1/transactions/:transaction_id', 200],
+      ['PUT', '/v1/transactions/:transaction_id', 412],
+      ['PUT', '/v1/transactions/:transaction_id', 412],
+      ['DELETE', '/v1/transactions/:transaction_id', 412],
+      ['DELETE', '/v1/transactions/:transaction_id', 204],
+      ['GET', '/v1/notifications', 200],
+      // What it refuses.
+      ['POST', '/v1/transactions', 422],
+      ['POST', '/v1/transactions', 422],
+      ['POST', '/v1/transactions', 422],
+      ['POST', '/v1/transactions', 403],
+      ['PUT', '/v1/transactions/:transaction_id', 409],
+      ['DELETE', '/v1/transactions/:transaction_id', 409],
     ]);
   });
 
-  it('never hold a listed value through a whole recording flow and Group flow', () => {
+  it('never hold a listed value through the recording, Group, and shared money flows', () => {
     expect(leaksIn(lines)).toEqual([]);
+  });
+
+  it('come from flows that send or get every listed value', () => {
+    expect(leaksIn(traffic)).toEqual([...Object.keys(LISTED_VALUES), ...CODE_NAMES]);
   });
 
   it('never carry a URL', () => {
@@ -496,6 +658,34 @@ describe('logs', () => {
         external_chat_id: LISTED_VALUES.chatId,
       },
       data: { group: { name: LISTED_VALUES.groupName }, chat_title: LISTED_VALUES.otherChatTitle },
+    });
+
+    const logged = lines.splice(flowLines);
+    expect(logged).toHaveLength(1);
+    expect(leaksIn(logged)).toEqual([]);
+  });
+
+  it('mask what the responses of the shared money flow hold', () => {
+    const flowLines = lines.length;
+    const member = { id: '01890a5d-ac96-774b-bcce-b302099a8057', name: LISTED_VALUES.firstName };
+
+    new Logger('Transactions').error('Could not answer', {
+      lines: [{ debtor: member, creditor: member, amount: LISTED_VALUES.sharedBalance }],
+      data: {
+        previous: {
+          amount: LISTED_VALUES.sharedExpenseAmount,
+          category: { name: LISTED_VALUES.sharedCategoryName },
+          payer: member,
+          merchant: LISTED_VALUES.merchant,
+          note: LISTED_VALUES.note,
+          split: { shares: [{ member_id: member.id, amount: LISTED_VALUES.ownShare }] },
+          shares: [{ member, amount: LISTED_VALUES.otherShare }],
+          my_account: { name: LISTED_VALUES.accountName },
+        },
+        current: { lender: member, borrower: member, amount: LISTED_VALUES.editedLoanAmount },
+        edited_by: member,
+        my_share: LISTED_VALUES.editedOwnShare,
+      },
     });
 
     const logged = lines.splice(flowLines);
