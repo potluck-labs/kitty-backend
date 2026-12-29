@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import type { PrivacyNotice } from '../domain/privacy-notice.js';
-import { newUntrackedMoney, noticeToAccept } from '../domain/user.js';
+import { newUntrackedMoney, noticeToAccept, type User } from '../domain/user.js';
 import { lockActingUser } from './acting-user.js';
 import { KeepUsername, type KeepUsernameRequest } from './keep-username.js';
 import { PRIVACY_NOTICES } from './privacy-notices.js';
@@ -106,13 +106,28 @@ export class UsersFrontDesk {
     return {
       timeZone: user.timeZone,
       defaultAccountId: user.defaultAccountId,
-      accounts: user.accounts.map(({ id, name, openedAt, closedAt }) => ({
-        id,
-        name,
-        isUntracked: id === user.untrackedMoneyId,
-        isClosed: closedAt !== null,
-        openedAt,
-      })),
+      accounts: senderAccounts(user),
     };
   }
+
+  /**
+   * A User's Accounts, Open and Closed, to show them on a Transaction that this User reads. It
+   * holds no one, so a use case can ask it for a User who isn't the sender. Show them to nobody
+   * else.
+   */
+  async accountsOf(userId: Id): Promise<SenderAccount[]> {
+    const user = await this.users.findById(userId);
+    if (user === undefined) throw new Error('No User has this id.');
+    return senderAccounts(user);
+  }
+}
+
+function senderAccounts({ accounts, untrackedMoneyId }: User): SenderAccount[] {
+  return accounts.map(({ id, name, openedAt, closedAt }) => ({
+    id,
+    name,
+    isUntracked: id === untrackedMoneyId,
+    isClosed: closedAt !== null,
+    openedAt,
+  }));
 }
