@@ -88,11 +88,13 @@ export class GetDirectory {
     group: CurrentGroup,
     asked: { userId: Id; channel: Channel; usernames: ReadonlyMap<Id, string> },
   ): Promise<DirectoryGroup> {
+    // A string, because the lint rule sees that the only Channel always equals itself.
+    const wantedChannel: string = asked.channel;
     return {
       id: group.id,
       name: group.name,
       isPersonal: group.isPersonal,
-      hasChat: group.chatChannels.includes(asked.channel),
+      hasChat: group.chats.some(({ channel }) => channel === wantedChannel),
       members: group.members.map((member) => ({
         id: member.id,
         name: member.name,

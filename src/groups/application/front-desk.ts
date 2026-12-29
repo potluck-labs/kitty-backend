@@ -12,8 +12,8 @@ export interface CurrentGroup {
   name: string;
   isPersonal: boolean;
   members: CurrentMember[];
-  /** The Channels in which a chat is linked to it. */
-  chatChannels: Channel[];
+  /** The chats linked to it, at most one in each Channel. */
+  chats: { channel: Channel; chatId: string }[];
 }
 
 /**
@@ -59,7 +59,7 @@ export class GroupsFrontDesk {
       name: group.name,
       isPersonal: group.personalUserId !== null,
       members: group.members.map(currentMember),
-      chatChannels: group.chatLinks.map((link) => link.channel),
+      chats: group.chatLinks.map(({ channel, chatId }) => ({ channel, chatId })),
     }));
   }
 }
