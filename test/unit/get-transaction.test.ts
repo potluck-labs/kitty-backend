@@ -126,7 +126,7 @@ describe('reading an Expense', () => {
     });
   });
 
-  it('says that the recorder with no Share, the Payer, and a sharer may change it', async () => {
+  it('says that the sender with no Share, the Payer, and a sharer may change it', async () => {
     const { read, recordInTrip } = await setUp();
     const id = await recordInTrip({
       payerMemberId: 'ben-in-trip',

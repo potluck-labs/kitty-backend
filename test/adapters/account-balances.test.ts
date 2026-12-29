@@ -27,8 +27,8 @@ const TODAY = '2026-12-25';
 const newId = (): Id => newIdFrom(systemClock, systemRandom);
 
 /**
- * Account balances summed in Postgres, logged in as `kitty_app`. No endpoint changes an opening
- * balance or records a Transaction yet, so the tests write those rows themselves.
+ * Account balances summed in Postgres, logged in as `kitty_app`. The tests write the rows
+ * themselves, so each one picks the Postings that the sum counts.
  */
 describe('Account balances against Postgres', () => {
   let backend: Backend;

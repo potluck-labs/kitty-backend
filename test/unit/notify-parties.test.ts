@@ -278,7 +278,7 @@ describe('Notifications of a new Expense', () => {
     expect(written()).toMatchObject([{ recipient: toCara, data: { my_share: 3000 } }]);
   });
 
-  it('are none for a recorder who is not a Party, but go to every Party', async () => {
+  it('are none for a sender who is not a Party, but go to every Party', async () => {
     const { record, written } = await setUp();
 
     await record({ payerMemberId: BEN, split: equally(BEN, CARA) });

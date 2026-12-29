@@ -16,7 +16,8 @@ ALTER TABLE notifications
 
 -- migrate:down
 
--- Fails, and changes nothing, once one of the two types is stored: no other type fits its data.
+-- Fails, and changes nothing, once one of the two types is stored, because no other type fits its
+-- data.
 ALTER TABLE notifications
   DROP CONSTRAINT notifications_type_check,
   ADD CONSTRAINT notifications_type_check CHECK (

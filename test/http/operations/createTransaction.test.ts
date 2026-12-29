@@ -1,13 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  GROUP_REPOSITORY,
-  type GroupRepository,
-} from '../../../src/groups/application/group-repository.js';
-import { newInviteCode } from '../../../src/groups/domain/invite-code.js';
-import { systemRandom } from '../../../src/shared/random.js';
-import { UNIT_OF_WORK, type UnitOfWork } from '../../../src/shared/unit-of-work.js';
 import { AddAccount } from '../../../src/users/application/add-account.js';
 import { CloseAccount } from '../../../src/users/application/close-account.js';
 import { GetDirectory } from '../../../src/users/application/get-directory.js';
@@ -15,7 +8,6 @@ import { headersFor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
 import { groupWithDad } from '../../support/groups.js';
-import { uuidv7 } from '../../support/ids.js';
 import { withNoticeVersion2 } from '../../support/notices.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
 
@@ -80,28 +72,6 @@ describe('POST /v1/transactions', () => {
         split: { kind: 'equal', member_ids: [me] },
       },
     };
-  }
-
-  /** A Group of these Users. No endpoint makes one yet, so this writes its rows. */
-  async function sharedGroup(...userIds: [string, ...string[]]) {
-    const id = uuidv7();
-    const members = userIds.map((userId, index) => {
-      const name = `Member ${String(index + 1)}`;
-      return { id: uuidv7(), userId, name, nameKey: name.toLowerCase() };
-    });
-    // The key that says the Group owner is a Member is checked at commit.
-    await app.get<UnitOfWork>(UNIT_OF_WORK, { strict: false }).allOrNothing(() =>
-      app.get<GroupRepository>(GROUP_REPOSITORY, { strict: false }).add({
-        id,
-        name: 'Trip',
-        ownerUserId: userIds[0],
-        personalUserId: null,
-        inviteCode: newInviteCode(systemRandom),
-        chatLinks: [],
-        members,
-      }),
-    );
-    return { id, memberOf: (userId: string) => members.find((m) => m.userId === userId)?.id };
   }
 
   /** Ana, and the Group Trip that she made, with Ben and the Placeholder Member Dad. */
@@ -654,11 +624,18 @@ describe('POST /v1/transactions', () => {
 
     it('refuses a sender who is on neither side with 403 not_permitted', async () => {
       const [{ actor, userId }, ben, dan] = [await ana(), await ana(), await ana()];
-      const trip = await sharedGroup(userId, ben.userId, dan.userId);
+      const trip = await groupWithDad(
+        (token) => app.get(token, { strict: false }),
+        [
+          userId,
+          { userId: ben.userId, firstName: 'Ben' },
+          { userId: dan.userId, firstName: 'Dan' },
+        ],
+      );
 
       const response = await createTransaction(actor, {
         ...fields,
-        group_id: trip.id,
+        group_id: trip.groupId,
         [from]: trip.memberOf(ben.userId),
         [to]: trip.memberOf(dan.userId),
       });

@@ -26,8 +26,8 @@ export interface NewTransaction extends TransactionChange {
 }
 
 /**
- * Tells the Parties of a Transaction about it, each in their private chat and never in the
- * Group's Channel chat. The use case that writes the Transaction calls this in its unit of work, once the
+ * Tells the Parties of a Transaction about it, each in their private chat and never in the Group's
+ * Channel chat. The use case that writes the Transaction calls this in its unit of work, once the
  * Transaction is saved. This is part of that use case, so it looks up the recipients and passes
  * them to the notifications front desk (local ADR 0010).
  */

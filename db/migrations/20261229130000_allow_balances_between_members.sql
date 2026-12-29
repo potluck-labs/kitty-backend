@@ -26,8 +26,8 @@ ALTER TABLE ledger_accounts
 
 -- migrate:down
 
--- Fails, and changes nothing, once a `shared` or `loan` Ledger account is stored: the older checks
--- have no kind for it. Before that, no row uses the dropped column, so nothing is lost.
+-- Fails, and changes nothing, once a `shared` or `loan` Ledger account is stored, because the older
+-- checks have no kind for it. Before that, no row uses the dropped column, so nothing is lost.
 ALTER TABLE ledger_accounts
   DROP CONSTRAINT ledger_accounts_one_per_other_member_and_kind,
   DROP CONSTRAINT ledger_accounts_names_only_what_its_kind_needs,
