@@ -829,7 +829,7 @@ describe('Notifications of an edited Expense', () => {
       {
         recipient: toBen,
         type: 'transaction_edited',
-        // Any Member can read an Expense, but only its Parties can change it.
+        // Any Member can read an Expense, but only who recorded it and its Parties can change it.
         data: {
           previous: { payer: ana, my_account: null, can_change: false },
           current: { payer: ana, my_account: null, can_change: true },

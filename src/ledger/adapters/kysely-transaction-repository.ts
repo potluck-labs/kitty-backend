@@ -127,7 +127,7 @@ export class KyselyTransactionRepository implements TransactionRepository {
         'transaction_revisions.category_id as categoryId',
         'transaction_revisions.merchant',
         'transaction_revisions.note',
-        // `add` wrote it from a `Split`.
+        // `addRevision` wrote it from a `Split`.
         sql<Split | null>`transaction_revisions.split`.as('split'),
       ])
       .$narrowType<{ kind: Transaction['kind'] }>()

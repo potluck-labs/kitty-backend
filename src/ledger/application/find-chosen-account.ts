@@ -35,7 +35,7 @@ export async function withChosenAccounts(
 }
 
 /**
- * This Member's Untracked money, where their side goes when someone else records it (ADR 0012). It
+ * This Member's Untracked money, where a side goes when someone else puts them on it (ADR 0012). It
  * never closes and is never deleted, so it needs no lock on them.
  */
 async function untrackedMoneyOf(

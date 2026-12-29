@@ -28,7 +28,7 @@ interface TransactionFieldsRequest {
   /** In cents. */
   amount: number;
   note?: string | null;
-  /** The moment it happened. Now when it is left out. */
+  /** The moment it happened. Left out, a `POST` takes now, and a `PUT` keeps the one it had. */
   happened_at?: string;
 }
 
@@ -286,9 +286,9 @@ function splitOf(split: Split): Split {
 }
 
 /**
- * The moment it happened, or undefined for now. The schema lets through times that JavaScript has
- * no moment for, such as a leap second, and the year 0, which has no Transaction date. The
- * contract has no code for them. Only a broken Channel sends one.
+ * The moment it happened, or undefined when it is left out. The schema lets through times that
+ * JavaScript has no moment for, such as a leap second, and the year 0, which has no Transaction
+ * date. The contract has no code for them. Only a broken Channel sends one.
  */
 function happenedAtOf({ happened_at }: TransactionFieldsRequest): Date | undefined {
   if (happened_at === undefined) return undefined;

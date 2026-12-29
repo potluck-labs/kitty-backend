@@ -32,9 +32,10 @@ export interface GetTransactionRequest {
  * Loan, or a Settlement, and only its owner a Transfer or an Income. Anyone else gets `NotFound`, as
  * for an unknown id.
  *
- * This is the only way to show a Transaction. The use cases that record one call it too, in their
- * unit of work, where it sees what they wrote. It locks nothing, so it can run there for each of
- * several Users.
+ * This is the only way to show a Transaction. The use cases that record or edit one, and
+ * `NotifyOthers`, call it too, in the unit of work that changes it. There it sees what that has
+ * written so far, so before the change it still shows the Transaction as it was. It locks nothing,
+ * so it can run there for each of several Users.
  */
 @Injectable()
 export class GetTransaction {

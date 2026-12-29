@@ -51,8 +51,8 @@ export class UsersFrontDesk {
   }
 
   /**
-   * The id of a User's Untracked money, which never changes. For a use case that records money of
-   * a User who isn't the sender (ADR 0012), so it holds no one. `lockSender` gives the sender's.
+   * The id of a User's Untracked money, which never changes. For a use case that moves money of a
+   * User who isn't the sender (ADR 0012), so it holds no one. `lockSender` gives the sender's.
    */
   async untrackedMoneyIdOf(userId: Id): Promise<Id> {
     return (await this.userWith(userId)).untrackedMoneyId;
@@ -75,9 +75,10 @@ export class UsersFrontDesk {
   }
 
   /**
-   * Holds the acting User until the unit of work ends (local ADR 0008), for a use case that
-   * checks a rule on what they have, such as how many Groups they are in. Call it before anything else in
-   * the unit of work.
+   * Holds the acting User until the unit of work ends (local ADR 0008), for a use case that needs
+   * nothing of them back. It checks a rule on what they have, such as how many Groups they are in,
+   * or it only has to take its locks in the same order as the others, as a delete of a Transaction
+   * does. Call it before anything else in the unit of work.
    */
   async lockUser(userId: Id): Promise<void> {
     await lockActingUser(this.users, userId);

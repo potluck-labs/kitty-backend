@@ -97,8 +97,8 @@ export function ownAccount(sender: Sender, id: Id): OwnAccount {
 }
 
 /**
- * The Account on the sender's side when they name none: their Default Account, else Untracked
- * money (ADR 0012).
+ * The Account on a side that is new to the sender, when they name none: their Default Account, else
+ * Untracked money (ADR 0012).
  */
 export function unnamedSide(sender: Sender): OwnAccount {
   if (sender.defaultAccountId !== null) return ownAccount(sender, sender.defaultAccountId);
@@ -107,7 +107,7 @@ export function unnamedSide(sender: Sender): OwnAccount {
   return untracked;
 }
 
-/** A User who records or reads a Transaction, and the Groups where they are a current Member. */
+/** A User who sends or reads a Transaction, and the Groups where they are a current Member. */
 export interface Seen {
   readonly userId: Id;
   readonly groups: readonly SeenGroup[];
