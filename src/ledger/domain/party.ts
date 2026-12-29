@@ -19,3 +19,15 @@ export interface UserParty {
   /** What this Transaction moved on their Untracked money, or `null` when it moved nothing there. */
   readonly onUntrackedMoney: UntrackedMovement | null;
 }
+
+/**
+ * Whether a Party who isn't the sender hears of a new Transaction. One whose Untracked money it
+ * moved always does, because they must pick an Account. Any other Party doesn't when it was
+ * recorded in the Group's linked chat, where everyone sees the receipt.
+ */
+export function hearsOfNew(
+  { onUntrackedMoney }: UserParty,
+  { isInLinkedChat }: { isInLinkedChat: boolean },
+): boolean {
+  return onUntrackedMoney !== null || !isInLinkedChat;
+}

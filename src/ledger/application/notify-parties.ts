@@ -6,7 +6,7 @@ import {
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import type { UserParty } from '../domain/party.js';
+import { hearsOfNew, type UserParty } from '../domain/party.js';
 import { GetTransaction } from './get-transaction.js';
 import { type TransactionBody, transactionBody } from './transaction-body.js';
 
@@ -26,8 +26,8 @@ export interface NewTransaction extends TransactionChange {
 }
 
 /**
- * Tells the Parties of a Transaction about it, each in their private chat and never in a group
- * chat. The use case that writes the Transaction calls this in its unit of work, once the
+ * Tells the Parties of a Transaction about it, each in their private chat and never in the
+ * Group's Channel chat. The use case that writes the Transaction calls this in its unit of work, once the
  * Transaction is saved. This is part of that use case, so it looks up the recipients and passes
  * them to the notifications front desk (local ADR 0010).
  */
@@ -40,14 +40,14 @@ export class NotifyParties {
   ) {}
 
   /**
-   * Tells about a new Transaction. A Party whose Untracked money it moved gets
-   * `untracked_money_added`, wherever it was recorded, because they must pick an Account. Any other
-   * Party gets `transaction_recorded`, but none when it was recorded in the linked chat.
+   * Tells about a new Transaction, but only the Parties who `hearsOfNew` says hear of it. A Party
+   * whose Untracked money it moved gets `untracked_money_added`, and any other Party gets
+   * `transaction_recorded`.
    */
   async ofNew({ isInLinkedChat, parties, ...change }: NewTransaction): Promise<void> {
     await this.tell(
       change,
-      parties.filter(({ onUntrackedMoney }) => onUntrackedMoney !== null || !isInLinkedChat),
+      parties.filter((party) => hearsOfNew(party, { isInLinkedChat })),
       contentOfNew,
     );
   }

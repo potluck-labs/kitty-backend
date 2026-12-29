@@ -77,6 +77,8 @@ export interface ReadExpense {
  * Reads an Expense of this Group back from its Postings.
  *
  * Everyone on it is a current Member, because nobody can leave a Group or be removed from one yet.
+ * No Posting cancels another, because nobody can edit an Expense yet. The first edit that adds a
+ * cancelling Posting needs a way to leave it out here, as a correction is.
  */
 export function readExpense(expense: RecordedTransaction, group: SeenGroup): ReadExpense {
   const { recordedByMemberId, revision } = expense;
@@ -108,6 +110,14 @@ export function readExpense(expense: RecordedTransaction, group: SeenGroup): Rea
 /** The Postings that say what the Transaction moved (local ADR 0011). */
 function withoutCorrections(postings: readonly RecordedPosting[]): RecordedPosting[] {
   return postings.filter(({ isCorrection }) => !isCorrection);
+}
+
+/**
+ * Whether this User may read a Transaction that has no Group. Only its owner may, who is its only
+ * Party (local ADR 0009). For one with a Group, `ownGroup` decides.
+ */
+export function mayReadWithNoGroup({ partyIds }: RecordedTransaction, userId: Id): boolean {
+  return partyIds.has(userId);
 }
 
 /**

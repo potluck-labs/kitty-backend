@@ -3,7 +3,11 @@ import { GroupsFrontDesk } from '../../groups/application/front-desk.js';
 import type { Id } from '../../shared/ids.js';
 import { NotFound } from '../../shared/refusals.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { readExpense, type RecordedTransaction } from '../domain/recorded-transaction.js';
+import {
+  mayReadWithNoGroup,
+  readExpense,
+  type RecordedTransaction,
+} from '../domain/recorded-transaction.js';
 import { ownGroup } from '../domain/transaction.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
@@ -43,7 +47,7 @@ export class GetTransaction {
     if (transaction === undefined) throw new NotFound();
     if (transaction.kind === 'expense') return this.expense(transaction, userId);
 
-    if (!transaction.partyIds.has(userId)) throw new NotFound();
+    if (!mayReadWithNoGroup(transaction, userId)) throw new NotFound();
     const reader = { userId, ownMemberId: null, accounts: await this.users.accountsOf(userId) };
     return transaction.kind === 'income'
       ? incomeView(transaction, reader)
