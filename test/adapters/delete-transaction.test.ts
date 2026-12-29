@@ -4,7 +4,7 @@ import { DATABASE, type Database } from '../../src/database/database.js';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { DeleteTransaction } from '../../src/ledger/application/delete-transaction.js';
 import { EditTransaction } from '../../src/ledger/application/edit-transaction.js';
-import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
+import { NotifyOthers } from '../../src/ledger/application/notify-others.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
 import {
@@ -125,7 +125,7 @@ describe('deleting a Transaction against Postgres', () => {
       backend.get(UsersFrontDesk),
       backend.get(GroupsFrontDesk),
       transactions,
-      backend.get(NotifyParties),
+      backend.get(NotifyOthers),
       unitOfWork,
       clock,
       systemRandom,

@@ -11,7 +11,7 @@ import { DeleteTransaction } from './application/delete-transaction.js';
 import { EditTransaction } from './application/edit-transaction.js';
 import { LedgerFrontDesk } from './application/front-desk.js';
 import { GetTransaction } from './application/get-transaction.js';
-import { NotifyParties } from './application/notify-parties.js';
+import { NotifyOthers } from './application/notify-others.js';
 import { RecordExpense } from './application/record-expense.js';
 import { RecordIncome } from './application/record-income.js';
 import { RecordLoanOrSettlement } from './application/record-loan-or-settlement.js';
@@ -34,7 +34,7 @@ import { TRANSACTION_REPOSITORY } from './application/transaction-repository.js'
     EditTransaction,
     GetTransaction,
     LedgerFrontDesk,
-    NotifyParties,
+    NotifyOthers,
     RecordExpense,
     RecordIncome,
     RecordLoanOrSettlement,

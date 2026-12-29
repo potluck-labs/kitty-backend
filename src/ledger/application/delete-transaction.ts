@@ -9,7 +9,7 @@ import { UsersFrontDesk } from '../../users/application/front-desk.js';
 import { deletionOf } from '../domain/deletion.js';
 import { usersConcernedBy } from '../domain/party.js';
 import { type ChangeRequest, lockForChange } from './lock-for-change.js';
-import { NotifyParties } from './notify-parties.js';
+import { NotifyOthers } from './notify-others.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
 
 export interface DeleteTransactionRequest extends ChangeRequest {
@@ -28,7 +28,7 @@ export class DeleteTransaction {
     private readonly users: UsersFrontDesk,
     private readonly groups: GroupsFrontDesk,
     @Inject(TRANSACTION_REPOSITORY) private readonly transactions: TransactionRepository,
-    private readonly notifyParties: NotifyParties,
+    private readonly notifyOthers: NotifyOthers,
     @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWork,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(RANDOM) private readonly random: Random,
@@ -43,7 +43,7 @@ export class DeleteTransaction {
       const deletion = deletionOf(transaction, { by, now: this.clock.now() }, this.newId);
       await this.transactions.addDeletion(transactionId, deletion);
       if (inGroup === null) return;
-      await this.notifyParties.ofDeleted({
+      await this.notifyOthers.ofDeleted({
         transactionId,
         userId,
         channel,

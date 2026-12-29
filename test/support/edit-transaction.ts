@@ -9,7 +9,7 @@ import {
 } from '../../src/ledger/application/category-repository.js';
 import { EditTransaction } from '../../src/ledger/application/edit-transaction.js';
 import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
-import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
+import { NotifyOthers } from '../../src/ledger/application/notify-others.js';
 import {
   TRANSACTION_REPOSITORY,
   type TransactionRepository,
@@ -36,7 +36,7 @@ export function editTransactionWith(
     books,
     transactions,
     backend.get(GetTransaction),
-    backend.get(NotifyParties),
+    backend.get(NotifyOthers),
     unitOfWork,
     backend.get<Clock>(CLOCK),
     backend.get<Random>(RANDOM),

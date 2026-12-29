@@ -17,7 +17,7 @@ import { isLinkedChat } from '../domain/sender.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { withChosenAccounts } from './find-chosen-account.js';
 import { GetTransaction } from './get-transaction.js';
-import { NotifyParties } from './notify-parties.js';
+import { NotifyOthers } from './notify-others.js';
 import { placePostings } from './place-postings.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
 import type { TransactionView } from './transaction-view.js';
@@ -43,7 +43,7 @@ export class RecordLoanOrSettlement {
     @Inject(BOOK_REPOSITORY) private readonly books: BookRepository,
     @Inject(TRANSACTION_REPOSITORY) private readonly transactions: TransactionRepository,
     private readonly getTransaction: GetTransaction,
-    private readonly notifyParties: NotifyParties,
+    private readonly notifyOthers: NotifyOthers,
     @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWork,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(RANDOM) private readonly random: Random,
@@ -74,7 +74,7 @@ export class RecordLoanOrSettlement {
         this.newId,
       );
       await this.transactions.add(recorded);
-      await this.notifyParties.ofNew({
+      await this.notifyOthers.ofNew({
         transactionId: recorded.id,
         userId,
         channel,

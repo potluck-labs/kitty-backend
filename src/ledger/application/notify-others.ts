@@ -45,13 +45,16 @@ export interface DeletedTransaction extends TransactionChange {
 }
 
 /**
- * Tells the Parties of a Transaction about it, each in their private chat and never in the Group's
- * Channel chat. The use case that writes the Transaction calls this in its unit of work, once the
- * Transaction is saved. This is part of that use case, so it looks up the recipients and passes
- * them to the notifications front desk (local ADR 0010).
+ * Tells the Users whom a Transaction concerns about it, but never the sender: its Parties, the
+ * Member who recorded it, and anyone an edit took off it. Each hears in their private chat and
+ * never in the Group's Channel chat.
+ *
+ * The use case that writes the Transaction calls this in its unit of work, once the Transaction is
+ * saved. Only `withPrevious` comes before that. The class is part of that use case, so it looks up
+ * the recipients and passes them to the notifications front desk (local ADR 0010).
  */
 @Injectable()
-export class NotifyParties {
+export class NotifyOthers {
   constructor(
     private readonly users: UsersFrontDesk,
     private readonly notifications: NotificationsFrontDesk,

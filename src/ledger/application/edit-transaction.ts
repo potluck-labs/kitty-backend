@@ -32,7 +32,7 @@ import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-reposit
 import { findChosenAccount, withChosenAccounts } from './find-chosen-account.js';
 import { GetTransaction } from './get-transaction.js';
 import { type ChangeRequest, lockForChange } from './lock-for-change.js';
-import { NotifyParties } from './notify-parties.js';
+import { NotifyOthers } from './notify-others.js';
 import { placePostings } from './place-postings.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
 import type { TransactionView } from './transaction-view.js';
@@ -76,7 +76,7 @@ export class EditTransaction {
     @Inject(BOOK_REPOSITORY) private readonly books: BookRepository,
     @Inject(TRANSACTION_REPOSITORY) private readonly transactions: TransactionRepository,
     private readonly getTransaction: GetTransaction,
-    private readonly notifyParties: NotifyParties,
+    private readonly notifyOthers: NotifyOthers,
     @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWork,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(RANDOM) private readonly random: Random,
@@ -104,12 +104,12 @@ export class EditTransaction {
       );
       const concerned =
         inGroup === null ? [] : concernedByEdit(transaction, inGroup.group, checked.parties);
-      const told = await this.notifyParties.withPrevious(concerned, transactionId);
+      const told = await this.notifyOthers.withPrevious(concerned, transactionId);
       await this.transactions.addRevision(transactionId, revision);
       if (inGroup !== null) {
         const editedBy = inGroup.ownMember;
         const edited = { transactionId, userId, channel, editedBy, concerned: told };
-        await this.notifyParties.ofEdited(edited);
+        await this.notifyOthers.ofEdited(edited);
       }
       return this.getTransaction.execute({ userId, transactionId });
     });

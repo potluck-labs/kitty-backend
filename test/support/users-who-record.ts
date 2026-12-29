@@ -1,7 +1,7 @@
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { newPersonalGroup } from '../../src/groups/domain/group.js';
 import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
-import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
+import { NotifyOthers } from '../../src/ledger/application/notify-others.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import { RecordLoanOrSettlement } from '../../src/ledger/application/record-loan-or-settlement.js';
 import type { Category } from '../../src/ledger/domain/category.js';
@@ -148,7 +148,7 @@ export async function usersWhoRecord({
   const groupsDesk = new GroupsFrontDesk(groups, clock, random);
   const outbox = new InMemoryOutbox();
   const getTransaction = new GetTransaction(usersDesk, groupsDesk, categories, transactions);
-  const notifyParties = new NotifyParties(
+  const notifyOthers = new NotifyOthers(
     usersDesk,
     new NotificationsFrontDesk(outbox, clock, random),
     getTransaction,
@@ -162,7 +162,7 @@ export async function usersWhoRecord({
     books,
     transactions,
     getTransaction,
-    notifyParties,
+    notifyOthers,
     outbox,
     recordExpense: new RecordExpense(
       usersDesk,
@@ -171,7 +171,7 @@ export async function usersWhoRecord({
       books,
       transactions,
       getTransaction,
-      notifyParties,
+      notifyOthers,
       passThroughUnitOfWork,
       clock,
       random,
@@ -182,7 +182,7 @@ export async function usersWhoRecord({
       books,
       transactions,
       getTransaction,
-      notifyParties,
+      notifyOthers,
       passThroughUnitOfWork,
       clock,
       random,
