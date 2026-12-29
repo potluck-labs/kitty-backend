@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GroupsFrontDesk } from '../../../src/groups/application/front-desk.js';
 import { RecordExpense } from '../../../src/ledger/application/record-expense.js';
 import { RecordIncome } from '../../../src/ledger/application/record-income.js';
+import { RecordLoanOrSettlement } from '../../../src/ledger/application/record-loan-or-settlement.js';
 import { RecordTransfer } from '../../../src/ledger/application/record-transfer.js';
 import type { Id } from '../../../src/shared/ids.js';
 import { AddAccount } from '../../../src/users/application/add-account.js';
@@ -133,7 +134,45 @@ describe('PUT /v1/transactions/{transaction_id}', () => {
       split,
       merchant: 'lidl',
     };
-    return { ana: one, ben, cara, anaInTrip, benInTrip, id, body };
+    return {
+      ana: one,
+      ben,
+      cara,
+      anaInTrip,
+      benInTrip,
+      caraInTrip: memberOf(cara.userId),
+      id,
+      body,
+    };
+  }
+
+  /** The people of `trip`, and 5000 that went from Ana's Bank to Ben. `body` sends it as it is. */
+  async function between(kind: 'loan' | 'settlement') {
+    const people = await trip();
+    const { anaInTrip: from, benInTrip: to } = people;
+    const groupId = people.body.group_id;
+    const { id } = await get(RecordLoanOrSettlement).execute({
+      ...(kind === 'loan'
+        ? { kind, lenderMemberId: from, borrowerMemberId: to }
+        : { kind, payerMemberId: from, payeeMemberId: to, balance: 'shared' }),
+      userId: people.ana.userId,
+      amount: 5000,
+      groupId,
+      accountId: undefined,
+      note: null,
+      happenedAt: undefined,
+      channel: 'telegram',
+      originChatId: undefined,
+    });
+    const body = {
+      kind,
+      amount: 5000,
+      group_id: groupId,
+      ...(kind === 'loan'
+        ? { lender_member_id: from, borrower_member_id: to }
+        : { payer_member_id: from, payee_member_id: to, balance: 'shared' }),
+    };
+    return { ...people, id, body };
   }
 
   it('edits an Expense that another Member paid with 200, and shows no Account of theirs', async () => {
@@ -240,6 +279,84 @@ describe('PUT /v1/transactions/{transaction_id}', () => {
     ]);
     expect(response.body).toMatchObject({ status: 422, code: 'validation_failed' });
   });
+
+  it.each(['loan', 'settlement'] as const)(
+    'edits a %s with 200, on the Account that the other side picks',
+    async (kind) => {
+      const { ben, anaInTrip, benInTrip, id, body } = await between(kind);
+
+      const response = await put(
+        ben.actor,
+        id,
+        {
+          ...body,
+          amount: 5200,
+          account_id: ben.bank,
+          note: 'for the train',
+          ...(kind === 'settlement' ? { balance: 'loan' } : {}),
+        },
+        { ifMatch: '"1"' },
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.etag).toBe('"2"');
+      const [one, other] = [
+        { id: anaInTrip, name: 'Ana' },
+        { id: benInTrip, name: 'Ben' },
+      ];
+      expect(response.body).toEqual({
+        id,
+        kind,
+        revision: 2,
+        group: { id: body.group_id, name: 'Trip' },
+        recorded_by: one,
+        recorded_at: NOW,
+        happened_at: NOW,
+        happened_on: '2026-11-20',
+        amount: 5200,
+        note: 'for the train',
+        ...(kind === 'loan'
+          ? { lender: one, borrower: other }
+          : { payer: one, payee: other, balance: 'loan' }),
+        my_account: { id: ben.bank, name: 'Bank', is_untracked: false, is_closed: false },
+        can_change: true,
+        deleted_at: null,
+      });
+    },
+  );
+
+  it.each(['loan', 'settlement'] as const)(
+    'refuses a %s from a Member on neither side, before or after the edit, with 403 not_permitted',
+    async (kind) => {
+      const { ana: one, cara, benInTrip, caraInTrip, id, body } = await between(kind);
+      const toCara =
+        kind === 'loan'
+          ? { lender_member_id: benInTrip, borrower_member_id: caraInTrip }
+          : { payer_member_id: benInTrip, payee_member_id: caraInTrip };
+
+      for (const [actor, sent] of [
+        [cara.actor, body],
+        [one.actor, { ...body, ...toCara }],
+      ] as const) {
+        const response = await put(actor, id, sent, { ifMatch: '"1"' });
+
+        expect(response.status).toBe(403);
+        expect(response.body).toMatchObject({ status: 403, code: 'not_permitted' });
+      }
+    },
+  );
+
+  it.each(['loan', 'settlement'] as const)(
+    'refuses a %s from anyone outside its Group with 404 not_found',
+    async (kind) => {
+      const [{ id, body }, other] = [await between(kind), await signedUpActor(app)];
+
+      const response = await put(other.actor, id, body, { ifMatch: '"1"' });
+
+      expect(response.status).toBe(404);
+      expect(response.body).toMatchObject({ status: 404, code: 'not_found' });
+    },
+  );
 
   it('edits a Transfer with 200 and the ETag of revision 2', async () => {
     const { actor, bank, cash, transfer } = await ana();

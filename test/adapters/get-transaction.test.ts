@@ -9,7 +9,6 @@ import {
   TRANSACTION_REPOSITORY,
   type TransactionRepository,
 } from '../../src/ledger/application/transaction-repository.js';
-import { nextRevision } from '../../src/ledger/domain/edit.js';
 import type { ExpenseFields } from '../../src/ledger/domain/expense.js';
 import type { Id } from '../../src/shared/ids.js';
 import { NotFound } from '../../src/shared/refusals.js';
@@ -18,7 +17,6 @@ import { SignUp } from '../../src/users/application/sign-up.js';
 import { newActor } from '../support/actors.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { groupWithDad } from '../support/groups.js';
-import { uuidv7 } from '../support/ids.js';
 
 describe('reading a Transaction from Postgres', () => {
   let backend: Backend;
@@ -103,57 +101,40 @@ describe('reading a Transaction from Postgres', () => {
     expect(await read(cem, id)).toMatchObject({ ...current, canChange: false });
   });
 
-  /**
-   * Writes the revision that an edit of a Settlement would, with every amount times this factor. No
-   * operation edits one yet.
-   */
-  async function editAmounts(transactionId: Id, factor: number): Promise<void> {
-    const transactions = backend.get<TransactionRepository>(TRANSACTION_REPOSITORY);
-    await backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
-      const transaction = await transactions.lockById(transactionId);
-      if (transaction === undefined) throw new Error('There is no such Transaction.');
-      const { authorMemberId, categoryId, merchant, split, note, postings } = transaction.revision;
-      const revision = nextRevision(
-        transaction,
-        { authorMemberId, categoryId, merchant, split },
-        { amount: 0, note, happenedAt: undefined },
-        {
-          postings: postings.map(({ ledgerAccountId, amount }) => ({
-            ledgerAccountId,
-            amount: amount * factor,
-            openedAt: null,
-            correctionLedgerAccountId: '',
-          })),
-          timeZone: 'Europe/Berlin',
-          now: new Date(),
-        },
-        uuidv7,
-      );
-      await transactions.addRevision(transactionId, revision);
-    });
-  }
-
   it('shows an Expense and a Settlement without the Postings that cancel the revision before', async () => {
     const { ana, benInTrip, anaInTrip, expense } = await trip();
     const { id: expenseId } = await backend.get(RecordExpense).execute(expense);
-    const { id: settlementId } = await backend.get(RecordLoanOrSettlement).execute({
-      kind: 'settlement',
-      userId: ana,
+    const settlement = {
+      kind: 'settlement' as const,
       amount: 300,
       groupId: expense.groupId,
       payerMemberId: anaInTrip,
       payeeMemberId: benInTrip,
-      balance: 'shared',
+      balance: 'shared' as const,
       accountId: undefined,
       note: null,
       happenedAt: undefined,
+    };
+    const { id: settlementId } = await backend.get(RecordLoanOrSettlement).execute({
+      userId: ana,
+      ...settlement,
       channel: 'telegram',
       originChatId: undefined,
     });
 
     await editExpense(expenseId, expense, { amount: 1800 });
-    // Below zero, so the money goes the other way.
-    await editAmounts(settlementId, -2);
+    await backend.get(EditTransaction).execute({
+      userId: ana,
+      transactionId: settlementId,
+      revision: 1,
+      edit: {
+        ...settlement,
+        amount: 600,
+        payerMemberId: benInTrip,
+        payeeMemberId: anaInTrip,
+        balance: 'loan',
+      },
+    });
 
     // The views below can't promise this, because each takes the first Posting it finds.
     const transactions = backend.get<TransactionRepository>(TRANSACTION_REPOSITORY);
@@ -174,7 +155,7 @@ describe('reading a Transaction from Postgres', () => {
       amount: 600,
       payer: { id: benInTrip },
       payee: { id: anaInTrip },
-      balance: 'shared',
+      balance: 'loan',
     });
   });
 

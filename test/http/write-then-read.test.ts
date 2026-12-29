@@ -1050,6 +1050,75 @@ describe('write then read', () => {
     });
   });
 
+  it('GET /v1/groups/{group_id}/balances and GET /v1/me/balances show both Members a Loan and a Settlement as PUT /v1/transactions/{transaction_id} edited them', async () => {
+    const { ana, ben, groupId, anaId, benId } = await groupOfAnaAndBen('Flat 3B');
+    const bank = await callOperation(app, 'createAccount', {
+      headers: headersFor(ben, `tg:${ben}:bank`),
+      body: { name: 'Bank', opening_balance: 15000 },
+    });
+    const { id: bankId } = bank.body as { id: string };
+    const record = async (kind: string, body: object) => {
+      const recorded = await callOperation(app, 'createTransaction', {
+        headers: headersFor(ana, `tg:${ana}:${kind}`),
+        body: { kind, group_id: groupId, ...body },
+      });
+      expect(recorded.status).toBe(201);
+      return (recorded.body as { id: string }).id;
+    };
+    /** Edits revision 1. */
+    const edit = async (actor: string, id: string, kind: string, body: object) => {
+      const edited = await callOperation(app, 'replaceTransaction', {
+        params: { transaction_id: id },
+        headers: { ...headersFor(actor, `tg:${actor}:edit-${kind}`), 'If-Match': '"1"' },
+        body: { kind, group_id: groupId, ...body },
+      });
+      expect(edited.status).toBe(200);
+    };
+    /** The lines that both read, which are the same, without the Group. */
+    const linesForBoth = async () => {
+      const [anas, bens] = await Promise.all(
+        [ana, ben].map(async (actor) => {
+          const headers = headersFor(actor);
+          const params = { group_id: groupId };
+          const inGroup = await callOperation(app, 'getGroupBalances', { params, headers });
+          const own = await callOperation(app, 'getMyBalances', { headers });
+          const { lines } = inGroup.body as { lines: object[] };
+          const group = { id: groupId, name: 'Flat 3B' };
+          expect(own.body).toEqual({ lines: lines.map((line) => ({ ...line, group })) });
+          return lines;
+        }),
+      );
+      expect(bens).toEqual(anas);
+      return anas;
+    };
+    const [one, other] = [
+      { id: anaId, name: 'Ana' },
+      { id: benId, name: 'Ben' },
+    ];
+    const lent = { lender_member_id: anaId, borrower_member_id: benId };
+    const paidBack = { payer_member_id: benId, payee_member_id: anaId, amount: 2000 };
+    const loan = await record('loan', { ...lent, amount: 5000 });
+    // Against the wrong balance.
+    const settlement = await record('settlement', { ...paidBack, balance: 'shared' });
+    expect(await linesForBoth()).toEqual([
+      { kind: 'shared', debtor: one, creditor: other, amount: 2000 },
+      { kind: 'loan', debtor: other, creditor: one, amount: 5000 },
+    ]);
+
+    await edit(ben, loan, 'loan', { ...lent, amount: 6000, account_id: bankId });
+    await edit(ana, settlement, 'settlement', { ...paidBack, balance: 'loan' });
+
+    expect(await linesForBoth()).toEqual([
+      { kind: 'loan', debtor: other, creditor: one, amount: 4000 },
+    ]);
+    const accounts = await callOperation(app, 'listAccounts', { headers: headersFor(ben) });
+    // He borrowed 6000 on Bank. Ana recorded what he paid back, so that is still on Untracked money.
+    expect(accounts.body).toEqual([
+      { ...newUntrackedMoney, balance: -2000 },
+      { ...(bank.body as object), is_default: true, balance: 21000 },
+    ]);
+  });
+
   describe('PUT /v1/transactions/{transaction_id} with an Expense', () => {
     const listAccounts = (actor: string) =>
       callOperation(app, 'listAccounts', { headers: headersFor(actor) });
