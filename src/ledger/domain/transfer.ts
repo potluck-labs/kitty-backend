@@ -1,12 +1,13 @@
 import type { Id } from '../../shared/ids.js';
 import { AccountClosed } from '../../shared/refusals.js';
+import type { BookOwner } from './book.js';
+import type { PlacedPosting, PlannedPosting } from './planned-posting.js';
 import type { OwnAccount, Sender } from './sender.js';
 import {
   fieldErrors,
-  type LedgerSides,
   newTransactionWithNoGroup,
   ownAccount,
-  type RecordingContext,
+  type RecordingTime,
   refuseInvalid,
   type Transaction,
   type TransactionFields,
@@ -51,13 +52,25 @@ export function checkTransfer(
 }
 
 /**
- * A Transfer at revision 1: the amount on the Ledger account of the Account it goes to, and its
- * opposite on that of the Account it comes from (ADR 0004). `checkTransfer` has checked the
- * fields.
+ * The Postings of a Transfer (ADR 0004): the amount goes on the Account it enters, and it comes
+ * from the Account it leaves. `checkTransfer` has checked the fields.
  */
+export function transferPostings(
+  { amount }: TransferFields,
+  { from, to }: TransferAccounts,
+  owner: BookOwner,
+): PlannedPosting[] {
+  return [
+    { owner, on: { kind: 'account', account: to }, amount },
+    // Subtracted from 0, as in `bothSides`.
+    { owner, on: { kind: 'account', account: from }, amount: 0 - amount },
+  ];
+}
+
+/** A Transfer at revision 1, with the Postings that `transferPostings` planned. */
 export function newTransfer(
   fields: TransferFields,
-  recorded: LedgerSides & RecordingContext,
+  recorded: { postings: readonly PlacedPosting[] } & RecordingTime,
   newId: () => Id,
 ): Transaction {
   return newTransactionWithNoGroup('transfer', fields, recorded, newId);

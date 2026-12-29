@@ -34,7 +34,7 @@ export async function placePostings(
     const { owner, on, amount } = posting;
     const book = found(bookByOwner.get(owner.id));
     placed.set(posting, {
-      ledgerAccountId: await ledgerAccountOf(books, on, book.id, newId),
+      ledgerAccountId: await ledgerAccountOf(books, on, book, newId),
       openedAt: on.kind === 'account' ? on.account.openedAt : null,
       amount,
       correctionLedgerAccountId: book.correctionLedgerAccountId,
@@ -46,7 +46,7 @@ export async function placePostings(
 function ledgerAccountOf(
   books: BookRepository,
   on: PlannedLedgerAccount,
-  bookId: Id,
+  { id: bookId, incomeLedgerAccountId }: Book,
   newId: () => Id,
 ): Promise<Id> {
   switch (on.kind) {
@@ -63,6 +63,8 @@ function ledgerAccountOf(
         bookId,
         categoryId: on.categoryId,
       });
+    case 'income':
+      return Promise.resolve(incomeLedgerAccountId);
     case 'shared':
     case 'loan':
       return books.addBalanceLedgerAccountIfMissing({
@@ -81,6 +83,8 @@ function keyOf(on: PlannedLedgerAccount): string {
       return `${on.kind} ${on.account.id}`;
     case 'category':
       return `${on.kind} ${on.categoryId}`;
+    case 'income':
+      return on.kind;
     case 'shared':
     case 'loan':
       return `${on.kind} ${on.otherMemberId}`;

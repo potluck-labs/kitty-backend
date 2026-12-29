@@ -3,7 +3,7 @@ import { type FieldError, NotFound, ValidationFailed } from '../../shared/refusa
 import { transactionDate } from '../../shared/transaction-date.js';
 import { correctionPostings } from './correction.js';
 import type { PlacedPosting } from './planned-posting.js';
-import type { LedgerSide, TransactionPosting } from './posting.js';
+import type { TransactionPosting } from './posting.js';
 import type { GroupMember, OwnAccount, SeenGroup, Sender } from './sender.js';
 import type { Split } from './split.js';
 
@@ -117,18 +117,6 @@ export interface RecordingTime {
   readonly now: Date;
 }
 
-/** What a new Transaction with no Group needs besides its fields and its `LedgerSides`. */
-export interface RecordingContext extends RecordingTime {
-  /** The one in the sender's Book, on the other side of every correction (ADR 0012). */
-  readonly correctionLedgerAccountId: Id;
-}
-
-/** Where a Transaction's amount goes to, and where it comes from. */
-export interface LedgerSides {
-  readonly to: LedgerSide;
-  readonly from: LedgerSide;
-}
-
 /** What sets the kinds apart: the Group, if there is one, and what only an Expense says. */
 type KindFields = Pick<Transaction, 'kind' | 'groupId' | 'recordedByMemberId'> &
   Pick<Revision, 'categoryId' | 'merchant' | 'split'>;
@@ -183,10 +171,9 @@ export function newTransaction(
 export function newTransactionWithNoGroup(
   kind: 'income' | 'transfer',
   fields: TransactionFields,
-  { to, from, correctionLedgerAccountId, ...time }: LedgerSides & RecordingContext,
+  recorded: { postings: readonly PlacedPosting[] } & RecordingTime,
   newId: () => Id,
 ): Transaction {
-  const { amount } = fields;
   return newTransaction(
     {
       kind,
@@ -197,14 +184,7 @@ export function newTransactionWithNoGroup(
       split: null,
     },
     fields,
-    {
-      postings: [
-        { ...to, amount, correctionLedgerAccountId },
-        // Subtracted from 0, as in `bothSides`.
-        { ...from, amount: 0 - amount, correctionLedgerAccountId },
-      ],
-      ...time,
-    },
+    recorded,
     newId,
   );
 }

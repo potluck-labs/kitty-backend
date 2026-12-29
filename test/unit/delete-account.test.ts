@@ -84,13 +84,15 @@ async function setUp() {
     bookId: books.bookOf('ana')?.id ?? '',
     accountId: 'untracked',
   });
+  const noOpening = { openedAt: null, correctionLedgerAccountId: 'correction' };
   await transactions.add(
     newIncome(
       { amount: 1000, accountId: undefined, note: null, happenedAt: undefined },
       {
-        to: { ledgerAccountId, openedAt: null },
-        incomeLedgerAccountId: 'income',
-        correctionLedgerAccountId: 'correction',
+        postings: [
+          { ...noOpening, ledgerAccountId, amount: 1000 },
+          { ...noOpening, ledgerAccountId: 'income', amount: -1000 },
+        ],
         timeZone: 'UTC',
         now: NOW,
       },

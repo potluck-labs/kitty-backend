@@ -17,6 +17,7 @@ export interface PlannedPosting {
 export type PlannedLedgerAccount =
   | { readonly kind: 'account'; readonly account: AccountToPostOn }
   | { readonly kind: 'category'; readonly categoryId: Id }
+  | { readonly kind: 'income' }
   | { readonly kind: BalanceKind; readonly otherMemberId: Id };
 
 /** What a Posting needs to know of the Account it goes on. */

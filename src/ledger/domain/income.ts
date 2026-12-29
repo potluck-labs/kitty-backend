@@ -1,12 +1,13 @@
 import type { Id } from '../../shared/ids.js';
 import { AccountClosed, ValidationFailed } from '../../shared/refusals.js';
-import type { LedgerSide } from './posting.js';
+import type { BookOwner } from './book.js';
+import type { AccountToPostOn, PlacedPosting, PlannedPosting } from './planned-posting.js';
 import type { OwnAccount, Sender } from './sender.js';
 import {
   fieldErrors,
   newTransactionWithNoGroup,
   ownAccount,
-  type RecordingContext,
+  type RecordingTime,
   refuseInvalid,
   type Transaction,
   type TransactionFields,
@@ -40,22 +41,26 @@ export function checkIncome(
 }
 
 /**
- * An Income at revision 1: the amount on the Account's Ledger account, and its opposite on the
- * Income one (ADR 0004). `checkIncome` has checked the fields.
+ * The Postings of an Income (ADR 0004): the amount goes on the owner's Account, and it comes from
+ * their Income Ledger account. `checkIncome` has checked the fields.
  */
+export function incomePostings(
+  { amount }: IncomeFields,
+  account: AccountToPostOn,
+  owner: BookOwner,
+): PlannedPosting[] {
+  return [
+    { owner, on: { kind: 'account', account }, amount },
+    // Subtracted from 0, as in `bothSides`.
+    { owner, on: { kind: 'income' }, amount: 0 - amount },
+  ];
+}
+
+/** An Income at revision 1, with the Postings that `incomePostings` planned. */
 export function newIncome(
   fields: IncomeFields,
-  {
-    to,
-    incomeLedgerAccountId,
-    ...context
-  }: { to: LedgerSide; incomeLedgerAccountId: Id } & RecordingContext,
+  recorded: { postings: readonly PlacedPosting[] } & RecordingTime,
   newId: () => Id,
 ): Transaction {
-  return newTransactionWithNoGroup(
-    'income',
-    fields,
-    { to, from: { ledgerAccountId: incomeLedgerAccountId, openedAt: null }, ...context },
-    newId,
-  );
+  return newTransactionWithNoGroup('income', fields, recorded, newId);
 }
