@@ -27,7 +27,9 @@ export class KyselyTransactionRepository implements TransactionRepository {
         number: revision.number,
         author_member_id: revision.authorMemberId,
         recorded_at: revision.recordedAt,
-        happened_at: revision.happenedAt,
+        // As text, because `pg` would write a `Date` with the machine's offset cut to whole minutes,
+        // and long ago the offsets of time zones had seconds too.
+        happened_at: revision.happenedAt.toISOString(),
         // As text, because `pg` would write a `Date` as its day in the machine's time zone.
         happened_on: revision.happenedOn,
         category_id: revision.categoryId,
