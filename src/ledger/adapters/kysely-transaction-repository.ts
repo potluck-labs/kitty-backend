@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Id } from '../../shared/ids.js';
 import type { TransactionRepository } from '../application/transaction-repository.js';
+import { isBalanceKind } from '../domain/book.js';
 import type { RecordedTransaction } from '../domain/recorded-transaction.js';
 import type { Split } from '../domain/split.js';
 import type { Transaction } from '../domain/transaction.js';
@@ -97,6 +98,7 @@ export class KyselyTransactionRepository implements TransactionRepository {
         sql<Id>`coalesce(books.user_id, books.placeholder_member_id)`.as('ownerId'),
         'ledger_accounts.account_id as accountId',
         'ledger_accounts.category_id as categoryId',
+        'ledger_accounts.kind as ledgerAccountKind',
         'postings.amount',
         'postings.is_correction as isCorrection',
       ])
@@ -113,10 +115,11 @@ export class KyselyTransactionRepository implements TransactionRepository {
         recordedAt: revisedAt,
         postings: postings
           .filter(({ revisionNumber }) => revisionNumber === revision.number)
-          .map(({ ownerId, accountId, categoryId, amount, isCorrection }) => ({
+          .map(({ ownerId, accountId, categoryId, ledgerAccountKind, amount, isCorrection }) => ({
             ownerId,
             accountId,
             categoryId,
+            balance: isBalanceKind(ledgerAccountKind) ? ledgerAccountKind : null,
             amount,
             isCorrection,
           })),

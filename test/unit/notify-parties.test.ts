@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatLink } from '../../src/groups/domain/group.js';
 import type { RecordExpenseRequest } from '../../src/ledger/application/record-expense.js';
+import type { RecordLoanOrSettlementRequest } from '../../src/ledger/application/record-loan-or-settlement.js';
 import { matchKey } from '../../src/shared/match-key.js';
 import { user, usersWhoRecord } from '../support/users-who-record.js';
 
@@ -19,7 +20,7 @@ const [DAD, DEE] = ['dad-in-3b', 'dee-in-3b'];
  */
 async function setUp({ chatLinks = [FLAT_CHAT] }: { chatLinks?: ChatLink[] } = {}) {
   const world = await usersWhoRecord();
-  const { repositories, categories, recordExpense, outbox } = world;
+  const { repositories, categories, recordExpense, recordLoanOrSettlement, outbox } = world;
   await repositories.users.add(user('cara', '1005'));
   await repositories.users.add({ ...user('dee', '1006'), channelIdentities: [] });
   const member = (name: string) => ({
@@ -61,6 +62,9 @@ async function setUp({ chatLinks = [FLAT_CHAT] }: { chatLinks?: ChatLink[] } = {
         originChatId: PRIVATE_CHAT,
         ...fields,
       }),
+    /** Ana records this Loan or Settlement there, in her private chat unless the test says otherwise. */
+    recordBetween: (request: RecordLoanOrSettlementRequest, originChatId = PRIVATE_CHAT) =>
+      recordLoanOrSettlement.execute({ ...request, originChatId }),
     /** Each Notification as whom it goes to, its type, and its data. */
     written: () => outbox.all().map(({ recipient, type, data }) => ({ recipient, type, data })),
   };
@@ -78,22 +82,27 @@ const ana = { id: ANA, name: 'Ana' };
 const ben = { id: BEN, name: 'Ben' };
 const cara = { id: CARA, name: 'Cara' };
 
-/** What `GET /v1/transactions/{transaction_id}` shows every reader of an Expense of `record`. */
-const shownToAll = {
+/** What `GET /v1/transactions/{transaction_id}` shows every reader of any Transaction here. */
+const shownOnAnyKind = {
   id: expect.any(String) as string,
-  kind: 'expense',
   revision: 1,
   group: { id: 'flat-3b', name: 'Flat 3B' },
   recorded_by: ana,
   recorded_at: '2026-12-25T09:00:00.000Z',
   happened_at: '2026-12-25T09:00:00.000Z',
   happened_on: '2026-12-25',
-  amount: 3000,
-  category: { id: '3b-rent', name: 'Rent' },
-  merchant: null,
   note: null,
   can_change: true,
   deleted_at: null,
+};
+
+/** What it shows every reader of an Expense of `record`. */
+const shownToAll = {
+  ...shownOnAnyKind,
+  kind: 'expense',
+  amount: 3000,
+  category: { id: '3b-rent', name: 'Rent' },
+  merchant: null,
 };
 
 /** This User's Untracked money, as a Transaction shows it to them. */
@@ -326,5 +335,97 @@ describe('Notifications of a new Expense', () => {
       { recipient: toBen, accounts: [] },
       { recipient: toCara, accounts: [] },
     ]);
+  });
+});
+
+describe('Notifications of a new Loan or Settlement', () => {
+  const byAna = {
+    userId: 'ana',
+    amount: 4000,
+    groupId: 'flat-3b',
+    accountId: undefined,
+    note: null,
+    happenedAt: undefined,
+    channel: 'telegram',
+    originChatId: undefined,
+  } as const;
+  const loan = (lenderMemberId: string, borrowerMemberId: string) =>
+    ({ ...byAna, kind: 'loan', lenderMemberId, borrowerMemberId }) as const;
+  const settlement = (
+    payerMemberId: string,
+    payeeMemberId: string,
+    balance: 'shared' | 'loan' = 'shared',
+  ) => ({ ...byAna, kind: 'settlement', payerMemberId, payeeMemberId, balance }) as const;
+
+  // The other side always moves on their Untracked money, so where it was recorded changes nothing.
+  describe.each([
+    { from: 'a private chat', originChatId: PRIVATE_CHAT },
+    { from: 'the linked chat', originChatId: FLAT_CHAT.chatId },
+  ])('recorded in $from', ({ originChatId }) => {
+    it.each([
+      {
+        who: 'a borrower',
+        request: loan(ANA, BEN),
+        shown: { kind: 'loan', lender: ana, borrower: ben },
+        direction: 'received',
+      },
+      {
+        who: 'a lender',
+        request: loan(BEN, ANA),
+        shown: { kind: 'loan', lender: ben, borrower: ana },
+        direction: 'paid',
+      },
+      {
+        who: 'a payee',
+        request: settlement(ANA, BEN, 'shared'),
+        shown: { kind: 'settlement', payer: ana, payee: ben, balance: 'shared' },
+        direction: 'received',
+      },
+      {
+        who: 'a payer',
+        request: settlement(BEN, ANA, 'loan'),
+        shown: { kind: 'settlement', payer: ben, payee: ana, balance: 'loan' },
+        direction: 'paid',
+      },
+    ])(
+      'tell $who that their Untracked money moved, and nobody else anything',
+      async ({ request, shown, direction }) => {
+        const { recordBetween, written } = await setUp();
+
+        const { id } = await recordBetween(request, originChatId);
+
+        expect(written()).toEqual([
+          {
+            recipient: toBen,
+            type: 'untracked_money_added',
+            data: {
+              transaction: {
+                ...shownOnAnyKind,
+                id,
+                amount: 4000,
+                ...shown,
+                my_account: untrackedOf('ben'),
+              },
+              amount: 4000,
+              direction,
+              my_share: null,
+            },
+          },
+        ]);
+      },
+    );
+
+    it.each([
+      { side: 'a borrower', request: loan(ANA, DAD) },
+      { side: 'a lender', request: loan(DAD, ANA) },
+      { side: 'a payee', request: settlement(ANA, DAD) },
+      { side: 'a payer', request: settlement(DAD, ANA) },
+    ])('are none for a Placeholder Member who is $side', async ({ request }) => {
+      const { recordBetween, written } = await setUp();
+
+      await recordBetween(request, originChatId);
+
+      expect(written()).toEqual([]);
+    });
   });
 });

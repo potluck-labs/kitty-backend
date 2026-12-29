@@ -1,3 +1,4 @@
+import { isBalanceKind } from '../../src/ledger/domain/book.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type { Id } from '../../src/shared/ids.js';
 import type { DescribedLedgerAccount, InMemoryBooks } from './fakes.js';
@@ -39,7 +40,7 @@ export function balanceSums(
 ): Record<string, number> {
   const owed = transactions
     .flatMap((transaction) => described(books, transaction))
-    .filter(({ kind }) => kind === 'shared' || kind === 'loan');
+    .filter(({ kind }) => isBalanceKind(kind));
   return sums(owed, (posting) => `${posting.ownerId}: ${textOf(posting)}`);
 }
 

@@ -16,7 +16,7 @@ const MAX_MILLISECONDS_AHEAD = 5 * 60 * 1000;
 /** Any recorded movement of money, at its current revision. An aggregate root of the module. */
 export interface Transaction {
   readonly id: Id;
-  readonly kind: 'expense' | 'income' | 'transfer';
+  readonly kind: 'expense' | 'income' | 'loan' | 'settlement' | 'transfer';
   /** `null` on a Transfer or an Income, which touch only one User's money (local ADR 0009). */
   readonly groupId: Id | null;
   /** The Member who recorded it, or `null` when it has no Group. */

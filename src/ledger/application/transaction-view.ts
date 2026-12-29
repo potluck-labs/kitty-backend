@@ -1,4 +1,5 @@
 import type { Id } from '../../shared/ids.js';
+import type { BalanceKind } from '../domain/book.js';
 import type { Category } from '../domain/category.js';
 import {
   mayChange,
@@ -6,13 +7,14 @@ import {
   moneyOut,
   type MovedMoney,
   type ReadExpense,
+  type ReadLoanOrSettlement,
   type RecordedTransaction,
 } from '../domain/recorded-transaction.js';
 import type { GroupMember, OwnAccount, SeenGroup } from '../domain/sender.js';
 import type { Split } from '../domain/split.js';
 
 /** What one User, the reader, sees of a Transaction, at its current revision. */
-export type TransactionView = ExpenseView | IncomeView | TransferView;
+export type TransactionView = ExpenseView | IncomeView | LoanView | SettlementView | TransferView;
 
 /** The fields that every kind has. */
 interface CommonFields {
@@ -46,10 +48,27 @@ export interface TransferView extends CommonFields {
   toAccount: OwnAccount;
 }
 
-export interface ExpenseView extends CommonFields {
-  kind: 'expense';
+/** The fields of every kind that has a Group. */
+export interface GroupFields extends CommonFields {
   group: SeenGroup;
   recordedBy: GroupMember;
+}
+
+export interface LoanView extends GroupFields {
+  kind: 'loan';
+  lender: GroupMember;
+  borrower: GroupMember;
+}
+
+export interface SettlementView extends GroupFields {
+  kind: 'settlement';
+  payer: GroupMember;
+  payee: GroupMember;
+  balance: BalanceKind;
+}
+
+export interface ExpenseView extends GroupFields {
+  kind: 'expense';
   category: Category;
   payer: GroupMember;
   merchant: string | null;
@@ -116,10 +135,64 @@ export function expenseView(
     merchant: expense.revision.merchant,
     split,
     shares,
-    // Another Member's Account never appears.
-    myAccount: paid.ownerId === reader.userId ? accountOf(reader, paid) : null,
+    myAccount: ownSideOf(reader, [paid]),
     canChange: mayChange(expense, reader),
   };
+}
+
+/** The view of a Loan, for a current Member of its Group. */
+export function loanView(
+  loan: RecordedTransaction,
+  { from, to, ...read }: ReadLoanOrSettlement & { group: SeenGroup },
+  reader: Reader,
+): LoanView {
+  return {
+    kind: 'loan',
+    ...betweenMembersFields(loan, read, reader),
+    lender: from,
+    borrower: to,
+  };
+}
+
+/** The view of a Settlement, for a current Member of its Group. */
+export function settlementView(
+  settlement: RecordedTransaction,
+  { from, to, ...read }: ReadLoanOrSettlement & { group: SeenGroup },
+  reader: Reader,
+): SettlementView {
+  return {
+    kind: 'settlement',
+    ...betweenMembersFields(settlement, read, reader),
+    payer: from,
+    payee: to,
+    balance: read.balance,
+  };
+}
+
+/** What a Loan and a Settlement both show. */
+function betweenMembersFields(
+  transaction: RecordedTransaction,
+  {
+    group,
+    recordedBy,
+    paid,
+    received,
+  }: Pick<ReadLoanOrSettlement, 'recordedBy' | 'paid' | 'received'> & { group: SeenGroup },
+  reader: Reader,
+) {
+  return {
+    ...commonFields(transaction, paid.amount),
+    group,
+    recordedBy,
+    myAccount: ownSideOf(reader, [paid, received]),
+    canChange: mayChange(transaction, reader),
+  };
+}
+
+/** The reader's own Account among these, or `null`. Another Member's Account never appears. */
+function ownSideOf(reader: Reader, moved: readonly MovedMoney[]): OwnAccount | null {
+  const own = moved.find(({ ownerId }) => ownerId === reader.userId);
+  return own === undefined ? null : accountOf(reader, own);
 }
 
 /** The reader's Account that this money moved on. */
