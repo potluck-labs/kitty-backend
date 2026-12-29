@@ -159,6 +159,11 @@ function withoutCorrections(postings: readonly RecordedPosting[]): RecordedPosti
   return postings.filter(({ isCorrection }) => !isCorrection);
 }
 
+/** Who has a Posting on the current revision, by the same ids as `partyIds`. */
+export function currentPartyIds({ revision }: RecordedTransaction): ReadonlySet<Id> {
+  return new Set(revision.postings.map(({ ownerId }) => ownerId));
+}
+
 /**
  * Whether this User may read a Transaction that has no Group. Only its owner may, who is its only
  * Party (local ADR 0009). For one with a Group, `ownGroup` decides.
@@ -168,15 +173,28 @@ export function mayReadWithNoGroup({ partyIds }: RecordedTransaction, userId: Id
 }
 
 /**
- * Whether this User may edit or delete the Transaction: the Member who recorded revision 1, or a
- * Party of any revision. The caller has checked that they may read it.
+ * Whether this User may edit or delete the Transaction. The caller has checked that they may read
+ * it, so on one with a Group they are a current Member.
+ *
+ * - An Expense: the Member who recorded revision 1, or a Party of any revision.
+ * - A Loan or a Settlement: only the Members on its two sides now, whoever recorded it.
+ * - A Transfer or an Income: its owner.
  *
  * @param ownMemberId Their Member in its Group, or `null` when it has no Group.
  */
 export function mayChange(
-  { recordedByMemberId, partyIds }: RecordedTransaction,
+  transaction: RecordedTransaction,
   { userId, ownMemberId }: { userId: Id; ownMemberId: Id | null },
 ): boolean {
-  const recordedIt = ownMemberId !== null && ownMemberId === recordedByMemberId;
-  return recordedIt || partyIds.has(userId);
+  const { kind, recordedByMemberId, partyIds } = transaction;
+  switch (kind) {
+    case 'expense':
+      return ownMemberId === recordedByMemberId || partyIds.has(userId);
+    case 'loan':
+    case 'settlement':
+      return currentPartyIds(transaction).has(userId);
+    case 'income':
+    case 'transfer':
+      return partyIds.has(userId);
+  }
 }
