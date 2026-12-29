@@ -21,11 +21,11 @@ import {
   loanOrSettlementParties,
   loanOrSettlementPostings,
 } from '../domain/loan-and-settlement.js';
-import { type ConcernedByEdit, concernedByEdit } from '../domain/party.js';
+import { concernedByEdit, type UserParty } from '../domain/party.js';
 import type { PlannedPosting } from '../domain/planned-posting.js';
 import { moneyIn, moneyOut, type RecordedTransaction } from '../domain/recorded-transaction.js';
-import type { GroupMember, Sender } from '../domain/sender.js';
-import type { Revision, Seen, TransactionFields } from '../domain/transaction.js';
+import type { Sender } from '../domain/sender.js';
+import type { Revision, Seen } from '../domain/transaction.js';
 import { checkTransfer, type TransferFields, transferPostings } from '../domain/transfer.js';
 import { accountOnSide, accountsOnSides } from './account-on-side.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
@@ -55,14 +55,16 @@ interface EditSender extends Sender, Seen {
   readonly now: Date;
 }
 
-/** The revision that an edit adds, and whom it concerns. */
-interface Revised {
-  readonly revision: Revision;
-  /** The sender's own Member, or `null` when the Transaction has no Group. */
-  readonly editedBy: GroupMember | null;
-  /** Nobody when it has no Group, because then it is only the sender's. */
-  readonly concerned: readonly ConcernedByEdit[];
+/** What an edit makes of a Transaction, once every rule of its kind has passed. */
+interface CheckedEdit {
+  readonly planned: readonly PlannedPosting[];
+  /** The Parties from now on. Nobody when it has no Group, because then it is only the sender's. */
+  readonly parties: readonly UserParty[];
+  readonly onlyOnExpense: Pick<Revision, 'categoryId' | 'merchant' | 'split'>;
 }
+
+/** `onlyOnExpense` of any other kind. */
+const NOT_AN_EXPENSE = { categoryId: null, merchant: null, split: null };
 
 /** Replaces a whole Transaction as a new revision (ADR 0004), all or nothing. */
 @Injectable()
@@ -84,17 +86,28 @@ export class EditTransaction {
     const { userId, transactionId } = change;
     return this.unitOfWork.allOrNothing(async () => {
       const sender = await this.users.lockSender(userId);
-      const { transaction, groups } = await lockForChange(this.transactions, this.groups, change);
+      const locked = await lockForChange(this.transactions, this.groups, change);
+      const { transaction, inGroup, groups } = locked;
       checkKindStays(transaction, edit.kind);
-      const { revision, editedBy, concerned } = await this.revise(transaction, edit, {
-        ...sender,
-        userId,
-        groups,
-        now: this.clock.now(),
-      });
+      const now = this.clock.now();
+      const checked = await this.check(transaction, edit, { ...sender, userId, groups, now });
+      const revision = nextRevision(
+        transaction,
+        { authorMemberId: inGroup?.ownMember.id ?? null, ...checked.onlyOnExpense },
+        edit,
+        {
+          postings: await placePostings(this.books, checked.planned, this.newId),
+          timeZone: sender.timeZone,
+          now,
+        },
+        this.newId,
+      );
+      const concerned =
+        inGroup === null ? [] : concernedByEdit(transaction, inGroup.group, checked.parties);
       const told = await this.notifyParties.withPrevious(concerned, transactionId);
       await this.transactions.addRevision(transactionId, revision);
-      if (editedBy !== null) {
+      if (inGroup !== null) {
+        const editedBy = inGroup.ownMember;
         const edited = { transactionId, userId, channel, editedBy, concerned: told };
         await this.notifyParties.ofEdited(edited);
       }
@@ -102,23 +115,23 @@ export class EditTransaction {
     });
   }
 
-  /** Checks the fields of its kind, and gives the next revision and whom it concerns. */
-  private revise(
+  /** Checks the fields by the rules of their kind, and gives what the edit makes of them. */
+  private async check(
     transaction: RecordedTransaction,
     edit: TransactionEdit,
     sender: EditSender,
-  ): Promise<Revised> {
+  ): Promise<CheckedEdit> {
     const owner = { kind: 'user', id: sender.userId } as const;
     switch (edit.kind) {
       case 'income': {
         const { accountId } = moneyIn(transaction);
         const account = checkIncome(edit, sender, sender.now, accountId);
         const planned = incomePostings(edit, account, owner);
-        return this.withNoGroup(transaction, edit, planned, sender);
+        return { planned, parties: [], onlyOnExpense: NOT_AN_EXPENSE };
       }
       case 'transfer': {
         const planned = transferPostings(edit, checkTransfer(edit, sender, sender.now), owner);
-        return this.withNoGroup(transaction, edit, planned, sender);
+        return { planned, parties: [], onlyOnExpense: NOT_AN_EXPENSE };
       }
       case 'expense':
         return this.expense(transaction, edit, sender);
@@ -128,85 +141,42 @@ export class EditTransaction {
     }
   }
 
-  /** The next revision of an Expense. */
+  /** `check` for an Expense. */
   private async expense(
     transaction: RecordedTransaction,
     fields: ExpenseFields,
     sender: EditSender,
-  ): Promise<Revised> {
+  ): Promise<CheckedEdit> {
     checkGroupStays(transaction, fields.groupId);
-    const { userId, groups, timeZone, now } = sender;
+    const { userId, groups, now } = sender;
     const category = await this.categories.findById(fields.categoryId);
     const seen = { userId, groups, category };
     const checked = checkExpense(fields, sender, seen, now, moneyOut(transaction));
     const shares = sharesAfterEdit(transaction, fields, checked, this.random);
     const paidFrom = await accountOnSide(this.users, checked.payer, checked.paidFrom);
-    const planned = expensePostings(fields, checked, shares, paidFrom);
-    const postings = await placePostings(this.books, planned, this.newId);
-    const revision = nextRevision(
-      transaction,
-      {
-        authorMemberId: checked.ownMember.id,
-        categoryId: checked.category.id,
-        merchant: fields.merchant,
-        split: fields.split,
-      },
-      fields,
-      { postings, timeZone, now },
-      this.newId,
-    );
-    const parties = expenseParties(fields, checked, shares, paidFrom);
+    const { categoryId, merchant, split } = fields;
     return {
-      revision,
-      editedBy: checked.ownMember,
-      concerned: concernedByEdit(transaction, checked.group, parties),
+      planned: expensePostings(fields, checked, shares, paidFrom),
+      parties: expenseParties(fields, checked, shares, paidFrom),
+      onlyOnExpense: { categoryId, merchant, split },
     };
   }
 
-  /** The next revision of a Loan or a Settlement. */
+  /** `check` for a Loan or a Settlement. */
   private async loanOrSettlement(
     transaction: RecordedTransaction,
     fields: LoanOrSettlementFields,
     sender: EditSender,
-  ): Promise<Revised> {
+  ): Promise<CheckedEdit> {
     checkGroupStays(transaction, fields.groupId);
-    const { timeZone, now } = sender;
     const before = { from: moneyOut(transaction), to: moneyIn(transaction) };
-    const checked = checkLoanOrSettlement(fields, sender, sender, now, before);
+    const checked = checkLoanOrSettlement(fields, sender, sender, sender.now, before);
     const sides = await accountsOnSides(this.users, checked);
-    const planned = loanOrSettlementPostings(fields, sides);
-    const postings = await placePostings(this.books, planned, this.newId);
-    const revision = nextRevision(
-      transaction,
-      { authorMemberId: checked.ownMember.id, categoryId: null, merchant: null, split: null },
-      fields,
-      { postings, timeZone, now },
-      this.newId,
-    );
-    const parties = loanOrSettlementParties(fields, sides);
     return {
-      revision,
-      editedBy: checked.ownMember,
-      concerned: concernedByEdit(transaction, checked.group, parties),
+      planned: loanOrSettlementPostings(fields, sides),
+      parties: loanOrSettlementParties(fields, sides),
+      onlyOnExpense: NOT_AN_EXPENSE,
     };
-  }
-
-  /** The next revision of a Transfer or an Income. */
-  private async withNoGroup(
-    transaction: RecordedTransaction,
-    fields: TransactionFields,
-    planned: readonly PlannedPosting[],
-    { timeZone, now }: EditSender,
-  ): Promise<Revised> {
-    const postings = await placePostings(this.books, planned, this.newId);
-    const revision = nextRevision(
-      transaction,
-      { authorMemberId: null, categoryId: null, merchant: null, split: null },
-      fields,
-      { postings, timeZone, now },
-      this.newId,
-    );
-    return { revision, editedBy: null, concerned: [] };
   }
 
   private readonly newId = (): Id => newId(this.clock, this.random);
