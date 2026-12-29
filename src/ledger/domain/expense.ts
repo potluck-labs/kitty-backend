@@ -28,6 +28,7 @@ import {
   type Seen,
   type Transaction,
   type TransactionFields,
+  unnamedSide,
 } from './transaction.js';
 
 export interface ExpenseFields extends TransactionFields {
@@ -114,17 +115,6 @@ export function sharesOf(
 
 function memberIdsOf({ members }: SeenGroup): Id[] {
   return members.map(({ id }) => id);
-}
-
-/**
- * The Account on the sender's side when they name none: their Default Account, else Untracked
- * money (ADR 0012).
- */
-function unnamedSide(sender: Sender): OwnAccount {
-  if (sender.defaultAccountId !== null) return ownAccount(sender, sender.defaultAccountId);
-  const untracked = sender.accounts.find(({ isUntracked }) => isUntracked);
-  if (untracked === undefined) throw new Error('The sender has no Untracked money.');
-  return untracked;
 }
 
 /**
