@@ -11,8 +11,7 @@ import { EditTransaction, type TransactionEdit } from '../../application/edit-tr
 import { GetTransaction } from '../../application/get-transaction.js';
 import { RecordExpense } from '../../application/record-expense.js';
 import { RecordIncome } from '../../application/record-income.js';
-import { RecordLoan } from '../../application/record-loan.js';
-import { RecordSettlement } from '../../application/record-settlement.js';
+import { RecordLoanOrSettlement } from '../../application/record-loan-or-settlement.js';
 import { RecordTransfer } from '../../application/record-transfer.js';
 import { transactionBody } from '../../application/transaction-body.js';
 import type { TransactionView } from '../../application/transaction-view.js';
@@ -60,7 +59,7 @@ interface LoanRequest extends TransactionFieldsRequest {
   lender_member_id: Id;
   borrower_member_id: Id;
   account_id?: Id;
-  /** Only for Notifications. No rule needs it until a Loan can be recorded. */
+  /** The chat the command came from. Only for Notifications. */
   origin_chat_id?: string;
 }
 
@@ -69,10 +68,10 @@ interface SettlementRequest extends TransactionFieldsRequest {
   group_id: Id;
   payer_member_id: Id;
   payee_member_id: Id;
-  /** The balance it reduces. No rule needs it until a Settlement can be recorded. */
+  /** The one balance it changes. */
   balance: 'shared' | 'loan';
   account_id?: Id;
-  /** Only for Notifications. No rule needs it until a Settlement can be recorded. */
+  /** The chat the command came from. Only for Notifications. */
   origin_chat_id?: string;
 }
 
@@ -92,8 +91,7 @@ export class TransactionsController {
     private readonly recordExpense: RecordExpense,
     private readonly recordIncome: RecordIncome,
     private readonly recordTransfer: RecordTransfer,
-    private readonly recordLoan: RecordLoan,
-    private readonly recordSettlement: RecordSettlement,
+    private readonly recordLoanOrSettlement: RecordLoanOrSettlement,
   ) {}
 
   @Post()
@@ -158,22 +156,29 @@ export class TransactionsController {
       case 'transfer':
         return this.recordTransfer.execute({ userId, ...transferFieldsOf(body) });
       case 'loan':
-        return this.recordLoan.execute({
+        return this.recordLoanOrSettlement.execute({
+          kind: body.kind,
           userId,
           ...fieldsOf(body),
           groupId: body.group_id,
           lenderMemberId: body.lender_member_id,
           borrowerMemberId: body.borrower_member_id,
           accountId: body.account_id,
+          channel,
+          originChatId: body.origin_chat_id,
         });
       case 'settlement':
-        return this.recordSettlement.execute({
+        return this.recordLoanOrSettlement.execute({
+          kind: body.kind,
           userId,
           ...fieldsOf(body),
           groupId: body.group_id,
           payerMemberId: body.payer_member_id,
           payeeMemberId: body.payee_member_id,
+          balance: body.balance,
           accountId: body.account_id,
+          channel,
+          originChatId: body.origin_chat_id,
         });
     }
   }

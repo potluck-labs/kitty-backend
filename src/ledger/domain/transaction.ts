@@ -16,7 +16,7 @@ const MAX_MILLISECONDS_AHEAD = 5 * 60 * 1000;
 /** Any recorded movement of money, at its current revision. An aggregate root of the module. */
 export interface Transaction {
   readonly id: Id;
-  readonly kind: 'expense' | 'income' | 'transfer';
+  readonly kind: 'expense' | 'income' | 'loan' | 'settlement' | 'transfer';
   /** `null` on a Transfer or an Income, which touch only one User's money (local ADR 0009). */
   readonly groupId: Id | null;
   /** The Member who recorded it, or `null` when it has no Group. */
@@ -94,6 +94,17 @@ export function ownAccount(sender: Sender, id: Id): OwnAccount {
   const account = sender.accounts.find((candidate) => candidate.id === id);
   if (account === undefined) throw new NotFound();
   return account;
+}
+
+/**
+ * The Account on the sender's side when they name none: their Default Account, else Untracked
+ * money (ADR 0012).
+ */
+export function unnamedSide(sender: Sender): OwnAccount {
+  if (sender.defaultAccountId !== null) return ownAccount(sender, sender.defaultAccountId);
+  const untracked = sender.accounts.find(({ isUntracked }) => isUntracked);
+  if (untracked === undefined) throw new Error('The sender has no Untracked money.');
+  return untracked;
 }
 
 /** A User who records or reads a Transaction, and the Groups where they are a current Member. */

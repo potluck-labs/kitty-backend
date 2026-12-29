@@ -11,12 +11,13 @@ import type { CategoryRepository } from '../../src/ledger/application/category-r
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import type { TransactionRepository } from '../../src/ledger/application/transaction-repository.js';
 import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
-import type {
-  BalanceKind,
-  BalanceLedgerAccount,
-  Book,
-  CategoryLedgerAccount,
-  UntrackedMoneyLedgerAccount,
+import {
+  type BalanceKind,
+  type BalanceLedgerAccount,
+  type Book,
+  type CategoryLedgerAccount,
+  isBalanceKind,
+  type UntrackedMoneyLedgerAccount,
 } from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Posting } from '../../src/ledger/domain/posting.js';
@@ -665,6 +666,7 @@ export class InMemoryTransactions implements TransactionRepository {
           ownerId,
           accountId: kind === 'account' ? heldId : null,
           categoryId: kind === 'category' ? heldId : null,
+          balance: isBalanceKind(kind) ? kind : null,
           amount,
           isCorrection,
         };

@@ -1,5 +1,5 @@
 import type { Id } from '../../shared/ids.js';
-import { bookOwnerOf } from './book.js';
+import { type BalanceKind, bookOwnerOf } from './book.js';
 import { type GroupMember, memberOf, type SeenGroup } from './sender.js';
 import { splitMemberIds, type Split } from './split.js';
 import type { Revision, Transaction } from './transaction.js';
@@ -31,6 +31,8 @@ export interface RecordedPosting {
   readonly accountId: Id | null;
   /** `null` when its Ledger account isn't a Category total. */
   readonly categoryId: Id | null;
+  /** `null` when its Ledger account isn't a balance with another Member. */
+  readonly balance: BalanceKind | null;
   /** In cents. */
   readonly amount: number;
   readonly isCorrection: boolean;
@@ -94,11 +96,9 @@ export function readExpense(expense: RecordedTransaction, group: SeenGroup): Rea
     throw new Error('The Transaction is not an Expense.');
   }
   const paid = moneyOut(expense);
-  const payer = group.members.find((member) => bookOwnerOf(member).id === paid.ownerId);
-  if (payer === undefined) throw new Error('The Payer is not in the Group.');
   return {
     recordedBy: memberOf(group, recordedByMemberId),
-    payer,
+    payer: memberWithBook(group, paid.ownerId),
     paid,
     categoryId,
     split,
@@ -108,6 +108,50 @@ export function readExpense(expense: RecordedTransaction, group: SeenGroup): Rea
       return share === undefined ? [] : [{ member, amount: share.amount }];
     }),
   };
+}
+
+/** What a Loan or a Settlement says, but for the fields that every kind has. */
+export interface ReadLoanOrSettlement {
+  readonly recordedBy: GroupMember;
+  /** The Member who gave the money: the lender, or who paid. */
+  readonly from: GroupMember;
+  readonly paid: MovedMoney;
+  /** The Member who got it: the borrower, or the payee. */
+  readonly to: GroupMember;
+  readonly received: MovedMoney;
+  /** The balance it changed. It is always `loan` on a Loan. */
+  readonly balance: BalanceKind;
+}
+
+/**
+ * Reads a Loan or a Settlement of this Group back from its Postings. Both its Members are current
+ * ones, as `readExpense` says.
+ */
+export function readLoanOrSettlement(
+  transaction: RecordedTransaction,
+  group: SeenGroup,
+): ReadLoanOrSettlement {
+  const { recordedByMemberId, revision } = transaction;
+  const balance = revision.postings.find((posting) => posting.balance !== null)?.balance;
+  if (recordedByMemberId === null || balance == null) {
+    throw new Error('The Transaction is not a Loan or a Settlement.');
+  }
+  const [paid, received] = [moneyOut(transaction), moneyIn(transaction)];
+  return {
+    recordedBy: memberOf(group, recordedByMemberId),
+    from: memberWithBook(group, paid.ownerId),
+    paid,
+    to: memberWithBook(group, received.ownerId),
+    received,
+    balance,
+  };
+}
+
+/** The current Member whose Book belongs to this User or Placeholder Member. */
+function memberWithBook({ members }: SeenGroup, ownerId: Id): GroupMember {
+  const member = members.find((candidate) => bookOwnerOf(candidate).id === ownerId);
+  if (member === undefined) throw new Error('This Book belongs to nobody in the Group.');
+  return member;
 }
 
 /** The Postings that say what the Transaction moved (local ADR 0011). */

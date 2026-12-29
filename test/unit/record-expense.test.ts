@@ -1,14 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { RecordExpenseRequest } from '../../src/ledger/application/record-expense.js';
-import type { Transaction } from '../../src/ledger/domain/transaction.js';
-import type { Id } from '../../src/shared/ids.js';
 import type { Random } from '../../src/shared/random.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../src/shared/refusals.js';
-import {
-  countingRandom,
-  type DescribedLedgerAccount,
-  type InMemoryBooks,
-} from '../support/fakes.js';
+import { countingRandom } from '../support/fakes.js';
+import { balanceSums, bookSums, postingsByBook } from '../support/postings-by-book.js';
 import { NOW, OPENED_AT, usersWhoRecord } from '../support/users-who-record.js';
 
 /**
@@ -60,35 +55,6 @@ async function setUp({ timeZone, random }: { timeZone?: string; random?: Random 
     /** The Postings of each Transaction, the oldest first, as `postingsByBook` gives them. */
     postings: () => world.transactions.all().map((stored) => postingsByBook(world.books, stored)),
   };
-}
-
-/**
- * The Postings of a Transaction by whose Book they are in, each as what its Ledger account holds
- * and its amount, such as `account bank: -450`, in alphabetical order.
- */
-function postingsByBook(books: InMemoryBooks, { revision }: Transaction): Record<Id, string[]> {
-  const byBook: Record<Id, string[]> = {};
-  for (const { ledgerAccountId, amount } of revision.postings) {
-    const ledgerAccount = books.describe(ledgerAccountId);
-    (byBook[ledgerAccount.ownerId] ??= []).push(`${textOf(ledgerAccount)}: ${String(amount)}`);
-  }
-  for (const postings of Object.values(byBook)) postings.sort();
-  return byBook;
-}
-
-/** What a Ledger account holds, such as `account bank`, `shared ben-in-flat`, or `correction`. */
-function textOf({ kind, heldId }: DescribedLedgerAccount): string {
-  return heldId === null ? kind : `${kind} ${heldId}`;
-}
-
-/** The sum of these amounts for each key. */
-function sums<T extends { readonly amount: number }>(
-  amounts: readonly T[],
-  keyOf: (item: T) => string,
-): Record<string, number> {
-  const totals: Record<string, number> = {};
-  for (const item of amounts) totals[keyOf(item)] = (totals[keyOf(item)] ?? 0) + item.amount;
-  return totals;
 }
 
 /**
@@ -649,13 +615,7 @@ describe('recording an Expense', () => {
         split: { kind: 'equal', member_ids: ['ana-in-home', 'dad-in-home'] },
       });
 
-      const revisions = transactions.all().map(({ revision }) =>
-        revision.postings.map(({ ledgerAccountId, amount }) => ({
-          ...books.describe(ledgerAccountId),
-          amount,
-        })),
-      );
-      expect(revisions.map((postings) => sums(postings, ({ ownerId }) => ownerId))).toEqual([
+      expect(transactions.all().map((stored) => bookSums(books, stored))).toEqual([
         { ana: 0, ben: 0, dan: 0 },
         { ana: 0, ben: 0 },
         { ana: 0, ben: 0, dan: 0 },
@@ -664,8 +624,7 @@ describe('recording an Expense', () => {
         { ben: 0, dan: 0 },
         { ana: 0, 'dad-in-home': 0 },
       ]);
-      const owed = revisions.flat().filter(({ kind }) => kind === 'shared');
-      expect(sums(owed, (posting) => `${posting.ownerId}: ${textOf(posting)}`)).toEqual({
+      expect(balanceSums(books, transactions.all())).toEqual({
         'ana: shared ben-in-trip': 980,
         'ben: shared ana-in-trip': -980,
         'ana: shared dan-in-trip': 730,

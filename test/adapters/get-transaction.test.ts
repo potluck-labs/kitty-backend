@@ -3,6 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
 import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
+import { RecordLoanOrSettlement } from '../../src/ledger/application/record-loan-or-settlement.js';
+import {
+  TRANSACTION_REPOSITORY,
+  type TransactionRepository,
+} from '../../src/ledger/application/transaction-repository.js';
+import { nextRevision } from '../../src/ledger/domain/edit.js';
 import type { Id } from '../../src/shared/ids.js';
 import { NotFound } from '../../src/shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
@@ -57,7 +63,7 @@ describe('reading a Transaction from Postgres', () => {
       channel: 'telegram' as const,
       originChatId: undefined,
     };
-    return { ana, ben, cem, anaInTrip: memberOf(ana), expense };
+    return { ana, ben, cem, anaInTrip: memberOf(ana), benInTrip: memberOf(ben), expense };
   }
 
   const read = (userId: Id, transactionId: Id) =>
@@ -134,6 +140,76 @@ describe('reading a Transaction from Postgres', () => {
     expect(await read(ana, id)).toMatchObject({ ...current, canChange: true });
     expect(await read(ben, id)).toMatchObject({ ...current, canChange: true });
     expect(await read(cem, id)).toMatchObject({ ...current, canChange: false });
+  });
+
+  /**
+   * Writes the revision that an edit of any kind would, with every amount times this factor. No
+   * operation edits an Expense or a Settlement yet.
+   */
+  async function editAmounts(transactionId: Id, factor: number): Promise<void> {
+    const transactions = backend.get<TransactionRepository>(TRANSACTION_REPOSITORY);
+    await backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
+      const transaction = await transactions.lockById(transactionId);
+      if (transaction === undefined) throw new Error('There is no such Transaction.');
+      const { authorMemberId, categoryId, merchant, split, note, postings } = transaction.revision;
+      const revision = nextRevision(
+        transaction,
+        { authorMemberId, categoryId, merchant, split },
+        { amount: 0, note, happenedAt: undefined },
+        {
+          postings: postings.map(({ ledgerAccountId, amount }) => ({
+            ledgerAccountId,
+            amount: amount * factor,
+            openedAt: null,
+            correctionLedgerAccountId: '',
+          })),
+          timeZone: 'Europe/Berlin',
+          now: new Date(),
+        },
+        uuidv7,
+      );
+      await transactions.addRevision(transactionId, revision);
+      // The view below can't promise this, because it takes the first Posting it finds.
+      const read = await transactions.findById(transactionId);
+      expect(read?.revision.postings).toHaveLength(postings.length);
+    });
+  }
+
+  it('shows an Expense and a Settlement without the Postings that cancel the revision before', async () => {
+    const { ana, benInTrip, anaInTrip, expense } = await trip();
+    const { id: expenseId } = await backend.get(RecordExpense).execute(expense);
+    const { id: settlementId } = await backend.get(RecordLoanOrSettlement).execute({
+      kind: 'settlement',
+      userId: ana,
+      amount: 300,
+      groupId: expense.groupId,
+      payerMemberId: anaInTrip,
+      payeeMemberId: benInTrip,
+      balance: 'shared',
+      accountId: undefined,
+      note: null,
+      happenedAt: undefined,
+      channel: 'telegram',
+      originChatId: undefined,
+    });
+
+    await editAmounts(expenseId, 2);
+    // Below zero, so the money goes the other way.
+    await editAmounts(settlementId, -2);
+
+    expect(await read(ana, expenseId)).toMatchObject({
+      revision: 2,
+      amount: 1800,
+      payer: { id: anaInTrip },
+      shares: [{ amount: 900 }, { amount: 900 }],
+    });
+    expect(await read(ana, settlementId)).toMatchObject({
+      revision: 2,
+      amount: 600,
+      payer: { id: benInTrip },
+      payee: { id: anaInTrip },
+      balance: 'shared',
+    });
   });
 
   it('shows each Member what the running unit of work recorded', async () => {

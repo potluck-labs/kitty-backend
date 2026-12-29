@@ -43,6 +43,11 @@ export interface CategoryLedgerAccount {
  */
 export type BalanceKind = 'shared' | 'loan';
 
+/** Whether a Ledger account of this kind holds a balance between two Members. */
+export function isBalanceKind(kind: string): kind is BalanceKind {
+  return kind === 'shared' || kind === 'loan';
+}
+
 /**
  * The Ledger account of a person's Shared or Loan balance with one other Member, in their Book.
  * `BalanceKind` says what its sum means. A Member belongs to one Group, so what two people owe each

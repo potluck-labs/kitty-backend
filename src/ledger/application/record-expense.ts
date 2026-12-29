@@ -14,8 +14,7 @@ import {
   newExpense,
   sharesOf,
 } from '../domain/expense.js';
-import { untrackedMoney } from '../domain/planned-posting.js';
-import { type GroupMember, isLinkedChat } from '../domain/sender.js';
+import { isLinkedChat } from '../domain/sender.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
 import { GetTransaction } from './get-transaction.js';
@@ -23,6 +22,7 @@ import { NotifyParties } from './notify-parties.js';
 import { placePostings } from './place-postings.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
 import type { TransactionView } from './transaction-view.js';
+import { untrackedMoneyOf } from './untracked-money-of.js';
 
 export interface RecordExpenseRequest extends ExpenseFields {
   readonly userId: Id;
@@ -70,8 +70,7 @@ export class RecordExpense {
         now,
       );
       const shares = sharesOf(fields, checked, this.random);
-      const paidFrom =
-        checked.account ?? untrackedMoney(await this.untrackedMoneyIdOf(checked.payer));
+      const paidFrom = checked.account ?? (await untrackedMoneyOf(this.users, checked.payer));
 
       const postings = await placePostings(
         this.books,
@@ -94,13 +93,6 @@ export class RecordExpense {
       });
       return this.getTransaction.execute({ userId, transactionId: expense.id });
     });
-  }
-
-  /** Holds no lock on another User, because Untracked money never closes and is never deleted. */
-  private async untrackedMoneyIdOf(member: GroupMember): Promise<Id> {
-    return member.userId === null
-      ? member.untrackedMoneyId
-      : this.users.untrackedMoneyIdOf(member.userId);
   }
 
   private readonly newId = (): Id => newId(this.clock, this.random);

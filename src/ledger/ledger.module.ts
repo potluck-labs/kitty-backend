@@ -13,8 +13,7 @@ import { GetTransaction } from './application/get-transaction.js';
 import { NotifyParties } from './application/notify-parties.js';
 import { RecordExpense } from './application/record-expense.js';
 import { RecordIncome } from './application/record-income.js';
-import { RecordLoan } from './application/record-loan.js';
-import { RecordSettlement } from './application/record-settlement.js';
+import { RecordLoanOrSettlement } from './application/record-loan-or-settlement.js';
 import { RecordTransfer } from './application/record-transfer.js';
 import { TRANSACTION_REPOSITORY } from './application/transaction-repository.js';
 
@@ -36,8 +35,7 @@ import { TRANSACTION_REPOSITORY } from './application/transaction-repository.js'
     NotifyParties,
     RecordExpense,
     RecordIncome,
-    RecordLoan,
-    RecordSettlement,
+    RecordLoanOrSettlement,
     RecordTransfer,
   ],
   exports: [LedgerFrontDesk],

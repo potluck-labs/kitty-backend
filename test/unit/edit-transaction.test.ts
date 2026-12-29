@@ -541,7 +541,7 @@ describe('an edit that is refused', () => {
 });
 
 // The backend never acts as if this worked.
-describe('editing an Expense, which is not built yet', () => {
+describe('editing an Expense, a Loan, or a Settlement, which is not built yet', () => {
   /** An Expense that Ana paid alone, in the Group she shares with Ben and Dan. */
   async function withExpense() {
     const world = await setUp();
@@ -566,6 +566,33 @@ describe('editing an Expense, which is not built yet', () => {
     const { id, edit, transactions } = await withExpense();
 
     await expect(edit(id, { kind: 'expense' })).rejects.toThrow(NotBuilt);
+
+    expect(transactions.allRevisions()).toHaveLength(1);
+  });
+
+  it.each([
+    { kind: 'loan', lenderMemberId: 'ana-in-flat', borrowerMemberId: 'ben-in-flat' },
+    {
+      kind: 'settlement',
+      balance: 'shared',
+      payerMemberId: 'ana-in-flat',
+      payeeMemberId: 'ben-in-flat',
+    },
+  ] as const)('fails for a $kind too, and changes nothing', async (fields) => {
+    const { recordLoanOrSettlement, edit, transactions } = await setUp();
+    const { id } = await recordLoanOrSettlement.execute({
+      ...fields,
+      userId: 'ana',
+      amount: 5000,
+      groupId: 'flat',
+      accountId: undefined,
+      note: null,
+      happenedAt: undefined,
+      channel: 'telegram',
+      originChatId: undefined,
+    });
+
+    await expect(edit(id, { kind: fields.kind })).rejects.toThrow(NotBuilt);
 
     expect(transactions.allRevisions()).toHaveLength(1);
   });
