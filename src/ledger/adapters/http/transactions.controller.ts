@@ -17,6 +17,7 @@ import { transactionBody } from '../../application/transaction-body.js';
 import type { TransactionView } from '../../application/transaction-view.js';
 import type { ExpenseFields } from '../../domain/expense.js';
 import type { IncomeFields } from '../../domain/income.js';
+import type { LoanOrSettlementFields } from '../../domain/loan-and-settlement.js';
 import type { Split } from '../../domain/split.js';
 import type { TransactionFields } from '../../domain/transaction.js';
 import type { TransferFields } from '../../domain/transfer.js';
@@ -151,27 +152,10 @@ export class TransactionsController {
       case 'transfer':
         return this.recordTransfer.execute({ userId, ...transferFieldsOf(body) });
       case 'loan':
-        return this.recordLoanOrSettlement.execute({
-          kind: body.kind,
-          userId,
-          ...fieldsOf(body),
-          groupId: body.group_id,
-          lenderMemberId: body.lender_member_id,
-          borrowerMemberId: body.borrower_member_id,
-          accountId: body.account_id,
-          channel,
-          originChatId: body.origin_chat_id,
-        });
       case 'settlement':
         return this.recordLoanOrSettlement.execute({
-          kind: body.kind,
           userId,
-          ...fieldsOf(body),
-          groupId: body.group_id,
-          payerMemberId: body.payer_member_id,
-          payeeMemberId: body.payee_member_id,
-          balance: body.balance,
-          accountId: body.account_id,
+          ...loanOrSettlementFieldsOf(body),
           channel,
           originChatId: body.origin_chat_id,
         });
@@ -196,7 +180,7 @@ function editOf(body: TransactionRequest): TransactionEdit {
       return { kind: body.kind, ...expenseFieldsOf(body) };
     case 'loan':
     case 'settlement':
-      return { kind: body.kind };
+      return loanOrSettlementFieldsOf(body);
   }
 }
 
@@ -210,6 +194,27 @@ function expenseFieldsOf(body: ExpenseRequest): ExpenseFields {
     split: splitOf(body.split),
     merchant: storableText('merchant', body.merchant),
   };
+}
+
+function loanOrSettlementFieldsOf(body: LoanRequest | SettlementRequest): LoanOrSettlementFields {
+  const fields = { ...fieldsOf(body), groupId: body.group_id, accountId: body.account_id };
+  switch (body.kind) {
+    case 'loan':
+      return {
+        kind: body.kind,
+        ...fields,
+        lenderMemberId: body.lender_member_id,
+        borrowerMemberId: body.borrower_member_id,
+      };
+    case 'settlement':
+      return {
+        kind: body.kind,
+        ...fields,
+        payerMemberId: body.payer_member_id,
+        payeeMemberId: body.payee_member_id,
+        balance: body.balance,
+      };
+  }
 }
 
 function incomeFieldsOf(body: IncomeRequest): IncomeFields {

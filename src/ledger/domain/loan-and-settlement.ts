@@ -8,13 +8,9 @@ import {
   type PlacedPosting,
   type PlannedPosting,
 } from './planned-posting.js';
-import {
-  type GroupMember,
-  memberOf,
-  type OwnAccount,
-  type SeenGroup,
-  type Sender,
-} from './sender.js';
+import type { MovedMoney } from './recorded-transaction.js';
+import { type GroupMember, memberOf, type SeenGroup, type Sender } from './sender.js';
+import { type SideAccount, sideAccount } from './side.js';
 import {
   fieldErrors,
   newTransaction,
@@ -25,15 +21,14 @@ import {
   type Seen,
   type Transaction,
   type TransactionFields,
-  unnamedSide,
 } from './transaction.js';
 
 /** The fields that a Loan and a Settlement share. */
 interface BetweenMembersFields extends TransactionFields {
   readonly groupId: Id;
   /**
-   * The sender's own Account for their side. Undefined for the Default Account, or for Untracked
-   * money when the sender has none (ADR 0012).
+   * The sender's own Account for their side. When it is undefined, `sideAccount` says which one the
+   * money moves on.
    */
   readonly accountId: Id | undefined;
 }
@@ -89,33 +84,40 @@ function movementOf(fields: LoanOrSettlementFields): Movement {
   }
 }
 
-/** What `checkLoanOrSettlement` found: who records it, and whom and what it names. */
+/** What `checkLoanOrSettlement` found: who sends it, and whom and what it names. */
 export interface CheckedLoanOrSettlement {
   readonly group: SeenGroup;
   /** The sender's own Member in the Group, who is on one side. */
-  readonly recordedBy: GroupMember;
-  /** The Member on the other side. */
-  readonly other: GroupMember;
-  /** Whether the money goes from the sender to the other Member, and not the other way. */
-  readonly senderGives: boolean;
-  /** The sender's Account on their side. */
-  readonly account: OwnAccount;
+  readonly ownMember: GroupMember;
+  /** Who gives the money. */
+  readonly from: CheckedSide;
+  /** Who gets it. */
+  readonly to: CheckedSide;
+}
+
+/** One of the two Members, and how to find the Account that the money leaves or enters. */
+export interface CheckedSide {
+  readonly member: GroupMember;
+  readonly account: SideAccount;
 }
 
 /**
  * Checks every rule on a Loan or a Settlement, and gives what it found. Throws a named error for a
  * Group or an Account that the sender can't see, for fields that break a rule, for a sender who is
  * neither of the two Members, and for a Closed Account, in this order.
+ *
+ * @param before On an edit, the money on each side of the current revision.
  */
 export function checkLoanOrSettlement(
   fields: LoanOrSettlementFields,
   sender: Sender,
   seen: Seen,
   now: Date,
+  before?: { readonly from: MovedMoney; readonly to: MovedMoney },
 ): CheckedLoanOrSettlement {
   const { from, to } = movementOf(fields);
   const { accountId } = fields;
-  const { group, ownMember: recordedBy } = ownGroup(seen, fields.groupId);
+  const { group, ownMember } = ownGroup(seen, fields.groupId);
   const named = accountId === undefined ? undefined : ownAccount(sender, accountId);
 
   const errors = fieldErrors(fields, now);
@@ -131,34 +133,24 @@ export function checkLoanOrSettlement(
   // With no Default Account, their side is Untracked money. But the sender can't name it.
   if (named?.isUntracked) errors.push({ field: 'account_id', code: 'account_is_untracked' });
   refuseInvalid(errors);
-  const senderGives = from.memberId === recordedBy.id;
-  if (!senderGives && to.memberId !== recordedBy.id) throw new NotPermitted();
+  if (![from.memberId, to.memberId].includes(ownMember.id)) throw new NotPermitted();
   if (named?.isClosed) throw new AccountClosed();
-  return {
-    group,
-    recordedBy,
-    other: memberOf(group, senderGives ? to.memberId : from.memberId),
-    senderGives,
-    account: named ?? unnamedSide(sender),
+  const sideOf = ({ memberId }: NamedMember, sideBefore: MovedMoney | undefined): CheckedSide => {
+    const member = memberOf(group, memberId);
+    return { member, account: sideAccount(member, { sender, ownMember, named }, sideBefore) };
   };
+  return { group, ownMember, from: sideOf(from, before?.from), to: sideOf(to, before?.to) };
 }
 
-/** One of the two Members, with the Account that the money leaves or enters. */
+/** The two sides by which way the money goes, each with the Account that `accountOnSide` found. */
+export interface Sides {
+  readonly from: Side;
+  readonly to: Side;
+}
+
 interface Side {
   readonly member: GroupMember;
   readonly account: AccountToPostOn;
-}
-
-/** The two sides by which way the money goes. */
-function sidesOf(
-  { recordedBy, other, senderGives, account }: CheckedLoanOrSettlement,
-  othersMoney: AccountToPostOn,
-): { from: Side; to: Side } {
-  const [own, others] = [
-    { member: recordedBy, account },
-    { member: other, account: othersMoney },
-  ];
-  return senderGives ? { from: own, to: others } : { from: others, to: own };
 }
 
 /**
@@ -170,16 +162,12 @@ function sidesOf(
  *
  * So each person's sum to zero in their own Book. None is on a Category total, because neither kind
  * is spending.
- *
- * @param othersMoney The other Member's Untracked money.
  */
 export function loanOrSettlementPostings(
   fields: LoanOrSettlementFields,
-  checked: CheckedLoanOrSettlement,
-  othersMoney: AccountToPostOn,
+  { from, to }: Sides,
 ): PlannedPosting[] {
   const { amount } = fields;
-  const { from, to } = sidesOf(checked, othersMoney);
   return [
     {
       owner: bookOwnerOf(from.member),
@@ -198,15 +186,11 @@ export function loanOrSettlementPostings(
 /**
  * The Users who are a Party of a Loan or a Settlement: the one or two on its sides. Neither has a
  * Share, because only an Expense has a Split.
- *
- * @param othersMoney As in `loanOrSettlementPostings`.
  */
 export function loanOrSettlementParties(
   { amount }: LoanOrSettlementFields,
-  checked: CheckedLoanOrSettlement,
-  othersMoney: AccountToPostOn,
+  { from, to }: Sides,
 ): UserParty[] {
-  const { from, to } = sidesOf(checked, othersMoney);
   return [
     { ...from, direction: 'paid' as const },
     { ...to, direction: 'received' as const },
@@ -226,7 +210,7 @@ export function loanOrSettlementParties(
 /** A Loan or a Settlement at revision 1, with the Postings `loanOrSettlementPostings` planned. */
 export function newLoanOrSettlement(
   fields: LoanOrSettlementFields,
-  { group, recordedBy }: CheckedLoanOrSettlement,
+  { group, ownMember }: CheckedLoanOrSettlement,
   recorded: { postings: readonly PlacedPosting[] } & RecordingTime,
   newId: () => Id,
 ): Transaction {
@@ -234,7 +218,7 @@ export function newLoanOrSettlement(
     {
       kind: fields.kind,
       groupId: group.id,
-      recordedByMemberId: recordedBy.id,
+      recordedByMemberId: ownMember.id,
       categoryId: null,
       merchant: null,
       split: null,

@@ -6,7 +6,6 @@ import { RecordTransfer } from '../../src/ledger/application/record-transfer.js'
 import type { ExpenseFields } from '../../src/ledger/domain/expense.js';
 import type { IncomeFields } from '../../src/ledger/domain/income.js';
 import type { TransferFields } from '../../src/ledger/domain/transfer.js';
-import { NotBuilt } from '../../src/shared/not-built.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../src/shared/refusals.js';
 import { sumsIn } from '../support/postings-by-book.js';
 import { refusalOf } from '../support/refusals.js';
@@ -439,13 +438,27 @@ describe('an edit that is refused', () => {
     await expect(
       edit(transfer, { kind: 'income', ...INCOME, accountId: 'old' }),
     ).rejects.toMatchObject({ name: 'ValidationFailed', errors });
+    const between = {
+      amount: 100,
+      groupId: 'no-group',
+      accountId: undefined,
+      note: null,
+      happenedAt: undefined,
+    };
+    const [one, other] = ['no-member', 'nobody'];
     const others = [
       { kind: 'expense', ...EXPENSE, groupId: 'no-group' },
-      { kind: 'loan' },
-      { kind: 'settlement' },
+      { kind: 'loan', ...between, lenderMemberId: one, borrowerMemberId: other },
+      {
+        kind: 'settlement',
+        ...between,
+        payerMemberId: one,
+        payeeMemberId: other,
+        balance: 'shared',
+      },
     ] as const;
-    for (const other of others) {
-      await expect(edit(income, other)).rejects.toMatchObject({
+    for (const sent of others) {
+      await expect(edit(income, sent)).rejects.toMatchObject({
         name: 'ValidationFailed',
         errors,
       });
@@ -511,36 +524,6 @@ describe('an edit that is refused', () => {
     await expect(editTransfer(id, unknown)).rejects.toThrow(NotFound);
     await expect(editTransfer(id, { ...closed, ...invalid })).rejects.toThrow(ValidationFailed);
     await expect(editTransfer(id, closed)).rejects.toThrow(AccountClosed);
-
-    expect(transactions.allRevisions()).toHaveLength(1);
-  });
-});
-
-// The backend never acts as if this worked.
-describe('editing a Loan or a Settlement, which is not built yet', () => {
-  it.each([
-    { kind: 'loan', lenderMemberId: 'ana-in-flat', borrowerMemberId: 'ben-in-flat' },
-    {
-      kind: 'settlement',
-      balance: 'shared',
-      payerMemberId: 'ana-in-flat',
-      payeeMemberId: 'ben-in-flat',
-    },
-  ] as const)('fails for a $kind, and changes nothing', async (fields) => {
-    const { recordLoanOrSettlement, edit, transactions } = await setUp();
-    const { id } = await recordLoanOrSettlement.execute({
-      ...fields,
-      userId: 'ana',
-      amount: 5000,
-      groupId: 'flat',
-      accountId: undefined,
-      note: null,
-      happenedAt: undefined,
-      channel: 'telegram',
-      originChatId: undefined,
-    });
-
-    await expect(edit(id, { kind: fields.kind })).rejects.toThrow(NotBuilt);
 
     expect(transactions.allRevisions()).toHaveLength(1);
   });

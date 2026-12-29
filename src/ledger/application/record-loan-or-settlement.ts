@@ -14,13 +14,13 @@ import {
   newLoanOrSettlement,
 } from '../domain/loan-and-settlement.js';
 import { isLinkedChat } from '../domain/sender.js';
+import { accountsOnSides } from './account-on-side.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { GetTransaction } from './get-transaction.js';
 import { NotifyParties } from './notify-parties.js';
 import { placePostings } from './place-postings.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
 import type { TransactionView } from './transaction-view.js';
-import { untrackedMoneyOf } from './untracked-money-of.js';
 
 export type RecordLoanOrSettlementRequest = LoanOrSettlementFields & {
   readonly userId: Id;
@@ -60,11 +60,11 @@ export class RecordLoanOrSettlement {
       const groups = await this.groups.currentGroupsOf(userId);
       const now = this.clock.now();
       const checked = checkLoanOrSettlement(fields, sender, { userId, groups }, now);
-      const othersMoney = await untrackedMoneyOf(this.users, checked.other);
+      const sides = await accountsOnSides(this.users, checked);
 
       const postings = await placePostings(
         this.books,
-        loanOrSettlementPostings(fields, checked, othersMoney),
+        loanOrSettlementPostings(fields, sides),
         this.newId,
       );
       const recorded = newLoanOrSettlement(
@@ -79,7 +79,7 @@ export class RecordLoanOrSettlement {
         userId,
         channel,
         isInLinkedChat: isLinkedChat(checked.group, { channel, chatId: originChatId }),
-        parties: loanOrSettlementParties(fields, checked, othersMoney),
+        parties: loanOrSettlementParties(fields, sides),
       });
       return this.getTransaction.execute({ userId, transactionId: recorded.id });
     });
