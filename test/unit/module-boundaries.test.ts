@@ -136,6 +136,55 @@ describe('an import from another module', () => {
   });
 });
 
+// Statistics may read the ledger's tables, but the code of the other modules is as closed to it as to
+// any module.
+describe('the statistics module', () => {
+  it.each([
+    ["the ledger's domain", 'src/statistics/application/fixture.ts', '../../ledger/domain/book.js'],
+    [
+      "the ledger's adapters",
+      'src/statistics/adapters/fixture.ts',
+      '../../ledger/adapters/kysely-account-balances.js',
+    ],
+    [
+      "the groups module's repository",
+      'src/statistics/application/fixture.ts',
+      '../../groups/application/group-repository.js',
+    ],
+  ])('fails lint when it reaches %s', async (_target, path, target) => {
+    const errors = await boundaryErrors({ path, code: `import { x } from '${target}';` });
+
+    expect(errors).toEqual([expect.stringContaining('only through its front desk')]);
+  });
+
+  it('fails lint when an adapter of it calls a front desk', async () => {
+    const errors = await boundaryErrors({
+      path: 'src/statistics/adapters/http/fixture.ts',
+      code: "import { GroupsFrontDesk } from '../../../groups/application/front-desk.js';",
+    });
+
+    expect(errors).toEqual([expect.stringContaining('Only the application layer may call')]);
+  });
+
+  it('fails lint when another module reaches its query', async () => {
+    const errors = await boundaryErrors({
+      path: 'src/ledger/application/fixture.ts',
+      code: "import { DEBTS } from '../../statistics/application/debts.js';",
+    });
+
+    expect(errors).toEqual([expect.stringContaining('only through its front desk')]);
+  });
+
+  it('passes when its application layer calls the groups front desk', async () => {
+    const errors = await boundaryErrors({
+      path: 'src/statistics/application/fixture.ts',
+      code: "import { GroupsFrontDesk } from '../../groups/application/front-desk.js';",
+    });
+
+    expect(errors).toEqual([]);
+  });
+});
+
 // Outside the modules sit the app's wiring, the HTTP edge, and the shared folder. Each may use a
 // module only through its Nest module, to wire it in, or its front desk, to call it.
 describe('an import into a module from outside the modules', () => {
