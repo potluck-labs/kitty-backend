@@ -232,4 +232,42 @@ describe('reading a Transaction after a write', () => {
 
     expect(read).toMatchObject({ revision: 2, note: 'salary', account: { id: cash } });
   });
+
+  it('gives the new revision of an edited Expense, also from before the opening', async () => {
+    const { actor, cash, trip, me, ben } = await setUp();
+    const expense = {
+      kind: 'expense',
+      amount: 1000,
+      group_id: trip.groupId,
+      category_id: trip.categoryId,
+      payer_member_id: ben,
+      split: { kind: 'equal', member_ids: [me, ben, trip.dad] },
+    };
+    const edited = {
+      ...expense,
+      amount: 900,
+      payer_member_id: me,
+      account_id: cash,
+      split: { kind: 'equal', member_ids: [trip.dad, me] },
+      merchant: 'lidl',
+    };
+    const before = { happened_at: '2026-11-20T14:00:00Z' };
+
+    for (const [body, editedBody, myAccount] of [
+      [expense, edited, { id: cash }],
+      [expense, { ...edited, ...before }, { id: cash }],
+      [{ ...edited, ...before }, { ...expense, amount: 900, merchant: 'lidl' }, null],
+    ] as const) {
+      const read = await editAndRead(actor, body, editedBody);
+
+      expect(read).toMatchObject({
+        revision: 2,
+        amount: 900,
+        merchant: 'lidl',
+        payer: { id: editedBody.payer_member_id },
+        my_account: myAccount,
+        split: editedBody.split,
+      });
+    }
+  });
 });

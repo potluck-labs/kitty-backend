@@ -1,6 +1,8 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { GroupsFrontDesk } from '../../../src/groups/application/front-desk.js';
+import { RecordExpense } from '../../../src/ledger/application/record-expense.js';
 import { RecordIncome } from '../../../src/ledger/application/record-income.js';
 import { RecordTransfer } from '../../../src/ledger/application/record-transfer.js';
 import type { Id } from '../../../src/shared/ids.js';
@@ -10,6 +12,7 @@ import { headersFor, newActor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
 import type { Backend } from '../../support/backend.js';
+import { groupWithDad } from '../../support/groups.js';
 import { withNoticeVersion2 } from '../../support/notices.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
 
@@ -93,6 +96,150 @@ describe('PUT /v1/transactions/{transaction_id}', () => {
       },
     };
   }
+
+  /**
+   * Ana and Ben, each with a Bank, and Cara in the Group Trip, and an Expense of 3690 that Ana paid
+   * from hers and shares with Ben. `body` sends it again as it is.
+   */
+  async function trip() {
+    const [one, ben, cara] = [await ana(), await ana(), await signedUpActor(app)];
+    const { groupId, categoryId, memberOf } = await groupWithDad(get, [
+      one.userId,
+      { userId: ben.userId, firstName: 'Ben' },
+      { userId: cara.userId, firstName: 'Cara' },
+    ]);
+    const [anaInTrip, benInTrip] = [memberOf(one.userId), memberOf(ben.userId)];
+    const split = { kind: 'equal' as const, member_ids: [anaInTrip, benInTrip] };
+    const { id } = await get(RecordExpense).execute({
+      userId: one.userId,
+      amount: 3690,
+      groupId,
+      categoryId,
+      payerMemberId: anaInTrip,
+      accountId: undefined,
+      split,
+      merchant: 'lidl',
+      note: null,
+      happenedAt: undefined,
+      channel: 'telegram',
+      originChatId: undefined,
+    });
+    const body = {
+      kind: 'expense',
+      amount: 3690,
+      group_id: groupId,
+      category_id: categoryId,
+      payer_member_id: anaInTrip,
+      split,
+      merchant: 'lidl',
+    };
+    return { ana: one, ben, cara, anaInTrip, benInTrip, id, body };
+  }
+
+  it('edits an Expense that another Member paid with 200, and shows no Account of theirs', async () => {
+    const { ben, anaInTrip, benInTrip, id, body } = await trip();
+    const split = {
+      kind: 'exact',
+      shares: [
+        { member_id: benInTrip, amount: 1000 },
+        { member_id: anaInTrip, amount: 2960 },
+      ],
+    };
+
+    const response = await put(
+      ben.actor,
+      id,
+      { ...body, amount: 3960, split, merchant: 'aldi', note: 'team lunch' },
+      { ifMatch: '"1"' },
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.etag).toBe('"2"');
+    expect(response.body).toEqual({
+      id,
+      kind: 'expense',
+      revision: 2,
+      group: { id: body.group_id, name: 'Trip' },
+      recorded_by: { id: anaInTrip, name: 'Ana' },
+      recorded_at: NOW,
+      happened_at: NOW,
+      happened_on: '2026-11-20',
+      amount: 3960,
+      note: 'team lunch',
+      category: { id: body.category_id, name: 'Groceries' },
+      payer: { id: anaInTrip, name: 'Ana' },
+      merchant: 'aldi',
+      split,
+      shares: [
+        { member: { id: benInTrip, name: 'Ben' }, amount: 1000 },
+        { member: { id: anaInTrip, name: 'Ana' }, amount: 2960 },
+      ],
+      my_account: null,
+      can_change: true,
+      deleted_at: null,
+    });
+  });
+
+  it('refuses a Member who was never on the Expense with 403 not_permitted', async () => {
+    const { cara, id, body } = await trip();
+
+    const response = await put(cara.actor, id, body, { ifMatch: '"1"' });
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({ status: 403, code: 'not_permitted' });
+  });
+
+  it('refuses anyone outside the Group of an Expense with 404 not_found', async () => {
+    const [{ id, body }, other] = [await trip(), await signedUpActor(app)];
+
+    const response = await put(other.actor, id, body, { ifMatch: '"1"' });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({ status: 404, code: 'not_found' });
+  });
+
+  it('refuses another Group with 422 validation_failed and only group_changed', async () => {
+    const [{ ana: one, ben, id, body }, others] = [await trip(), await trip()];
+    const own = (await get(GroupsFrontDesk).currentGroupsOf(ben.userId)).find(
+      ({ isPersonal }) => isPersonal,
+    );
+
+    for (const [actor, groupId] of [
+      [ben.actor, own?.id],
+      [ben.actor, others.body.group_id],
+      [one.actor, NO_ID],
+    ] as const) {
+      const response = await put(
+        actor,
+        id,
+        { ...body, group_id: groupId, amount: 0, category_id: NO_ID },
+        { ifMatch: '"1"' },
+      );
+
+      expect(response.status).toBe(422);
+      expect((response.body as { errors: unknown }).errors).toEqual([
+        { field: 'group_id', code: 'group_changed' },
+      ]);
+      expect(response.body).toMatchObject({ status: 422, code: 'validation_failed' });
+    }
+  });
+
+  it('refuses an Account from a sender who is not the Payer with 422 sender_has_no_side', async () => {
+    const { ben, id, body } = await trip();
+
+    const response = await put(
+      ben.actor,
+      id,
+      { ...body, account_id: ben.bank },
+      { ifMatch: '"1"' },
+    );
+
+    expect(response.status).toBe(422);
+    expect((response.body as { errors: unknown }).errors).toEqual([
+      { field: 'account_id', code: 'sender_has_no_side' },
+    ]);
+    expect(response.body).toMatchObject({ status: 422, code: 'validation_failed' });
+  });
 
   it('edits a Transfer with 200 and the ETag of revision 2', async () => {
     const { actor, bank, cash, transfer } = await ana();
