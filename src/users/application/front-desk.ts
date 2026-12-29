@@ -55,9 +55,7 @@ export class UsersFrontDesk {
    * a User who isn't the sender (ADR 0012), so it holds no one. `lockSender` gives the sender's.
    */
   async untrackedMoneyIdOf(userId: Id): Promise<Id> {
-    const user = await this.users.findById(userId);
-    if (user === undefined) throw new Error('No User has this id.');
-    return user.untrackedMoneyId;
+    return (await this.userWith(userId)).untrackedMoneyId;
   }
 
   /**
@@ -65,9 +63,7 @@ export class UsersFrontDesk {
    * accepted the one in force.
    */
   async noticeToAccept(userId: Id): Promise<number | undefined> {
-    const user = await this.users.findById(userId);
-    if (user === undefined) throw new Error('No User has this id.');
-    return noticeToAccept(user, this.notices);
+    return noticeToAccept(await this.userWith(userId), this.notices);
   }
 
   /**
@@ -117,9 +113,14 @@ export class UsersFrontDesk {
    * else.
    */
   async accountsOf(userId: Id): Promise<OwnAccount[]> {
-    const user = await this.users.findById(userId);
+    return ownAccounts(await this.userWith(userId));
+  }
+
+  /** The User with this id, who must exist. It holds no one. */
+  private async userWith(id: Id): Promise<User> {
+    const user = await this.users.findById(id);
     if (user === undefined) throw new Error('No User has this id.');
-    return ownAccounts(user);
+    return user;
   }
 }
 

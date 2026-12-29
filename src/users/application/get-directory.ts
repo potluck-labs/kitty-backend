@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { type CurrentGroup, GroupsFrontDesk } from '../../groups/application/front-desk.js';
 import { LedgerFrontDesk } from '../../ledger/application/front-desk.js';
-import type { Channel } from '../../shared/channel.js';
+import { type Channel, isSameChannel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { findActingUser } from './acting-user.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
@@ -88,13 +88,11 @@ export class GetDirectory {
     group: CurrentGroup,
     asked: { userId: Id; channel: Channel; usernames: ReadonlyMap<Id, string> },
   ): Promise<DirectoryGroup> {
-    // A string, because the lint rule sees that the only Channel always equals itself.
-    const wantedChannel: string = asked.channel;
     return {
       id: group.id,
       name: group.name,
       isPersonal: group.isPersonal,
-      hasChat: group.chats.some(({ channel }) => channel === wantedChannel),
+      hasChat: group.chats.some(({ channel }) => isSameChannel(channel, asked.channel)),
       members: group.members.map((member) => ({
         id: member.id,
         name: member.name,

@@ -30,7 +30,7 @@ import type {
   RenewalRequest,
 } from '../../src/notifications/application/notification-outbox.js';
 import type { AckResult, Notification } from '../../src/notifications/domain/notification.js';
-import type { Channel } from '../../src/shared/channel.js';
+import { type Channel, isSameChannel } from '../../src/shared/channel.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
 import type { Random } from '../../src/shared/random.js';
@@ -166,13 +166,11 @@ export class InMemoryUsers implements UserRepository {
   }
 
   usernamesOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
-    // A string, because the lint rule sees that the only Channel always equals itself.
-    const wanted: string = channel;
     const usernames = new Map<Id, string>();
     for (const { id, channelIdentities } of this.users.values()) {
       if (!userIds.includes(id)) continue;
       for (const identity of channelIdentities) {
-        if (identity.channel === wanted && identity.username !== null) {
+        if (isSameChannel(identity.channel, channel) && identity.username !== null) {
           usernames.set(id, identity.username);
         }
       }
@@ -181,15 +179,13 @@ export class InMemoryUsers implements UserRepository {
   }
 
   channelUserIdsOf(userIds: readonly Id[], channel: Channel): Promise<Map<Id, string>> {
-    // A string, as in `usernamesOf`.
-    const wanted: string = channel;
     return Promise.resolve(
       new Map(
         [...this.users.values()]
           .filter(({ id }) => userIds.includes(id))
           .flatMap(({ id, channelIdentities }) =>
             channelIdentities
-              .filter((identity) => identity.channel === wanted)
+              .filter((identity) => isSameChannel(identity.channel, channel))
               .map((identity) => [id, identity.channelUserId]),
           ),
       ),
@@ -389,10 +385,8 @@ export class InMemoryOutbox implements NotificationOutbox {
   }
 
   lease({ channel, limit, now, leasedUntil }: LeaseRequest): Promise<Notification[]> {
-    // A string, because the lint rule sees that the only Channel always equals itself.
-    const wanted: string = channel;
     const leased = this.notifications
-      .filter((notification) => notification.channel === wanted)
+      .filter((notification) => isSameChannel(notification.channel, channel))
       .filter(({ id }) => !this.acks.has(id))
       .filter(({ id }) => (this.leasedUntil.get(id) ?? now) <= now)
       .sort(byId)
@@ -402,9 +396,8 @@ export class InMemoryOutbox implements NotificationOutbox {
   }
 
   renew({ channel, ids, now, leasedUntil }: RenewalRequest): Promise<ReadonlySet<Id>> {
-    const wanted: string = channel;
     const renewed = this.notifications
-      .filter((notification) => notification.channel === wanted)
+      .filter((notification) => isSameChannel(notification.channel, channel))
       .filter(({ id }) => ids.includes(id) && !this.acks.has(id))
       .filter(({ id }) => {
         const until = this.leasedUntil.get(id);
@@ -416,21 +409,19 @@ export class InMemoryOutbox implements NotificationOutbox {
   }
 
   ack({ channel, results, now }: AckBatch): Promise<void> {
-    const wanted: string = channel;
     for (const notification of this.notifications) {
       const result = results.get(notification.id);
-      if (result === undefined || notification.channel !== wanted) continue;
+      if (result === undefined || !isSameChannel(notification.channel, channel)) continue;
       if (!this.acks.has(notification.id)) this.acks.set(notification.id, { result, ackedAt: now });
     }
     return Promise.resolve();
   }
 
   moveToNewChatId({ channel, oldChatId, newChatId }: ChatMove): Promise<void> {
-    const wanted: string = channel;
     this.notifications = this.notifications.map((notification) => {
       const { id, recipient } = notification;
       const moves =
-        notification.channel === wanted &&
+        isSameChannel(notification.channel, channel) &&
         !this.acks.has(id) &&
         recipient.kind === 'group' &&
         recipient.externalChatId === oldChatId;

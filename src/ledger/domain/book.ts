@@ -66,6 +66,11 @@ export function newBook(owner: BookOwner, newId: () => Id): Book {
   };
 }
 
+/** The same as `newBook`, for a User. */
+export function newUserBook(userId: Id, newId: () => Id): Book {
+  return newBook({ kind: 'user', id: userId }, newId);
+}
+
 /** Who the Book of this Member belongs to: the User behind it, or else the Member itself. */
 export function bookOwnerOf({ id, userId }: { id: Id; userId: Id | null }): BookOwner {
   return userId === null ? { kind: 'placeholder_member', id } : { kind: 'user', id: userId };

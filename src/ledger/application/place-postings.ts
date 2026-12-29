@@ -1,3 +1,4 @@
+import { byKey } from '../../shared/by-key.js';
 import type { Id } from '../../shared/ids.js';
 import { type Book, newBook } from '../domain/book.js';
 import type {
@@ -22,14 +23,14 @@ export async function placePostings(
   newId: () => Id,
 ): Promise<PlacedPosting[]> {
   const bookByOwner = new Map<Id, Book>();
-  for (const { owner } of planned.toSorted(by(({ owner }) => owner.id))) {
+  for (const { owner } of planned.toSorted(byKey(({ owner }) => owner.id))) {
     if (bookByOwner.has(owner.id)) continue;
     // Its id can be another one than the new Book's, so nothing may be sorted by a Book's id.
     bookByOwner.set(owner.id, await books.addIfMissing(newBook(owner, newId)));
   }
 
   const placed = new Map<PlannedPosting, PlacedPosting>();
-  for (const posting of planned.toSorted(by(({ owner, on }) => `${owner.id} ${keyOf(on)}`))) {
+  for (const posting of planned.toSorted(byKey(({ owner, on }) => `${owner.id} ${keyOf(on)}`))) {
     const { owner, on, amount } = posting;
     const book = found(bookByOwner.get(owner.id));
     placed.set(posting, {
@@ -84,15 +85,6 @@ function keyOf(on: PlannedLedgerAccount): string {
     case 'loan':
       return `${on.kind} ${on.otherMemberId}`;
   }
-}
-
-/** Sorts by the code units of a key, which no locale changes. */
-function by<T>(keyOf: (item: T) => string): (a: T, b: T) => number {
-  return (a, b) => {
-    const [first, second] = [keyOf(a), keyOf(b)];
-    if (first === second) return 0;
-    return first < second ? -1 : 1;
-  };
 }
 
 /** What a map holds for a key that was put in above. */

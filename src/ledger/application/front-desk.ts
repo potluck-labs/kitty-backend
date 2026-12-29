@@ -7,7 +7,7 @@ import {
   type NewAccountOpening,
   openAccount,
 } from '../domain/account-opening.js';
-import { newBook } from '../domain/book.js';
+import { newUserBook } from '../domain/book.js';
 import { defaultCategories } from '../domain/category.js';
 import { ACCOUNT_BALANCES, type AccountBalances, type AccountSums } from './account-balances.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
@@ -55,7 +55,7 @@ export class LedgerFrontDesk {
    * Book for a User who has none yet. Run it in the unit of work that saves the Account.
    */
   async openAccount({ userId, ...opening }: OpenAccountRequest): Promise<void> {
-    const book = await this.books.addIfMissing(newBook({ kind: 'user', id: userId }, this.newId));
+    const book = await this.books.addIfMissing(newUserBook(userId, this.newId));
     await this.books.addOpening(openAccount(book, opening, this.newId));
   }
 

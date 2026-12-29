@@ -4,7 +4,7 @@ import { type Id, newId } from '../../shared/ids.js';
 import { RANDOM, type Random } from '../../shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { newBook } from '../domain/book.js';
+import { newUserBook } from '../domain/book.js';
 import type { LedgerSide } from '../domain/posting.js';
 import type { OwnAccount } from '../domain/sender.js';
 import { checkTransfer, newTransfer, type TransferFields } from '../domain/transfer.js';
@@ -36,7 +36,7 @@ export class RecordTransfer {
       const now = this.clock.now();
       const accounts = checkTransfer(fields, sender, now);
 
-      const book = await this.books.addIfMissing(newBook({ kind: 'user', id: userId }, this.newId));
+      const book = await this.books.addIfMissing(newUserBook(userId, this.newId));
       const transfer = newTransfer(
         fields,
         {

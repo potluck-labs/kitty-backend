@@ -1,4 +1,4 @@
-import type { Channel } from '../../shared/channel.js';
+import { type Channel, isSameChannel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 
 /**
@@ -76,7 +76,5 @@ export function isLinkedChat(
   { chats }: SeenGroup,
   { channel, chatId }: { channel: Channel; chatId: string | undefined },
 ): boolean {
-  // A string, because the lint rule sees that the only Channel always equals itself.
-  const wanted: string = channel;
-  return chats.some((chat) => chat.channel === wanted && chat.chatId === chatId);
+  return chats.some((chat) => isSameChannel(chat.channel, channel) && chat.chatId === chatId);
 }
