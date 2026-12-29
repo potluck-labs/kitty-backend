@@ -1,9 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import {
-  EditTransaction,
-  type EditTransactionRequest,
-} from '../../src/ledger/application/edit-transaction.js';
+import type { EditTransactionRequest } from '../../src/ledger/application/edit-transaction.js';
 import { RecordIncome } from '../../src/ledger/application/record-income.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
 import type { ExpenseFields } from '../../src/ledger/domain/expense.js';
@@ -11,14 +8,11 @@ import type { IncomeFields } from '../../src/ledger/domain/income.js';
 import type { TransferFields } from '../../src/ledger/domain/transfer.js';
 import { NotBuilt } from '../../src/shared/not-built.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../src/shared/refusals.js';
-import type { User } from '../../src/users/domain/user.js';
-import { fixedClock } from '../support/fakes.js';
 import { sumsIn } from '../support/postings-by-book.js';
 import { refusalOf } from '../support/refusals.js';
-import { CASH_OPENED_AT, NOW, OPENED_AT, usersWhoRecord } from '../support/users-who-record.js';
+import { LATER, usersWhoEdit } from '../support/users-who-edit.js';
+import { CASH_OPENED_AT, NOW, OPENED_AT } from '../support/users-who-record.js';
 
-/** When the edits are sent, a day after the Transactions were recorded. */
-const LATER = new Date('2026-12-26T09:00:00.000Z');
 /** Before Cash opened, and Bank after it. */
 const BEFORE_BOTH = new Date('2026-10-01T09:00:00.000Z');
 /** After Cash opened, and before Bank did. */
@@ -55,42 +49,16 @@ const EXPENSE: ExpenseFields = {
   happenedAt: undefined,
 };
 
-/** The Users of `usersWhoRecord`, where Ana records an Income or a Transfer and edits it. */
+/** The Users of `usersWhoEdit`, where Ana records an Income or a Transfer and edits it. */
 async function setUp() {
-  const world = await usersWhoRecord();
-  const {
-    users,
-    groups,
-    categories,
-    books,
-    transactions,
-    getTransaction,
-    unitOfWork,
-    clock,
-    random,
-  } = world;
+  const world = await usersWhoEdit();
+  const { users, books, transactions, getTransaction, unitOfWork, clock, random } = world;
   const ownParts = [users, books, transactions, getTransaction, unitOfWork, clock, random] as const;
-  const editTransaction = new EditTransaction(
-    users,
-    groups,
-    categories,
-    books,
-    transactions,
-    getTransaction,
-    unitOfWork,
-    fixedClock(LATER),
-    random,
-  );
-  const change = async (changed: (ana: User) => Partial<User>) => {
-    const ana = await world.repositories.users.findById('ana');
-    if (ana === undefined) throw new Error('There is no Ana.');
-    await world.repositories.users.save({ ...ana, ...changed(ana) });
-  };
   const edit = (
     transactionId: string,
     sent: EditTransactionRequest['edit'],
     { userId = 'ana', revision = 1 } = {},
-  ) => editTransaction.execute({ userId, transactionId, revision, edit: sent });
+  ) => world.editTransaction.execute({ userId, transactionId, revision, edit: sent });
   return {
     ...world,
     recordIncome: async (fields: Partial<IncomeFields> = {}) =>
@@ -103,13 +71,8 @@ async function setUp() {
     editTransfer: (id: string, fields: Partial<TransferFields> = {}, revision = 1) =>
       edit(id, { kind: 'transfer', ...TRANSFER, ...fields }, { revision }),
     /** Closes one of Ana's Accounts, whatever its balance is. */
-    close: (accountId: string) =>
-      change(({ accounts }) => ({
-        accounts: accounts.map((account) =>
-          account.id === accountId ? { ...account, closedAt: NOW } : account,
-        ),
-      })),
-    moveTo: (timeZone: string) => change(() => ({ timeZone })),
+    close: (accountId: string) => world.close('ana', accountId),
+    moveTo: (timeZone: string) => world.change('ana', () => ({ timeZone })),
     balances: async () => {
       const sums = await world.ledger.balancesOf(['bank', 'cash']);
       return { bank: sums.get('bank')?.balance, cash: sums.get('cash')?.balance };

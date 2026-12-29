@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { EditTransaction } from '../../src/ledger/application/edit-transaction.js';
 import type { ExpenseFields } from '../../src/ledger/domain/expense.js';
 import { moneyOut } from '../../src/ledger/domain/recorded-transaction.js';
 import type { Split } from '../../src/ledger/domain/split.js';
@@ -10,18 +9,10 @@ import {
   NotPermitted,
   ValidationFailed,
 } from '../../src/shared/refusals.js';
-import type { User } from '../../src/users/domain/user.js';
-import { countingRandom, fixedClock } from '../support/fakes.js';
+import { countingRandom } from '../support/fakes.js';
 import { balanceSums, bookSums, sumsIn } from '../support/postings-by-book.js';
 import { refusalOf } from '../support/refusals.js';
-import { NOW, usersWhoRecord } from '../support/users-who-record.js';
-
-/** When the edits are sent, a day after the Expenses were recorded. */
-const LATER = new Date('2026-12-26T09:00:00.000Z');
-/** Before every Account opened. */
-const BEFORE_OPENING = new Date('2026-10-01T09:00:00.000Z');
-/** After every Account opened. */
-const AFTER_OPENING = new Date('2026-11-20T14:00:00.000Z');
+import { AFTER_OPENING, BEFORE_OPENING, LATER, usersWhoEdit } from '../support/users-who-edit.js';
 
 /** Ana pays 3690 from Bank, her Default Account, for herself, Ben, and Dan. */
 const EXPENSE: ExpenseFields = {
@@ -51,28 +42,11 @@ function cents() {
   return cent;
 }
 
-/** The Users of `usersWhoRecord`, who record Expenses and edit them. */
-async function setUp({ random }: { random?: Random } = {}) {
-  const world = await usersWhoRecord({ random });
-  const editTransaction = new EditTransaction(
-    world.users,
-    world.groups,
-    world.categories,
-    world.books,
-    world.transactions,
-    world.getTransaction,
-    world.unitOfWork,
-    fixedClock(LATER),
-    world.random,
-  );
-  const change = async (userId: string, changed: (user: User) => Partial<User>) => {
-    const user = await world.repositories.users.findById(userId);
-    if (user === undefined) throw new Error('There is no such User.');
-    await world.repositories.users.save({ ...user, ...changed(user) });
-  };
+/** The Users of `usersWhoEdit`, who record Expenses and edit them. */
+async function setUp(options?: { random: Random }) {
+  const world = await usersWhoEdit(options);
   return {
     ...world,
-    change,
     /** Records `EXPENSE` with these fields in place of its own, and gives its id. */
     record: async (fields: Partial<ExpenseFields> = {}, userId = 'ana') => {
       const { id } = await world.recordExpense.execute({
@@ -91,42 +65,20 @@ async function setUp({ random }: { random?: Random } = {}) {
       fields: Partial<ExpenseFields> = {},
       revision = 1,
     ) =>
-      editTransaction.execute({
+      world.editTransaction.execute({
         userId,
         transactionId,
         revision,
         edit: { kind: 'expense', ...EXPENSE, ...fields },
       }),
-    /** Opens this Account now for a User, whose Default Account it becomes. */
-    openAccount: async (userId: string, accountId: string, openingBalance: number) => {
-      const account = { id: accountId, name: accountId, nameKey: accountId, closedAt: null };
-      await change(userId, ({ accounts }) => ({
-        defaultAccountId: accountId,
-        accounts: [...accounts, { ...account, openedAt: LATER }],
-      }));
-      const openedOn = '2026-12-26';
-      await world.ledger.openAccount({ userId, accountId, openedOn, openingBalance });
-    },
-    /** Closes this Account, whatever its balance is. */
-    close: (userId: string, accountId: string) =>
-      change(userId, ({ accounts }) => ({
-        accounts: accounts.map((account) =>
-          account.id === accountId ? { ...account, closedAt: NOW } : account,
-        ),
-      })),
     /** The Account that the money leaves on the current revision. */
-    paidFrom: async (transactionId: string) => {
-      const expense = await world.transactions.findById(transactionId);
-      if (expense === undefined) throw new Error('There is no such Expense.');
-      return moneyOut(expense).accountId;
-    },
+    paidFrom: async (transactionId: string) =>
+      moneyOut(await world.current(transactionId)).accountId,
     /** How many Postings of the current revision are half of a correction, and don't cancel. */
     corrections: async (transactionId: string) =>
-      (await world.transactions.findById(transactionId))?.revision.postings.filter(
+      (await world.current(transactionId)).revision.postings.filter(
         ({ isCorrection }) => isCorrection,
       ).length,
-    balanceOf: async (accountId: string) =>
-      (await world.ledger.balancesOf([accountId])).get(accountId)?.balance,
   };
 }
 
