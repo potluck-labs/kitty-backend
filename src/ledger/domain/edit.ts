@@ -5,8 +5,8 @@ import type { TransactionPosting } from './posting.js';
 import type { RecordedTransaction } from './recorded-transaction.js';
 import {
   newPostings,
-  type RevisionInputs,
   type Revision,
+  type RevisionInputs,
   type TransactionFields,
 } from './transaction.js';
 

@@ -6,9 +6,9 @@ import { unnamedSide } from './transaction.js';
 
 /**
  * Which Account the money leaves or enters on one side. The domain can't look up another User's
- * Account, so this only says how to find it, and `accountOnSide` does that.
+ * Account, so this only says how to find it, and `findChosenAccount` does that.
  */
-export type SideAccount =
+export type AccountChoice =
   | { readonly kind: 'own'; readonly account: OwnAccount }
   /** The one that the current revision has on this side, whoever it belongs to. */
   | { readonly kind: 'kept'; readonly accountId: Id }
@@ -25,7 +25,7 @@ export interface OwnSide {
 }
 
 /**
- * Finds the Account for one side of the money. Call it for each side alone:
+ * Chooses the Account for one side of the money. Call it for each side alone:
  *
  * - The sender's own side goes on the Account they name.
  * - Else a side with the same person as before stays as it was, also on a Closed Account.
@@ -34,11 +34,11 @@ export interface OwnSide {
  *
  * @param before The money on the same side of the current revision. Undefined on a new Transaction.
  */
-export function sideAccount(
+export function chooseAccount(
   member: GroupMember,
   { sender, ownMember, named }: OwnSide,
   before: MovedMoney | undefined,
-): SideAccount {
+): AccountChoice {
   const isOwn = member.id === ownMember.id;
   if (isOwn && named !== undefined) return { kind: 'own', account: named };
   if (before !== undefined && before.ownerId === bookOwnerOf(member).id) {

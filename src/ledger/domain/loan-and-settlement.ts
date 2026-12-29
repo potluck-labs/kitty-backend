@@ -5,7 +5,7 @@ import type { UserParty } from './party.js';
 import { type AccountToPostOn, balancePostings, type PlannedPosting } from './planned-posting.js';
 import type { MovedMoney } from './recorded-transaction.js';
 import { type GroupMember, memberOf, type SeenGroup, type Sender } from './sender.js';
-import { type SideAccount, sideAccount } from './side.js';
+import { type AccountChoice, chooseAccount } from './side.js';
 import {
   fieldErrors,
   newTransaction,
@@ -22,8 +22,8 @@ import {
 interface BetweenMembersFields extends TransactionFields {
   readonly groupId: Id;
   /**
-   * The sender's own Account for their side. When it is undefined, `sideAccount` says which one the
-   * money moves on.
+   * The sender's own Account for their side. When it is undefined, `chooseAccount` says which one
+   * the money moves on.
    */
   readonly accountId: Id | undefined;
 }
@@ -93,7 +93,7 @@ export interface CheckedLoanOrSettlement {
 /** One of the two Members, and how to find the Account that the money leaves or enters. */
 export interface CheckedSide {
   readonly member: GroupMember;
-  readonly account: SideAccount;
+  readonly account: AccountChoice;
 }
 
 /**
@@ -132,12 +132,12 @@ export function checkLoanOrSettlement(
   if (named?.isClosed) throw new AccountClosed();
   const sideOf = ({ memberId }: NamedMember, sideBefore: MovedMoney | undefined): CheckedSide => {
     const member = memberOf(group, memberId);
-    return { member, account: sideAccount(member, { sender, ownMember, named }, sideBefore) };
+    return { member, account: chooseAccount(member, { sender, ownMember, named }, sideBefore) };
   };
   return { group, ownMember, from: sideOf(from, before?.from), to: sideOf(to, before?.to) };
 }
 
-/** The two sides by which way the money goes, each with the Account that `accountOnSide` found. */
+/** The two sides by which way the money goes, each with the Account from `findChosenAccount`. */
 export interface Sides {
   readonly from: Side;
   readonly to: Side;

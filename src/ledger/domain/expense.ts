@@ -7,7 +7,7 @@ import type { UserParty } from './party.js';
 import { type AccountToPostOn, balancePostings, type PlannedPosting } from './planned-posting.js';
 import { type MovedMoney, readExpense, type RecordedTransaction } from './recorded-transaction.js';
 import { type GroupMember, memberOf, type SeenGroup, type Sender } from './sender.js';
-import { type SideAccount, sideAccount } from './side.js';
+import { type AccountChoice, chooseAccount } from './side.js';
 import { computeShares, isSameSplit, type Share, type Split, splitErrorCode } from './split.js';
 import {
   fieldErrors,
@@ -26,7 +26,7 @@ export interface ExpenseFields extends TransactionFields {
   readonly categoryId: Id;
   /** The Payer. */
   readonly payerMemberId: Id;
-  /** The sender's own Account. When it is undefined, `sideAccount` says where the money leaves. */
+  /** The sender's own Account. Without it, `chooseAccount` says where the money leaves. */
   readonly accountId: Id | undefined;
   readonly split: Split;
   /** The Merchant, as typed. */
@@ -40,7 +40,7 @@ export interface CheckedExpense {
   /** The sender's own Member in the Group. */
   readonly ownMember: GroupMember;
   readonly payer: GroupMember;
-  readonly paidFrom: SideAccount;
+  readonly paidFrom: AccountChoice;
 }
 
 /**
@@ -89,7 +89,7 @@ export function checkExpense(
   refuseInvalid(errors);
   // The Default Account is never closed, and one that stays as it was may be.
   if (named?.isClosed) throw new AccountClosed();
-  const paidFrom = sideAccount(payer, { sender, ownMember, named }, paidBefore);
+  const paidFrom = chooseAccount(payer, { sender, ownMember, named }, paidBefore);
   return { group, category, ownMember, payer, paidFrom };
 }
 
@@ -132,7 +132,7 @@ function memberIdsOf({ members }: SeenGroup): Id[] {
  *
  * So each person's sum to zero in their own Book.
  *
- * @param paidFrom The Payer's Account, which `accountOnSide` found.
+ * @param paidFrom The Payer's Account, which `findChosenAccount` found.
  */
 export function expensePostings(
   { amount }: ExpenseFields,

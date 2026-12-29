@@ -14,8 +14,8 @@ import {
   newLoanOrSettlement,
 } from '../domain/loan-and-settlement.js';
 import { isLinkedChat } from '../domain/sender.js';
-import { accountsOnSides } from './account-on-side.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
+import { withChosenAccounts } from './find-chosen-account.js';
 import { GetTransaction } from './get-transaction.js';
 import { NotifyParties } from './notify-parties.js';
 import { placePostings } from './place-postings.js';
@@ -60,7 +60,7 @@ export class RecordLoanOrSettlement {
       const groups = await this.groups.currentGroupsOf(userId);
       const now = this.clock.now();
       const checked = checkLoanOrSettlement(fields, sender, { userId, groups }, now);
-      const sides = await accountsOnSides(this.users, checked);
+      const sides = await withChosenAccounts(this.users, checked);
 
       const postings = await placePostings(
         this.books,

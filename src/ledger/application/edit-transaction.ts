@@ -27,9 +27,9 @@ import { moneyIn, moneyOut, type RecordedTransaction } from '../domain/recorded-
 import type { Sender } from '../domain/sender.js';
 import type { Revision, Seen } from '../domain/transaction.js';
 import { checkTransfer, type TransferFields, transferPostings } from '../domain/transfer.js';
-import { accountOnSide, accountsOnSides } from './account-on-side.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
+import { findChosenAccount, withChosenAccounts } from './find-chosen-account.js';
 import { GetTransaction } from './get-transaction.js';
 import { type ChangeRequest, lockForChange } from './lock-for-change.js';
 import { NotifyParties } from './notify-parties.js';
@@ -153,7 +153,7 @@ export class EditTransaction {
     const seen = { userId, groups, category };
     const checked = checkExpense(fields, sender, seen, now, moneyOut(transaction));
     const shares = sharesAfterEdit(transaction, fields, checked, this.random);
-    const paidFrom = await accountOnSide(this.users, checked.payer, checked.paidFrom);
+    const paidFrom = await findChosenAccount(this.users, checked.payer, checked.paidFrom);
     const { categoryId, merchant, split } = fields;
     return {
       planned: expensePostings(fields, checked, shares, paidFrom),
@@ -171,7 +171,7 @@ export class EditTransaction {
     checkGroupStays(transaction, fields.groupId);
     const before = { from: moneyOut(transaction), to: moneyIn(transaction) };
     const checked = checkLoanOrSettlement(fields, sender, sender, sender.now, before);
-    const sides = await accountsOnSides(this.users, checked);
+    const sides = await withChosenAccounts(this.users, checked);
     return {
       planned: loanOrSettlementPostings(fields, sides),
       parties: loanOrSettlementParties(fields, sides),

@@ -15,9 +15,9 @@ import {
   sharesOf,
 } from '../domain/expense.js';
 import { isLinkedChat } from '../domain/sender.js';
-import { accountOnSide } from './account-on-side.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
+import { findChosenAccount } from './find-chosen-account.js';
 import { GetTransaction } from './get-transaction.js';
 import { NotifyParties } from './notify-parties.js';
 import { placePostings } from './place-postings.js';
@@ -70,7 +70,7 @@ export class RecordExpense {
         now,
       );
       const shares = sharesOf(fields, checked, this.random);
-      const paidFrom = await accountOnSide(this.users, checked.payer, checked.paidFrom);
+      const paidFrom = await findChosenAccount(this.users, checked.payer, checked.paidFrom);
 
       const postings = await placePostings(
         this.books,
