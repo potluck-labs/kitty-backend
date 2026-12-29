@@ -1,7 +1,12 @@
 import type { Id } from '../../shared/ids.js';
 import type { Category } from '../domain/category.js';
 import type { CheckedExpense } from '../domain/expense.js';
-import type { GroupMember, SenderAccount, SenderGroup } from '../domain/sender.js';
+import {
+  type GroupMember,
+  memberOf,
+  type SenderAccount,
+  type SenderGroup,
+} from '../domain/sender.js';
 import type { Share, Split } from '../domain/split.js';
 import type { Transaction } from '../domain/transaction.js';
 import type { TransferAccounts } from '../domain/transfer.js';
@@ -105,13 +110,6 @@ export function expenseView(
       amount: share.amount,
     })),
   };
-}
-
-/** The current Member with this id, whom a rule has already found in the Group. */
-function memberOf(group: SenderGroup, memberId: Id): GroupMember {
-  const member = group.members.find(({ id }) => id === memberId);
-  if (member === undefined) throw new Error('The Group has no such Member.');
-  return member;
 }
 
 /** What every kind shows, but for who recorded it. */

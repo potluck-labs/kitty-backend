@@ -12,6 +12,7 @@ import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import type { TransactionRepository } from '../../src/ledger/application/transaction-repository.js';
 import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
 import type {
+  BalanceLedgerAccount,
   Book,
   CategoryLedgerAccount,
   UntrackedMoneyLedgerAccount,
@@ -479,22 +480,25 @@ export class InMemoryCategories implements CategoryRepository {
 }
 
 export class InMemoryBooks implements BookRepository {
+  /** By the id of the User or the Placeholder Member they belong to. */
   private readonly books = new Map<Id, Book>();
   private readonly openings = new Map<Id, AccountOpening>();
   /** The Ledger account of each Account that has one, by Account id. */
-  private readonly ledgerAccounts = new Map<Id, Id>();
+  private readonly ledgerAccounts = new Map<Id, { readonly id: Id; readonly bookId: Id }>();
   private readonly categoryLedgerAccounts: CategoryLedgerAccount[] = [];
+  private readonly balanceLedgerAccounts: BalanceLedgerAccount[] = [];
 
   addIfMissing(book: Book): Promise<Book> {
-    const existing = this.books.get(book.userId);
+    const existing = this.books.get(book.owner.id);
     if (existing !== undefined) return Promise.resolve(structuredClone(existing));
-    this.books.set(book.userId, structuredClone(book));
+    this.books.set(book.owner.id, structuredClone(book));
     return Promise.resolve(book);
   }
 
   addOpening(opening: AccountOpening): Promise<void> {
     this.openings.set(opening.id, structuredClone(opening));
-    this.ledgerAccounts.set(opening.accountId, opening.ledgerAccountId);
+    const { ledgerAccountId: id, bookId } = opening;
+    this.ledgerAccounts.set(opening.accountId, { id, bookId });
     return Promise.resolve();
   }
 
@@ -513,18 +517,21 @@ export class InMemoryBooks implements BookRepository {
   }
 
   ledgerAccountOf(accountId: Id): Promise<Id> {
-    const id = this.ledgerAccounts.get(accountId);
-    if (id === undefined) return Promise.reject(new Error('The Account has no Ledger account.'));
-    return Promise.resolve(id);
+    const ledgerAccount = this.ledgerAccounts.get(accountId);
+    if (ledgerAccount === undefined) {
+      return Promise.reject(new Error('The Account has no Ledger account.'));
+    }
+    return Promise.resolve(ledgerAccount.id);
   }
 
   addUntrackedMoneyLedgerAccountIfMissing({
     id,
+    bookId,
     accountId,
   }: UntrackedMoneyLedgerAccount): Promise<Id> {
     const existing = this.ledgerAccounts.get(accountId);
-    if (existing !== undefined) return Promise.resolve(existing);
-    this.ledgerAccounts.set(accountId, id);
+    if (existing !== undefined) return Promise.resolve(existing.id);
+    this.ledgerAccounts.set(accountId, { id, bookId });
     return Promise.resolve(id);
   }
 
@@ -538,9 +545,21 @@ export class InMemoryBooks implements BookRepository {
     return Promise.resolve(ledgerAccount.id);
   }
 
-  /** A User's Book, so a test can check what is on its Ledger accounts. */
-  bookOf(userId: Id): Book | undefined {
-    return this.books.get(userId);
+  addBalanceLedgerAccountIfMissing(ledgerAccount: BalanceLedgerAccount): Promise<Id> {
+    const existing = this.balanceLedgerAccounts.find(
+      ({ bookId, otherMemberId, balance }) =>
+        bookId === ledgerAccount.bookId &&
+        otherMemberId === ledgerAccount.otherMemberId &&
+        balance === ledgerAccount.balance,
+    );
+    if (existing !== undefined) return Promise.resolve(existing.id);
+    this.balanceLedgerAccounts.push({ ...ledgerAccount });
+    return Promise.resolve(ledgerAccount.id);
+  }
+
+  /** The Book of a User or a Placeholder Member, so a test can check its Ledger accounts. */
+  bookOf(ownerId: Id): Book | undefined {
+    return this.books.get(ownerId);
   }
 
   /** The Ledger account of a User's Category total, so a test can check what is on it. */
@@ -551,6 +570,38 @@ export class InMemoryBooks implements BookRepository {
     )?.id;
   }
 
+  /**
+   * Whose Book a Ledger account is in, and what it holds, such as `account bank`, `shared
+   * ben-in-flat`, or `correction`.
+   */
+  describe(ledgerAccountId: Id): { ownerId: Id; holds: string } {
+    const named = [
+      ...[...this.ledgerAccounts].map(([accountId, own]) => ({
+        ...own,
+        holds: `account ${accountId}`,
+      })),
+      ...this.categoryLedgerAccounts.map((own) => ({
+        ...own,
+        holds: `category ${own.categoryId}`,
+      })),
+      ...this.balanceLedgerAccounts.map((own) => ({
+        ...own,
+        holds: `${own.balance} ${own.otherMemberId}`,
+      })),
+      ...[...this.books.values()].flatMap((book) => [
+        { id: book.openingBalanceLedgerAccountId, bookId: book.id, holds: 'opening_balance' },
+        { id: book.incomeLedgerAccountId, bookId: book.id, holds: 'income' },
+        { id: book.correctionLedgerAccountId, bookId: book.id, holds: 'correction' },
+      ]),
+    ].filter(({ id }) => id === ledgerAccountId);
+    const [found, ...others] = named;
+    const book = [...this.books.values()].find(({ id }) => id === found?.bookId);
+    if (found === undefined || others.length > 0 || book === undefined) {
+      throw new Error('Not exactly one Ledger account in a Book has this id.');
+    }
+    return { ownerId: book.owner.id, holds: found.holds };
+  }
+
   /** Every Account's opening, the oldest first. */
   allOpenings(): AccountOpening[] {
     return [...this.openings.values()];
@@ -558,7 +609,7 @@ export class InMemoryBooks implements BookRepository {
 
   /** The Ledger account of each Account that has one, by Account id. */
   allLedgerAccounts(): Map<Id, Id> {
-    return new Map(this.ledgerAccounts);
+    return new Map([...this.ledgerAccounts].map(([accountId, { id }]) => [accountId, id]));
   }
 }
 

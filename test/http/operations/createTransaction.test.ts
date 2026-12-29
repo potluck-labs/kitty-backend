@@ -14,6 +14,7 @@ import { GetDirectory } from '../../../src/users/application/get-directory.js';
 import { headersFor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
+import { groupWithDad } from '../../support/groups.js';
 import { uuidv7 } from '../../support/ids.js';
 import { withNoticeVersion2 } from '../../support/notices.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
@@ -273,6 +274,55 @@ describe('POST /v1/transactions', () => {
       split: { kind: 'equal', member_ids: [me] },
       shares: [{ member, amount: 450 }],
       my_account: { id: cash, name: 'Cash', is_untracked: false, is_closed: false },
+      can_change: true,
+      deleted_at: null,
+    });
+  });
+
+  it('records an Expense that three Members share, with the Payer and every Share', async () => {
+    const [{ actor, userId, bank }, ben] = [await ana(), await ana()];
+    const trip = await groupWithDad(
+      (token) => app.get(token, { strict: false }),
+      [userId, { userId: ben.userId, firstName: 'Ben' }],
+    );
+    const [anaInTrip, benInTrip] = [trip.memberOf(userId), trip.memberOf(ben.userId)];
+    const split = { kind: 'equal', member_ids: [anaInTrip, benInTrip, trip.dad] };
+
+    const response = await createTransaction(actor, {
+      kind: 'expense',
+      amount: 3690,
+      group_id: trip.groupId,
+      category_id: trip.categoryId,
+      payer_member_id: anaInTrip,
+      split,
+      happened_at: '2026-11-20T14:00:00Z',
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.headers.etag).toBe('"1"');
+    const payer = { id: anaInTrip, name: 'Ana' };
+    // The whole body, so it shows no Account but the sender's own.
+    expect(response.body).toEqual({
+      id: expect.any(String) as string,
+      kind: 'expense',
+      revision: 1,
+      group: { id: trip.groupId, name: 'Trip' },
+      recorded_by: payer,
+      recorded_at: NOW,
+      happened_at: '2026-11-20T14:00:00.000Z',
+      happened_on: '2026-11-20',
+      amount: 3690,
+      category: { id: trip.categoryId, name: 'Groceries' },
+      payer,
+      merchant: null,
+      note: null,
+      split,
+      shares: [
+        { member: payer, amount: 1230 },
+        { member: { id: benInTrip, name: 'Ben' }, amount: 1230 },
+        { member: { id: trip.dad, name: 'Dad' }, amount: 1230 },
+      ],
+      my_account: { id: bank, name: 'Bank', is_untracked: false, is_closed: false },
       can_change: true,
       deleted_at: null,
     });

@@ -1,12 +1,25 @@
 import { describe, expect, it } from 'vitest';
+import {
+  RecordExpense,
+  type RecordExpenseRequest,
+} from '../../src/ledger/application/record-expense.js';
+import type { Transaction } from '../../src/ledger/domain/transaction.js';
+import type { Id } from '../../src/shared/ids.js';
 import { NotBuilt } from '../../src/shared/not-built.js';
-import { RecordExpense } from '../../src/ledger/application/record-expense.js';
+import type { Random } from '../../src/shared/random.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../src/shared/refusals.js';
+import { countingRandom, type InMemoryBooks } from '../support/fakes.js';
 import { NOW, OPENED_AT, usersWhoRecord } from '../support/users-who-record.js';
 
-/** The Users of `usersWhoRecord`, with `record` for an Expense in a Personal Group. */
-async function setUp({ timeZone }: { timeZone?: string } = {}) {
-  const world = await usersWhoRecord({ timeZone });
+/**
+ * The Users of `usersWhoRecord`, with `record` for an Expense in a Personal Group, and
+ * `recordInTrip` for one in the Group `trip`.
+ */
+async function setUp({
+  timeZone,
+  random: givenRandom,
+}: { timeZone?: string; random?: Random } = {}) {
+  const world = await usersWhoRecord({ timeZone, random: givenRandom });
   const { users, groups, categories, books, transactions, unitOfWork, clock, random } = world;
   const recordExpense = new RecordExpense(
     users,
@@ -23,8 +36,8 @@ async function setUp({ timeZone }: { timeZone?: string } = {}) {
    * these fields in place of the usual ones.
    */
   const recordBy = (
-    userId: 'ana' | 'cleo',
-    fields: Partial<Parameters<RecordExpense['execute']>[0]> = {},
+    userId: 'ana' | 'ben' | 'cleo' | 'dan',
+    fields: Partial<RecordExpenseRequest> = {},
   ) =>
     recordExpense.execute({
       userId,
@@ -39,10 +52,59 @@ async function setUp({ timeZone }: { timeZone?: string } = {}) {
       happenedAt: undefined,
       ...fields,
     });
+  /** This User pays an Expense on Groceries in the Group `trip`. */
+  const recordInTrip = (
+    userId: 'ana' | 'ben' | 'dan',
+    fields: Pick<RecordExpenseRequest, 'amount' | 'split'> & Partial<RecordExpenseRequest>,
+  ) =>
+    recordBy(userId, {
+      groupId: 'trip',
+      categoryId: 'trip-groceries',
+      payerMemberId: `${userId}-in-trip`,
+      ...fields,
+    });
   return {
     ...world,
     recordBy,
+    recordInTrip,
     record: (fields?: Parameters<typeof recordBy>[1]) => recordBy('ana', fields),
+    /** The Postings of each Transaction, the oldest first, as `postingsByBook` gives them. */
+    postings: () => world.transactions.all().map((stored) => postingsByBook(world.books, stored)),
+  };
+}
+
+/**
+ * The Postings of a Transaction by whose Book they are in, each as what its Ledger account holds
+ * and its amount, such as `account bank: -450`, in alphabetical order.
+ */
+function postingsByBook(books: InMemoryBooks, { revision }: Transaction): Record<Id, string[]> {
+  const byBook: Record<Id, string[]> = {};
+  for (const { ledgerAccountId, amount } of revision.postings) {
+    const { ownerId, holds } = books.describe(ledgerAccountId);
+    (byBook[ownerId] ??= []).push(`${holds}: ${String(amount)}`);
+  }
+  for (const postings of Object.values(byBook)) postings.sort();
+  return byBook;
+}
+
+/** The sum of these amounts for each key. */
+function sums<T extends { readonly amount: number }>(
+  amounts: readonly T[],
+  keyOf: (item: T) => string,
+): Record<string, number> {
+  const totals: Record<string, number> = {};
+  for (const item of amounts) totals[keyOf(item)] = (totals[keyOf(item)] ?? 0) + item.amount;
+  return totals;
+}
+
+/**
+ * A random source whose draws for a leftover cent all give this number. An id takes other bytes,
+ * and every id is still another one.
+ */
+function drawing(drawn: number): Random {
+  const forIds = countingRandom();
+  return {
+    bytes: (length) => (length === 4 ? Uint8Array.of(0, 0, 0, drawn) : forIds.bytes(length)),
   };
 }
 
@@ -328,56 +390,306 @@ describe('recording an Expense', () => {
     });
   });
 
-  // Postings between Members come in milestone 4. Until then, nothing wrong may be stored.
-  describe('with another Member', () => {
-    const inFlat = { groupId: 'flat', categoryId: 'flat-rent', payerMemberId: 'ana-in-flat' };
+  describe('that other Members share', () => {
+    it("puts each Share on its Member's Category total, and what they owe in both Books", async () => {
+      const { recordInTrip, postings } = await setUp();
 
-    it.each([
-      {
-        who: 'who paid it',
-        fields: {
-          payerMemberId: 'ben-in-flat',
-          split: { kind: 'equal', member_ids: ['ana-in-flat'] },
-        } as const,
-      },
-      {
-        who: 'who has a Share',
-        fields: { split: { kind: 'equal', member_ids: ['ana-in-flat', 'ben-in-flat'] } } as const,
-      },
-      {
-        who: 'who has the only Share',
-        fields: { split: { kind: 'equal', member_ids: ['ben-in-flat'] } } as const,
-      },
-    ])('$who is not built yet, and stores nothing', async ({ fields }) => {
-      const { record, transactions, books } = await setUp();
+      await recordInTrip('ana', {
+        amount: 3690,
+        split: { kind: 'equal', member_ids: ['ana-in-trip', 'ben-in-trip', 'dan-in-trip'] },
+      });
 
-      await expect(record({ ...inFlat, ...fields })).rejects.toThrow(NotBuilt);
+      expect(postings()).toEqual([
+        {
+          ana: [
+            'account bank: -3690',
+            'category trip-groceries: 1230',
+            'shared ben-in-trip: 1230',
+            'shared dan-in-trip: 1230',
+          ],
+          ben: ['category trip-groceries: 1230', 'shared ana-in-trip: -1230'],
+          dan: ['category trip-groceries: 1230', 'shared ana-in-trip: -1230'],
+        },
+      ]);
+    });
 
-      expect(transactions.all()).toEqual([]);
-      expect(books.categoryTotalOf('ana', 'flat-rent')).toBeUndefined();
+    it('gives each Member the exact Share they have', async () => {
+      const { recordInTrip, postings } = await setUp();
+
+      await recordInTrip('ana', {
+        amount: 3690,
+        split: {
+          kind: 'exact',
+          shares: [
+            { member_id: 'dan-in-trip', amount: 2000 },
+            { member_id: 'ana-in-trip', amount: 1590 },
+            { member_id: 'ben-in-trip', amount: 100 },
+          ],
+        },
+      });
+
+      expect(postings()).toEqual([
+        {
+          ana: [
+            'account bank: -3690',
+            'category trip-groceries: 1590',
+            'shared ben-in-trip: 100',
+            'shared dan-in-trip: 2000',
+          ],
+          ben: ['category trip-groceries: 100', 'shared ana-in-trip: -100'],
+          dan: ['category trip-groceries: 2000', 'shared ana-in-trip: -2000'],
+        },
+      ]);
+    });
+
+    it('gives each Member their percentage', async () => {
+      const { recordInTrip, postings } = await setUp();
+
+      await recordInTrip('ana', {
+        amount: 10000,
+        split: {
+          kind: 'percent',
+          shares: [
+            { member_id: 'ana-in-trip', percent: 50 },
+            { member_id: 'ben-in-trip', percent: 33.33 },
+            { member_id: 'dan-in-trip', percent: 16.67 },
+          ],
+        },
+      });
+
+      expect(postings()).toEqual([
+        {
+          ana: [
+            'account bank: -10000',
+            'category trip-groceries: 5000',
+            'shared ben-in-trip: 3333',
+            'shared dan-in-trip: 1667',
+          ],
+          ben: ['category trip-groceries: 3333', 'shared ana-in-trip: -3333'],
+          dan: ['category trip-groceries: 1667', 'shared ana-in-trip: -1667'],
+        },
+      ]);
+    });
+
+    it('puts nothing on a Category total of a Payer outside the Split', async () => {
+      const { recordInTrip, postings } = await setUp();
+
+      const expense = await recordInTrip('ana', {
+        amount: 900,
+        split: { kind: 'equal', member_ids: ['ben-in-trip', 'dan-in-trip'] },
+      });
+
+      expect(expense).toMatchObject({
+        payer: { id: 'ana-in-trip' },
+        shares: [
+          { member: { id: 'ben-in-trip' }, amount: 450 },
+          { member: { id: 'dan-in-trip' }, amount: 450 },
+        ],
+        myAccount: { id: 'bank' },
+      });
+      expect(postings()).toEqual([
+        {
+          ana: ['account bank: -900', 'shared ben-in-trip: 450', 'shared dan-in-trip: 450'],
+          ben: ['category trip-groceries: 450', 'shared ana-in-trip: -450'],
+          dan: ['category trip-groceries: 450', 'shared ana-in-trip: -450'],
+        },
+      ]);
+    });
+
+    it("writes a Placeholder Member's Share into a Book of its own", async () => {
+      const { record, postings, books } = await setUp();
+
+      await record({
+        amount: 45000,
+        groupId: 'home',
+        categoryId: 'home-rent',
+        payerMemberId: 'ana-in-home',
+        split: { kind: 'equal', member_ids: ['ana-in-home', 'dad-in-home'] },
+      });
+
+      expect(postings()).toEqual([
+        {
+          ana: ['account bank: -45000', 'category home-rent: 22500', 'shared dad-in-home: 22500'],
+          'dad-in-home': ['category home-rent: 22500', 'shared ana-in-home: -22500'],
+        },
+      ]);
+      expect(books.bookOf('dad-in-home')?.owner).toEqual({
+        kind: 'placeholder_member',
+        id: 'dad-in-home',
+      });
+    });
+
+    it('writes nothing for a Member whose Share is zero', async () => {
+      const { recordInTrip, postings, books } = await setUp();
+
+      const expense = await recordInTrip('ana', {
+        amount: 500,
+        split: {
+          kind: 'exact',
+          shares: [
+            { member_id: 'ana-in-trip', amount: 0 },
+            { member_id: 'ben-in-trip', amount: 500 },
+            { member_id: 'dan-in-trip', amount: 0 },
+          ],
+        },
+      });
+
+      expect(expense.shares).toMatchObject([{ member: { id: 'ben-in-trip' }, amount: 500 }]);
+      expect(postings()).toEqual([
+        {
+          ana: ['account bank: -500', 'shared ben-in-trip: 500'],
+          ben: ['category trip-groceries: 500', 'shared ana-in-trip: -500'],
+        },
+      ]);
+      expect(books.bookOf('dan')).toBeUndefined();
     });
 
     it.each([
-      { who: 'who paid it', payerMemberId: 'dad-in-home', member_ids: ['ana-in-home'] },
+      { drawn: 0, who: 'Ana', ana: 34, ben: 33, dan: 33 },
+      { drawn: 1, who: 'Ben', ana: 33, ben: 34, dan: 33 },
+      { drawn: 2, who: 'Dan', ana: 33, ben: 33, dan: 34 },
+    ])(
+      'gives the leftover cent to $who when the random source picks them',
+      async ({ drawn, ana, ben, dan }) => {
+        const { recordInTrip, postings } = await setUp({ random: drawing(drawn) });
+
+        await recordInTrip('ana', {
+          amount: 100,
+          split: { kind: 'equal', member_ids: ['ana-in-trip', 'ben-in-trip', 'dan-in-trip'] },
+        });
+
+        expect(postings()).toEqual([
+          {
+            ana: [
+              'account bank: -100',
+              `category trip-groceries: ${String(ana)}`,
+              `shared ben-in-trip: ${String(ben)}`,
+              `shared dan-in-trip: ${String(dan)}`,
+            ],
+            ben: [`category trip-groceries: ${String(ben)}`, `shared ana-in-trip: -${String(ben)}`],
+            dan: [`category trip-groceries: ${String(dan)}`, `shared ana-in-trip: -${String(dan)}`],
+          },
+        ]);
+      },
+    );
+
+    it("corrects only the Payer's Account when it happened before that opened", async () => {
+      const { recordInTrip, postings, ledger } = await setUp();
+
+      await recordInTrip('ana', {
+        amount: 3690,
+        split: { kind: 'equal', member_ids: ['ana-in-trip', 'ben-in-trip', 'dan-in-trip'] },
+        happenedAt: new Date('2026-10-20T09:00:00.000Z'),
+      });
+
+      expect(postings()).toEqual([
+        {
+          ana: [
+            'account bank: -3690',
+            'account bank: 3690',
+            'category trip-groceries: 1230',
+            'correction: -3690',
+            'shared ben-in-trip: 1230',
+            'shared dan-in-trip: 1230',
+          ],
+          ben: ['category trip-groceries: 1230', 'shared ana-in-trip: -1230'],
+          dan: ['category trip-groceries: 1230', 'shared ana-in-trip: -1230'],
+        },
+      ]);
+      await expect(ledger.balancesOf(['bank'])).resolves.toEqual(
+        new Map([['bank', { balance: 15000, openingBalance: 15000 }]]),
+      );
+    });
+
+    it('keeps every Book at zero on each revision, and the Books of each pair mirrored', async () => {
+      const { recordInTrip, recordBy, books, transactions } = await setUp();
+
+      await recordInTrip('ana', {
+        amount: 3690,
+        split: { kind: 'equal', member_ids: ['ana-in-trip', 'ben-in-trip', 'dan-in-trip'] },
+      });
+      await recordInTrip('ben', {
+        amount: 1000,
+        split: {
+          kind: 'exact',
+          shares: [
+            { member_id: 'ana-in-trip', amount: 700 },
+            { member_id: 'ben-in-trip', amount: 300 },
+          ],
+        },
+      });
+      await recordInTrip('dan', {
+        amount: 2000,
+        split: {
+          kind: 'percent',
+          shares: [
+            { member_id: 'ana-in-trip', percent: 25 },
+            { member_id: 'ben-in-trip', percent: 75 },
+          ],
+        },
+      });
+      await recordInTrip('ana', {
+        amount: 450,
+        split: { kind: 'equal', member_ids: ['ben-in-trip'] },
+        happenedAt: new Date('2026-10-20T09:00:00.000Z'),
+      });
+      await recordBy('ben', {
+        amount: 600,
+        groupId: 'flat',
+        categoryId: 'flat-rent',
+        payerMemberId: 'ben-in-flat',
+        split: { kind: 'equal', member_ids: ['ana-in-flat'] },
+      });
+
+      const revisions = transactions.all().map(({ revision }) =>
+        revision.postings.map(({ ledgerAccountId, amount }) => ({
+          ...books.describe(ledgerAccountId),
+          amount,
+        })),
+      );
+      expect(revisions.map((postings) => sums(postings, ({ ownerId }) => ownerId))).toEqual([
+        { ana: 0, ben: 0, dan: 0 },
+        { ana: 0, ben: 0 },
+        { ana: 0, ben: 0, dan: 0 },
+        { ana: 0, ben: 0 },
+        { ana: 0, ben: 0 },
+      ]);
+      const owed = revisions.flat().filter(({ holds }) => holds.startsWith('shared '));
+      expect(sums(owed, ({ ownerId, holds }) => `${ownerId}: ${holds}`)).toEqual({
+        'ana: shared ben-in-trip': 980,
+        'ben: shared ana-in-trip': -980,
+        'ana: shared dan-in-trip': 730,
+        'dan: shared ana-in-trip': -730,
+        'dan: shared ben-in-trip': 1500,
+        'ben: shared dan-in-trip': -1500,
+        'ben: shared ana-in-flat': 600,
+        'ana: shared ben-in-flat': -600,
+      });
+    });
+  });
+
+  // An Expense that another Member paid comes in issue #91. Until then, nothing wrong may be stored.
+  describe('that another Member paid', () => {
+    it.each([
       {
-        who: 'who has a Share',
-        payerMemberId: 'ana-in-home',
+        who: 'a User Member',
+        fields: { groupId: 'flat', categoryId: 'flat-rent', payerMemberId: 'ben-in-flat' },
+        member_ids: ['ana-in-flat'],
+      },
+      {
+        who: 'a Placeholder Member',
+        fields: { groupId: 'home', categoryId: 'home-rent', payerMemberId: 'dad-in-home' },
         member_ids: ['ana-in-home', 'dad-in-home'],
       },
-      {
-        who: 'who is Payer and has the only Share',
-        payerMemberId: 'dad-in-home',
-        member_ids: ['dad-in-home'],
-      },
-    ])('a Placeholder Member $who, is not built yet', async ({ payerMemberId, member_ids }) => {
-      const { record, transactions } = await setUp();
-      const inHome = { groupId: 'home', categoryId: 'home-rent' };
+    ])('is not built yet for $who, and stores nothing', async ({ fields, member_ids }) => {
+      const { record, transactions, books } = await setUp();
 
-      await expect(
-        record({ ...inHome, payerMemberId, split: { kind: 'equal', member_ids } }),
-      ).rejects.toThrow(NotBuilt);
+      await expect(record({ ...fields, split: { kind: 'equal', member_ids } })).rejects.toThrow(
+        NotBuilt,
+      );
 
       expect(transactions.all()).toEqual([]);
+      expect(books.categoryTotalOf('ana', fields.categoryId)).toBeUndefined();
     });
   });
 

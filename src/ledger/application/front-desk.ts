@@ -54,7 +54,7 @@ export class LedgerFrontDesk {
    * Book for a User who has none yet. Run it in the unit of work that saves the Account.
    */
   async openAccount({ userId, ...opening }: OpenAccountRequest): Promise<void> {
-    const book = await this.books.addIfMissing(newBook(userId, this.newId));
+    const book = await this.books.addIfMissing(newBook({ kind: 'user', id: userId }, this.newId));
     await this.books.addOpening(openAccount(book, opening, this.newId));
   }
 

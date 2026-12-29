@@ -32,7 +32,7 @@ export class RecordIncome {
       const now = this.clock.now();
       const account = checkIncome(fields, sender, now);
 
-      const book = await this.books.addIfMissing(newBook(userId, this.newId));
+      const book = await this.books.addIfMissing(newBook({ kind: 'user', id: userId }, this.newId));
       const ledgerAccountId = await this.books.ledgerAccountOf(account.id);
       const income = newIncome(
         fields,

@@ -2,6 +2,7 @@ import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { newPersonalGroup } from '../../src/groups/domain/group.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import { matchKey } from '../../src/shared/match-key.js';
+import type { Random } from '../../src/shared/random.js';
 import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { KeepUsername } from '../../src/users/application/keep-username.js';
 import { type Account, newUser, type User } from '../../src/users/domain/user.js';
@@ -28,23 +29,27 @@ export const NOW = new Date('2026-12-25T09:00:00.000Z');
  * Users who can record Transactions, over fakes, with what a use case that records one needs.
  *
  * Ana's Default Account is Bank. Her Book holds 15000 on it and 2000 on Cash. Her Account Old is
- * Closed, and she deleted Gone. Ben has Savings. Cleo and Dan have only Untracked money, which has
- * no opening. Cash opened on 15 October, and every other Account but Untracked money on 1 November.
+ * Closed, and she deleted Gone. Ben's Default Account is Savings, at 0. Cleo and Dan have only
+ * Untracked money, which has no opening. Cash opened on 15 October, and every other Account but
+ * Untracked money on 1 November.
  *
  * Each has a Personal Group, such as `ana-personal`, with the Member `ana-member` and the Category
  * `ana-eating-out`. Ana and Ben also share the Group `flat`, with the Members `ana-in-flat` and
  * `ben-in-flat` and the Category `flat-rent`. Ana, Ben, and Dan share the Group `trip`, with the
- * Members `ana-in-trip`, `ben-in-trip`, and `dan-in-trip`. Ana shares the Group `home` with the
- * Placeholder Member `dad-in-home`. She is `ana-in-home` there, and it has the Category `home-rent`.
+ * Members `ana-in-trip`, `ben-in-trip`, and `dan-in-trip` and the Category `trip-groceries`. Ana
+ * shares the Group `home` with the Placeholder Member `dad-in-home`. She is `ana-in-home` there, and
+ * it has the Category `home-rent`.
  */
-export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
+export async function usersWhoRecord({
+  timeZone = 'Europe/Berlin',
+  random = countingRandom(),
+}: { timeZone?: string | undefined; random?: Random | undefined } = {}) {
   const users = new InMemoryUsers();
   const books = new InMemoryBooks();
   const transactions = new InMemoryTransactions();
   const groups = new InMemoryGroups();
   const categories = new InMemoryCategories();
   const clock = fixedClock(NOW);
-  const random = countingRandom();
   const ledger = fakeLedger({ clock, random, categories, books, transactions });
   const ana = user('ana', '1001');
   await users.add({
@@ -68,11 +73,12 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
   });
   await users.add(user('cleo', '1003'));
   await users.add(user('dan', '1004'));
-  for (const [accountId, openedOn, openingBalance] of [
-    ['bank', '2026-11-01', 15000],
-    ['cash', '2026-10-15', 2000],
+  for (const [userId, accountId, openedOn, openingBalance] of [
+    ['ana', 'bank', '2026-11-01', 15000],
+    ['ana', 'cash', '2026-10-15', 2000],
+    ['ben', 'savings', '2026-11-01', 0],
   ] as const) {
-    await ledger.openAccount({ userId: 'ana', accountId, openedOn, openingBalance });
+    await ledger.openAccount({ userId, accountId, openedOn, openingBalance });
   }
   for (const [userId, firstName] of [
     ['ana', 'Ana'],
@@ -110,6 +116,7 @@ export async function usersWhoRecord({ timeZone = 'Europe/Berlin' } = {}) {
       { id: 'dan-in-trip', userId: 'dan', name: 'Dan', nameKey: 'dan' },
     ],
   });
+  await categories.add([category('trip-groceries', 'Groceries', 'trip')]);
   await groups.add({
     id: 'home',
     name: 'Home',

@@ -57,7 +57,7 @@ describe('Account balances against Postgres', () => {
     });
     const users = backend.get<UserRepository>(USER_REPOSITORY);
     const books = backend.get<BookRepository>(BOOK_REPOSITORY);
-    const book = newBook(userId, newId);
+    const book = newBook({ kind: 'user', id: userId }, newId);
     const [accountId, ledgerAccountId] = [newId(), newId()];
     await backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
       const user = await users.lockById(userId);

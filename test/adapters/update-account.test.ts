@@ -155,6 +155,7 @@ describe('changing an Account against Postgres', () => {
         books.addUntrackedMoneyLedgerAccountIfMissing(added),
       addCategoryTotalLedgerAccountIfMissing: (added) =>
         books.addCategoryTotalLedgerAccountIfMissing(added),
+      addBalanceLedgerAccountIfMissing: (added) => books.addBalanceLedgerAccountIfMissing(added),
     };
     const ledger = new LedgerFrontDesk(
       backend.get<CategoryRepository>(CATEGORY_REPOSITORY),

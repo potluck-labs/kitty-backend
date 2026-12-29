@@ -130,6 +130,7 @@ describe('recording an Income against Postgres', () => {
       revision_number: 1,
       is_correction: false,
       category_id: null,
+      other_member_id: null,
     };
     expect(await transactionPostingsOf(database, userId)).toEqual([
       { ...onRevision, amount: 240000, kind: 'account', account_id: bank },

@@ -34,7 +34,7 @@ export class RecordTransfer {
       const now = this.clock.now();
       const accounts = checkTransfer(fields, sender, now);
 
-      const book = await this.books.addIfMissing(newBook(userId, this.newId));
+      const book = await this.books.addIfMissing(newBook({ kind: 'user', id: userId }, this.newId));
       const transfer = newTransfer(
         fields,
         {

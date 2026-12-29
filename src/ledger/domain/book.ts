@@ -1,9 +1,16 @@
 import type { Id } from '../../shared/ids.js';
 
-/** A User's Book, with all the fixed Ledger accounts a Book has (local ADR 0006). */
+/** Who a Book belongs to: a User, or a Placeholder Member (local ADR 0006). */
+export interface BookOwner {
+  readonly kind: 'user' | 'placeholder_member';
+  /** The User's id, or the Placeholder Member's id as a Member. */
+  readonly id: Id;
+}
+
+/** One person's Book, with all the fixed Ledger accounts a Book has (local ADR 0006). */
 export interface Book {
   readonly id: Id;
-  readonly userId: Id;
+  readonly owner: BookOwner;
   /** The Ledger account on the other side of every opening balance. */
   readonly openingBalanceLedgerAccountId: Id;
   /** The Ledger account that Income comes from. */
@@ -12,28 +19,48 @@ export interface Book {
   readonly correctionLedgerAccountId: Id;
 }
 
-/** The Ledger account of a User's Untracked money, in their Book. */
+/** The Ledger account of a person's Untracked money, in their Book. */
 export interface UntrackedMoneyLedgerAccount {
   readonly id: Id;
   readonly bookId: Id;
-  /** The Account that is the User's Untracked money. */
+  /** The Account that is the person's Untracked money. */
   readonly accountId: Id;
 }
 
-/** The Ledger account of a User's Category total for one Category, in their Book. */
+/** The Ledger account of a person's Category total for one Category, in their Book. */
 export interface CategoryLedgerAccount {
   readonly id: Id;
   readonly bookId: Id;
   readonly categoryId: Id;
 }
 
-/** A new Book for a User. `newId` gives the Book and each Ledger account its id. */
-export function newBook(userId: Id, newId: () => Id): Book {
+/** Which balance between two Members a debt counts toward, by the contract's names. */
+export type BalanceKind = 'shared' | 'loan';
+
+/**
+ * The Ledger account of a person's Shared or Loan balance with one other Member, in their Book.
+ * Above zero means that the other Member owes them. A Member belongs to one Group, so what two
+ * people owe each other stays apart for each Group.
+ */
+export interface BalanceLedgerAccount {
+  readonly id: Id;
+  readonly bookId: Id;
+  readonly balance: BalanceKind;
+  readonly otherMemberId: Id;
+}
+
+/** A new Book for this person. `newId` gives the Book and each Ledger account its id. */
+export function newBook(owner: BookOwner, newId: () => Id): Book {
   return {
     id: newId(),
-    userId,
+    owner,
     openingBalanceLedgerAccountId: newId(),
     incomeLedgerAccountId: newId(),
     correctionLedgerAccountId: newId(),
   };
+}
+
+/** Who the Book of this Member belongs to: the User behind it, or else the Member itself. */
+export function bookOwnerOf({ id, userId }: { id: Id; userId: Id | null }): BookOwner {
+  return userId === null ? { kind: 'placeholder_member', id } : { kind: 'user', id: userId };
 }

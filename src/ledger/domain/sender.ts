@@ -38,3 +38,10 @@ export interface GroupMember {
   readonly userId: Id | null;
   readonly name: string;
 }
+
+/** The current Member with this id, whom a rule has already found in the Group. */
+export function memberOf({ members }: SenderGroup, memberId: Id): GroupMember {
+  const member = members.find(({ id }) => id === memberId);
+  if (member === undefined) throw new Error('The Group has no such Member.');
+  return member;
+}

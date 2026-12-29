@@ -132,7 +132,12 @@ describe('recording an Expense against Postgres', () => {
     const { id } = await backend.get(RecordExpense).execute(expense());
 
     const postings = await transactionPostingsOf(database, userId);
-    const onRevision = { transaction_id: id, revision_number: 1, is_correction: false };
+    const onRevision = {
+      transaction_id: id,
+      revision_number: 1,
+      is_correction: false,
+      other_member_id: null,
+    };
     expect(postings).toEqual([
       { ...onRevision, amount: 450, kind: 'category', account_id: null, category_id: categoryId },
       { ...onRevision, amount: -450, kind: 'account', account_id: cash, category_id: null },
@@ -149,7 +154,12 @@ describe('recording an Expense against Postgres', () => {
 
     const { id } = await backend.get(RecordExpense).execute({ ...expense(), happenedAt });
 
-    const onRevision = { transaction_id: id, revision_number: 1, is_correction: false };
+    const onRevision = {
+      transaction_id: id,
+      revision_number: 1,
+      is_correction: false,
+      other_member_id: null,
+    };
     const corrected = { ...onRevision, is_correction: true };
     const onCash = { kind: 'account', account_id: cash, category_id: null };
     expect(await transactionPostingsOf(database, userId)).toEqual([

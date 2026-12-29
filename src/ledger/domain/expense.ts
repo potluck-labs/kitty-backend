@@ -1,15 +1,23 @@
 import type { Id } from '../../shared/ids.js';
 import type { Random } from '../../shared/random.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../shared/refusals.js';
+import { bookOwnerOf } from './book.js';
 import type { Category } from './category.js';
-import type { GroupMember, Sender, SenderAccount, SenderGroup } from './sender.js';
+import { debtPostings, type PlacedPosting, type PlannedPosting } from './planned-posting.js';
+import {
+  type GroupMember,
+  memberOf,
+  type Sender,
+  type SenderAccount,
+  type SenderGroup,
+} from './sender.js';
 import { computeShares, type Share, type Split, splitErrorCode } from './split.js';
 import {
   fieldErrors,
   newTransaction,
   ownAccount,
   ownGroup,
-  type RecordingContext,
+  type RecordingTime,
   refuseInvalid,
   type Seen,
   type Transaction,
@@ -111,18 +119,43 @@ function sendersSide(sender: Sender, accountId: Id | undefined): SenderAccount {
 }
 
 /**
- * An Expense at revision 1 that the sender paid and has the only Share of: the amount on their
- * Category total, and its opposite on the Account it left (ADR 0004). `checkExpense` has checked
- * the fields.
+ * The Postings of an Expense that the sender paid (ADR 0004). `checkExpense` has checked the
+ * fields, and `sharesOf` gave the Shares.
+ *
+ * - The amount leaves the Payer's Account.
+ * - Each Share goes on the Category total of the Member who has it.
+ * - Each Share of another Member is what they owe the Payer from then on.
+ *
+ * So each person's sum to zero in their own Book.
  */
+export function expensePostings(
+  { amount }: ExpenseFields,
+  { group, category, payer, account }: CheckedExpense,
+  shares: readonly Share[],
+): PlannedPosting[] {
+  return [
+    ...shares.flatMap((share): PlannedPosting[] => {
+      const sharer = memberOf(group, share.memberId);
+      return [
+        {
+          owner: bookOwnerOf(sharer),
+          on: { kind: 'category', categoryId: category.id },
+          amount: share.amount,
+        },
+        ...(sharer.id === payer.id
+          ? []
+          : debtPostings('shared', { owedTo: payer, owedBy: sharer, amount: share.amount })),
+      ];
+    }),
+    { owner: bookOwnerOf(payer), on: { kind: 'account', account }, amount: 0 - amount },
+  ];
+}
+
+/** An Expense at revision 1, with the Postings that `expensePostings` planned. */
 export function newExpense(
   fields: ExpenseFields,
-  { group, category, recordedBy, account }: CheckedExpense,
-  {
-    categoryTotalLedgerAccountId,
-    paidFromLedgerAccountId,
-    ...context
-  }: { categoryTotalLedgerAccountId: Id; paidFromLedgerAccountId: Id } & RecordingContext,
+  { group, category, recordedBy }: CheckedExpense,
+  recorded: { postings: readonly PlacedPosting[] } & RecordingTime,
   newId: () => Id,
 ): Transaction {
   return newTransaction(
@@ -135,11 +168,7 @@ export function newExpense(
       split: fields.split,
     },
     fields,
-    {
-      to: { ledgerAccountId: categoryTotalLedgerAccountId, openedAt: null },
-      from: { ledgerAccountId: paidFromLedgerAccountId, openedAt: account.openedAt },
-      ...context,
-    },
+    recorded,
     newId,
   );
 }

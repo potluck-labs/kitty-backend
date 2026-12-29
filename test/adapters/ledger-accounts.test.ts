@@ -58,7 +58,9 @@ describe('Ledger accounts against Postgres', () => {
     });
     const user = await backend.get<UserRepository>(USER_REPOSITORY).findById(userId);
     if (user === undefined) throw new Error('The User was not signed up.');
-    const { id: bookId } = await allOrNothing(() => books.addIfMissing(newBook(userId, newId)));
+    const { id: bookId } = await allOrNothing(() =>
+      books.addIfMissing(newBook({ kind: 'user', id: userId }, newId)),
+    );
     return { user, bookId };
   }
 

@@ -108,6 +108,7 @@ describe('recording a Transfer against Postgres', () => {
       is_correction: false,
       kind: 'account',
       category_id: null,
+      other_member_id: null,
     };
     expect(postings).toEqual([
       { ...onRevision, amount: 4000, account_id: cash },
