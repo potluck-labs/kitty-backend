@@ -41,13 +41,8 @@ export function sideAccount(
 ): SideAccount {
   const isOwn = member.id === ownMember.id;
   if (isOwn && named !== undefined) return { kind: 'own', account: named };
-  if (before !== undefined && !isNewOnSide(member, before)) {
+  if (before !== undefined && before.ownerId === bookOwnerOf(member).id) {
     return { kind: 'kept', accountId: before.accountId };
   }
   return isOwn ? { kind: 'own', account: unnamedSide(sender) } : { kind: 'untracked' };
-}
-
-/** Whether this side of the money was someone else's before the edit. */
-export function isNewOnSide(member: GroupMember, { ownerId }: MovedMoney): boolean {
-  return bookOwnerOf(member).id !== ownerId;
 }
