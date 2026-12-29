@@ -111,6 +111,7 @@ describe('the fake Account balances', () => {
     const transactions = new InMemoryTransactions();
     const balances = new InMemoryAccountBalances(books, transactions);
     const ledgerAccountId = 'untracked-ledger-account';
+    const noOpening = { openedAt: null, correctionLedgerAccountId: 'correction' };
     let nextId = 1;
     await books.addUntrackedMoneyLedgerAccountIfMissing({
       id: ledgerAccountId,
@@ -124,9 +125,10 @@ describe('the fake Account balances', () => {
       const income = newIncome(
         { amount, accountId: undefined, note: null, happenedAt: undefined },
         {
-          to: { ledgerAccountId, openedAt: null },
-          incomeLedgerAccountId: 'income',
-          correctionLedgerAccountId: 'correction',
+          postings: [
+            { ...noOpening, ledgerAccountId, amount },
+            { ...noOpening, ledgerAccountId: 'income', amount: -amount },
+          ],
           timeZone: 'UTC',
           now: LATER,
         },

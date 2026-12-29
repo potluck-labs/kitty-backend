@@ -3,6 +3,7 @@ import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RecordExpense } from '../../../src/ledger/application/record-expense.js';
 import { RecordIncome } from '../../../src/ledger/application/record-income.js';
+import { RecordLoanOrSettlement } from '../../../src/ledger/application/record-loan-or-settlement.js';
 import { RecordTransfer } from '../../../src/ledger/application/record-transfer.js';
 import type { Id } from '../../../src/shared/ids.js';
 import { AddAccount } from '../../../src/users/application/add-account.js';
@@ -59,8 +60,8 @@ describe('GET /v1/transactions/{transaction_id}', () => {
     return { actor, userId, bank, cash };
   }
 
-  /** The Group Trip of Ana, Ben, and Cara, with an Expense that Ana paid and all three share. */
-  async function tripWithExpense({ fromCash = false } = {}) {
+  /** The Group Trip of Ana, Ben, and Cara. */
+  async function trip() {
     const [maker, ben, cara] = [await ana(), await signedUpActor(app), await signedUpActor(app)];
     const { groupId, categoryId, memberOf } = await groupWithDad(get, [
       maker.userId,
@@ -72,6 +73,12 @@ describe('GET /v1/transactions/{transaction_id}', () => {
       ben: { id: memberOf(ben.userId), name: 'Ben' },
       cara: { id: memberOf(cara.userId), name: 'Cara' },
     };
+    return { ana: maker, ben, cara, groupId, categoryId, members };
+  }
+
+  /** That Group, with an Expense that Ana paid and all three share. */
+  async function tripWithExpense({ fromCash = false } = {}) {
+    const { ana: maker, ben, cara, groupId, categoryId, members } = await trip();
     const split = {
       kind: 'equal' as const,
       member_ids: [members.cara.id, members.ana.id, members.ben.id],
@@ -155,6 +162,79 @@ describe('GET /v1/transactions/{transaction_id}', () => {
     expect(toAna.body).toEqual({ ...shown, my_account: cash });
     expect(toBen.body).toEqual({ ...shown, my_account: null });
   });
+
+  it.each([
+    {
+      what: 'a Loan',
+      request: (ana: Id, ben: Id) =>
+        ({ kind: 'loan', lenderMemberId: ana, borrowerMemberId: ben }) as const,
+      shown: (ana: object, ben: object) => ({ kind: 'loan', lender: ana, borrower: ben }),
+    },
+    ...(['shared', 'loan'] as const).map((balance) => ({
+      what: `a Settlement of the ${balance} balance`,
+      request: (ana: Id, ben: Id) =>
+        ({ kind: 'settlement', payerMemberId: ben, payeeMemberId: ana, balance }) as const,
+      shown: (ana: object, ben: object) => ({
+        kind: 'settlement',
+        payer: ben,
+        payee: ana,
+        balance,
+      }),
+    })),
+  ])(
+    'shows $what to each side with their own Account, and to a third Member with none',
+    async ({ request, shown }) => {
+      const { ana, ben, cara, groupId, members } = await trip();
+      const { id } = await get(RecordLoanOrSettlement).execute({
+        ...request(members.ana.id, members.ben.id),
+        userId: ana.userId,
+        amount: 5000,
+        groupId,
+        accountId: ana.cash,
+        note: 'for the train',
+        happenedAt: new Date('2026-11-20T14:00:00.000Z'),
+        channel: 'telegram',
+        originChatId: undefined,
+      });
+
+      const responses = [
+        await getTransaction(ana.actor, id),
+        await getTransaction(ben.actor, id),
+        await getTransaction(cara.actor, id),
+      ];
+
+      for (const { status, headers } of responses) {
+        expect(status).toBe(200);
+        expect(headers.etag).toBe('"1"');
+      }
+      const toAll = {
+        id,
+        ...shown(members.ana, members.ben),
+        revision: 1,
+        group: { id: groupId, name: 'Trip' },
+        recorded_by: members.ana,
+        recorded_at: NOW,
+        happened_at: '2026-11-20T14:00:00.000Z',
+        happened_on: '2026-11-20',
+        amount: 5000,
+        note: 'for the train',
+        deleted_at: null,
+      };
+      const cash = { id: ana.cash, name: 'Cash', is_untracked: false, is_closed: false };
+      const untracked = {
+        id: expect.any(String) as string,
+        name: 'Untracked',
+        is_untracked: true,
+        is_closed: false,
+      };
+      // The whole bodies, because the contract lets a leaked field through.
+      expect(responses.map(({ body }) => body as unknown)).toEqual([
+        { ...toAll, my_account: cash, can_change: true },
+        { ...toAll, my_account: untracked, can_change: true },
+        { ...toAll, my_account: null, can_change: false },
+      ]);
+    },
+  );
 
   it("refuses a User outside an Expense's Group with 404 not_found", async () => {
     const { id } = await tripWithExpense();

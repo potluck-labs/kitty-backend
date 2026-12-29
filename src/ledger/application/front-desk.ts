@@ -83,8 +83,8 @@ export class LedgerFrontDesk {
 
   /**
    * Whether any Transaction has a Posting on this Account, so also when they cancel out. Ask it
-   * in a unit of work that holds the Account's User (local ADR 0008). Otherwise one can be
-   * recorded right after the answer.
+   * in a unit of work that holds the Account's User (local ADR 0008). Otherwise a new Transaction
+   * or an edit can put one there right after the answer.
    */
   hasTransactions(accountId: Id): Promise<boolean> {
     return this.balances.hasTransactions(accountId);

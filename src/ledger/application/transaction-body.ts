@@ -1,6 +1,6 @@
 import type { Id } from '../../shared/ids.js';
 import type { OwnAccount } from '../domain/sender.js';
-import type { TransactionView } from './transaction-view.js';
+import type { GroupFields, TransactionView } from './transaction-view.js';
 
 export type TransactionBody = ReturnType<typeof transactionBody>;
 
@@ -14,8 +14,7 @@ export function transactionBody(transaction: TransactionView) {
       return {
         kind: transaction.kind,
         ...commonBody(transaction),
-        group: refBody(transaction.group),
-        recorded_by: refBody(transaction.recordedBy),
+        ...groupBody(transaction),
         category: refBody(transaction.category),
         payer: refBody(transaction.payer),
         merchant: transaction.merchant,
@@ -31,6 +30,23 @@ export function transactionBody(transaction: TransactionView) {
         ...commonBody(transaction),
         recorded_by: null,
         account: accountBody(transaction.account),
+      };
+    case 'loan':
+      return {
+        kind: transaction.kind,
+        ...commonBody(transaction),
+        ...groupBody(transaction),
+        lender: refBody(transaction.lender),
+        borrower: refBody(transaction.borrower),
+      };
+    case 'settlement':
+      return {
+        kind: transaction.kind,
+        ...commonBody(transaction),
+        ...groupBody(transaction),
+        payer: refBody(transaction.payer),
+        payee: refBody(transaction.payee),
+        balance: transaction.balance,
       };
     case 'transfer':
       return {
@@ -57,6 +73,11 @@ function commonBody(transaction: TransactionView) {
     can_change: transaction.canChange,
     deleted_at: transaction.deletedAt && transaction.deletedAt.toISOString(),
   };
+}
+
+/** The Group and who recorded it, on every kind that has a Group. */
+function groupBody({ group, recordedBy }: GroupFields) {
+  return { group: refBody(group), recorded_by: refBody(recordedBy) };
 }
 
 /** The contract's `GroupRef`, `MemberRef`, or `Category`. All three are an id and a name. */

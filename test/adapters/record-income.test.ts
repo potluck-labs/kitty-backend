@@ -149,7 +149,10 @@ describe('recording an Income against Postgres', () => {
         attempted.push(transaction.id);
         throw new Error('The step failed after writing its rows.');
       },
+      addRevision: (transactionId, revision) => transactions.addRevision(transactionId, revision),
+      addDeletion: (id, deletion) => transactions.addDeletion(id, deletion),
       findById: (id) => transactions.findById(id),
+      lockById: (id) => transactions.lockById(id),
     };
     const recordIncome = new RecordIncome(
       backend.get(UsersFrontDesk),

@@ -14,12 +14,12 @@ import {
   newExpense,
   sharesOf,
 } from '../domain/expense.js';
-import { untrackedMoney } from '../domain/planned-posting.js';
-import { type GroupMember, isLinkedChat } from '../domain/sender.js';
+import { isLinkedChat } from '../domain/sender.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
+import { findChosenAccount } from './find-chosen-account.js';
 import { GetTransaction } from './get-transaction.js';
-import { NotifyParties } from './notify-parties.js';
+import { NotifyOthers } from './notify-others.js';
 import { placePostings } from './place-postings.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
 import type { TransactionView } from './transaction-view.js';
@@ -44,7 +44,7 @@ export class RecordExpense {
     @Inject(BOOK_REPOSITORY) private readonly books: BookRepository,
     @Inject(TRANSACTION_REPOSITORY) private readonly transactions: TransactionRepository,
     private readonly getTransaction: GetTransaction,
-    private readonly notifyParties: NotifyParties,
+    private readonly notifyOthers: NotifyOthers,
     @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWork,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(RANDOM) private readonly random: Random,
@@ -70,8 +70,7 @@ export class RecordExpense {
         now,
       );
       const shares = sharesOf(fields, checked, this.random);
-      const paidFrom =
-        checked.account ?? untrackedMoney(await this.untrackedMoneyIdOf(checked.payer));
+      const paidFrom = await findChosenAccount(this.users, checked.payer, checked.paidFrom);
 
       const postings = await placePostings(
         this.books,
@@ -85,7 +84,7 @@ export class RecordExpense {
         this.newId,
       );
       await this.transactions.add(expense);
-      await this.notifyParties.ofNew({
+      await this.notifyOthers.ofNew({
         transactionId: expense.id,
         userId,
         channel,
@@ -94,13 +93,6 @@ export class RecordExpense {
       });
       return this.getTransaction.execute({ userId, transactionId: expense.id });
     });
-  }
-
-  /** Holds no lock on another User, because Untracked money never closes and is never deleted. */
-  private async untrackedMoneyIdOf(member: GroupMember): Promise<Id> {
-    return member.userId === null
-      ? member.untrackedMoneyId
-      : this.users.untrackedMoneyIdOf(member.userId);
   }
 
   private readonly newId = (): Id => newId(this.clock, this.random);

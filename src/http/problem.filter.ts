@@ -17,6 +17,7 @@ import {
   LinkCodeUnknown,
   NotFound,
   NotPermitted,
+  RevisionConflict,
   ValidationFailed,
 } from '../shared/refusals.js';
 import { stackFrames } from '../shared/stack-frames.js';
@@ -24,6 +25,7 @@ import { type HttpResponse, SendResponse, sendResponse } from './http-response.j
 import {
   ActorNotRegistered,
   IdempotencyKeyReused,
+  IfMatchRequired,
   InvalidApiKey,
   InvalidRequest,
   NoticeNotAccepted,
@@ -39,6 +41,8 @@ export interface Problem {
   detail?: string;
   /** With `notice_not_accepted`, the privacy notice version in force. */
   current_version?: number;
+  /** With `revision_conflict`, the Transaction's current revision. */
+  current_revision?: number;
   /** With `limit_reached`, the contract's name of the limit. */
   limit?: string;
   /** With `validation_failed`, one item for each field that failed. */
@@ -106,6 +110,9 @@ function problemFor(error: unknown): Problem {
   if (error instanceof IdempotencyKeyReused) {
     return problem(422, 'idempotency_key_reused', error.message);
   }
+  if (error instanceof IfMatchRequired) {
+    return problem(428, 'if_match_required', error.message);
+  }
   if (error instanceof NotFound) {
     return problem(404, 'not_found', error.message);
   }
@@ -126,6 +133,12 @@ function problemFor(error: unknown): Problem {
   }
   if (error instanceof Conflict) {
     return problem(409, error.code, error.message);
+  }
+  if (error instanceof RevisionConflict) {
+    return {
+      ...problem(412, 'revision_conflict', error.message),
+      current_revision: error.currentRevision,
+    };
   }
   if (error instanceof ValidationFailed) {
     return { ...problem(422, 'validation_failed', error.message), errors: error.errors };

@@ -297,7 +297,7 @@ CREATE TABLE public.notifications (
     CONSTRAINT notifications_recipient_external_id_check CHECK ((recipient_external_id <> ''::text)),
     CONSTRAINT notifications_recipient_kind_check CHECK ((recipient_kind = ANY (ARRAY['user'::text, 'group'::text]))),
     CONSTRAINT notifications_recipient_names_only_what_its_kind_needs CHECK ((((recipient_user_id IS NOT NULL) = (recipient_kind = 'user'::text)) AND ((recipient_group_id IS NOT NULL) = (recipient_kind = 'group'::text)))),
-    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['transaction_recorded'::text, 'untracked_money_added'::text, 'member_joined'::text, 'group_renamed'::text, 'chat_linked'::text, 'chat_unlinked'::text])))
+    CONSTRAINT notifications_type_check CHECK ((type = ANY (ARRAY['transaction_recorded'::text, 'untracked_money_added'::text, 'transaction_edited'::text, 'transaction_deleted'::text, 'member_joined'::text, 'group_renamed'::text, 'chat_linked'::text, 'chat_unlinked'::text])))
 );
 
 
@@ -313,6 +313,8 @@ CREATE TABLE public.postings (
     ledger_account_id uuid NOT NULL,
     amount bigint NOT NULL,
     is_correction boolean DEFAULT false NOT NULL,
+    is_cancelling boolean DEFAULT false NOT NULL,
+    CONSTRAINT postings_cancelling_only_after_the_first_revision CHECK (((NOT is_cancelling) OR ((transaction_id IS NOT NULL) AND (revision_number > 1)))),
     CONSTRAINT postings_correction_only_on_a_transaction CHECK (((NOT is_correction) OR (transaction_id IS NOT NULL))),
     CONSTRAINT postings_id_check CHECK ((uuid_extract_version(id) = 7)),
     CONSTRAINT postings_one_parent CHECK ((((transaction_id IS NOT NULL) AND (revision_number IS NOT NULL) AND (account_opening_id IS NULL)) OR ((transaction_id IS NULL) AND (revision_number IS NULL) AND (account_opening_id IS NOT NULL)))),
@@ -1069,4 +1071,7 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261227200000'),
     ('20261227210000'),
     ('20261229130000'),
-    ('20261229150000');
+    ('20261229150000'),
+    ('20261229170000'),
+    ('20261229190000'),
+    ('20261229210000');

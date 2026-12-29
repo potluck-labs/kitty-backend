@@ -2,8 +2,9 @@ import { type Channel, isSameChannel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 
 /**
- * The User who records a Transaction, as the users module's front desk describes them. A domain
- * file can't import that front desk (ADR 0007), so this says what the rules here need of it.
+ * The User who records, edits, or deletes a Transaction, as the users module's front desk describes
+ * them. A domain file can't import that front desk (ADR 0007), so this says what the rules here
+ * need of it.
  */
 export interface Sender {
   /** An IANA time zone name. */

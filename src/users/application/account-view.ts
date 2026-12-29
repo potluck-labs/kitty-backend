@@ -48,7 +48,7 @@ export function sumsOf(
 ): AccountSums {
   const accountSums = sums.get(account.id);
   if (accountSums !== undefined) return accountSums;
-  // Untracked money has no Postings until something is recorded on it. Every other Account has
+  // Untracked money has no Postings until a Transaction moves money on it. Every other Account has
   // had its opening ones since it was added (local ADR 0007).
   if (account.id === user.untrackedMoneyId) return { balance: 0, openingBalance: null };
   throw new Error('An Account other than Untracked money has no Postings.');

@@ -17,6 +17,7 @@ export interface PlannedPosting {
 export type PlannedLedgerAccount =
   | { readonly kind: 'account'; readonly account: AccountToPostOn }
   | { readonly kind: 'category'; readonly categoryId: Id }
+  | { readonly kind: 'income' }
   | { readonly kind: BalanceKind; readonly otherMemberId: Id };
 
 /** What a Posting needs to know of the Account it goes on. */
@@ -28,7 +29,8 @@ export interface AccountToPostOn {
 }
 
 /**
- * The Untracked money with this id, where the money of anyone but the sender moves (ADR 0012).
+ * The Untracked money with this id. The money of anyone but the sender moves there, unless an edit
+ * leaves it on the Account it was on (ADR 0012).
  */
 export function untrackedMoney(id: Id): AccountToPostOn {
   return { id, isUntracked: true, openedAt: null };

@@ -1049,4 +1049,326 @@ describe('write then read', () => {
       expect(anas.body).toEqual([newUntrackedMoney]);
     });
   });
+
+  it('GET /v1/groups/{group_id}/balances and GET /v1/me/balances show both Members a Loan and a Settlement as PUT /v1/transactions/{transaction_id} edited them', async () => {
+    const { ana, ben, groupId, anaId, benId } = await groupOfAnaAndBen('Flat 3B');
+    const bank = await callOperation(app, 'createAccount', {
+      headers: headersFor(ben, `tg:${ben}:bank`),
+      body: { name: 'Bank', opening_balance: 15000 },
+    });
+    const { id: bankId } = bank.body as { id: string };
+    const record = async (kind: string, body: object) => {
+      const recorded = await callOperation(app, 'createTransaction', {
+        headers: headersFor(ana, `tg:${ana}:${kind}`),
+        body: { kind, group_id: groupId, ...body },
+      });
+      expect(recorded.status).toBe(201);
+      return (recorded.body as { id: string }).id;
+    };
+    /** Edits revision 1. */
+    const edit = async (actor: string, id: string, kind: string, body: object) => {
+      const edited = await callOperation(app, 'replaceTransaction', {
+        params: { transaction_id: id },
+        headers: { ...headersFor(actor, `tg:${actor}:edit-${kind}`), 'If-Match': '"1"' },
+        body: { kind, group_id: groupId, ...body },
+      });
+      expect(edited.status).toBe(200);
+    };
+    /** The lines that both read, which are the same, without the Group. */
+    const linesForBoth = async () => {
+      const [anas, bens] = await Promise.all(
+        [ana, ben].map(async (actor) => {
+          const headers = headersFor(actor);
+          const params = { group_id: groupId };
+          const inGroup = await callOperation(app, 'getGroupBalances', { params, headers });
+          const own = await callOperation(app, 'getMyBalances', { headers });
+          const { lines } = inGroup.body as { lines: object[] };
+          const group = { id: groupId, name: 'Flat 3B' };
+          expect(own.body).toEqual({ lines: lines.map((line) => ({ ...line, group })) });
+          return lines;
+        }),
+      );
+      expect(bens).toEqual(anas);
+      return anas;
+    };
+    const [one, other] = [
+      { id: anaId, name: 'Ana' },
+      { id: benId, name: 'Ben' },
+    ];
+    const lent = { lender_member_id: anaId, borrower_member_id: benId };
+    const paidBack = { payer_member_id: benId, payee_member_id: anaId, amount: 2000 };
+    const loan = await record('loan', { ...lent, amount: 5000 });
+    // Against the wrong balance.
+    const settlement = await record('settlement', { ...paidBack, balance: 'shared' });
+    expect(await linesForBoth()).toEqual([
+      { kind: 'shared', debtor: one, creditor: other, amount: 2000 },
+      { kind: 'loan', debtor: other, creditor: one, amount: 5000 },
+    ]);
+
+    await edit(ben, loan, 'loan', { ...lent, amount: 6000, account_id: bankId });
+    await edit(ana, settlement, 'settlement', { ...paidBack, balance: 'loan' });
+
+    expect(await linesForBoth()).toEqual([
+      { kind: 'loan', debtor: other, creditor: one, amount: 4000 },
+    ]);
+    const accounts = await callOperation(app, 'listAccounts', { headers: headersFor(ben) });
+    // He borrowed 6000 on Bank. Ana recorded what he paid back, so that is still on Untracked money.
+    expect(accounts.body).toEqual([
+      { ...newUntrackedMoney, balance: -2000 },
+      { ...(bank.body as object), is_default: true, balance: 21000 },
+    ]);
+  });
+
+  describe('PUT /v1/transactions/{transaction_id} with an Expense', () => {
+    const listAccounts = (actor: string) =>
+      callOperation(app, 'listAccounts', { headers: headersFor(actor) });
+
+    async function addAccount(actor: string, name: string, openingBalance: number) {
+      const added = await callOperation(app, 'createAccount', {
+        headers: headersFor(actor, `tg:${actor}:${name}`),
+        body: { name, opening_balance: openingBalance },
+      });
+      expect(added.status).toBe(201);
+      return added.body as { id: string };
+    }
+
+    /** Edits revision 1. */
+    async function edit(actor: string, transactionId: string, body: object) {
+      const edited = await callOperation(app, 'replaceTransaction', {
+        params: { transaction_id: transactionId },
+        headers: { ...headersFor(actor, `tg:${actor}:edit`), 'If-Match': '"1"' },
+        body,
+      });
+      expect(edited.status).toBe(200);
+      return edited.body as unknown;
+    }
+
+    /**
+     * Ana and Ben in a Group, and Ana records there an Expense of 3000 for the two of them. The
+     * Payer has a Bank with this balance before that, or no Account.
+     */
+    async function flat(payer: 'ana' | 'ben', openingBalance?: number) {
+      const { ana, ben, groupId, anaId, benId } = await groupOfAnaAndBen('Flat 3B');
+      const bank =
+        openingBalance === undefined
+          ? undefined
+          : await addAccount(payer === 'ana' ? ana : ben, 'Bank', openingBalance);
+      const directory = await callOperation(app, 'getDirectory', { headers: headersFor(ana) });
+      const { groups } = directory.body as {
+        groups: { id: string; categories: { id: string }[] }[];
+      };
+      const body = {
+        kind: 'expense',
+        amount: 3000,
+        group_id: groupId,
+        category_id: groups.find(({ id }) => id === groupId)?.categories[0]?.id,
+        payer_member_id: payer === 'ana' ? anaId : benId,
+        split: { kind: 'equal', member_ids: [anaId, benId] },
+      };
+      const recorded = await callOperation(app, 'createTransaction', {
+        headers: headersFor(ana, `tg:${ana}:expense`),
+        body,
+      });
+      expect(recorded.status).toBe(201);
+      const { id } = recorded.body as { id: string };
+      return { ana, ben, groupId, anaId, benId, bank, body, id };
+    }
+
+    it('changes the balances that both Members read, and the Account of Ana', async () => {
+      const { ana, ben, groupId, anaId, benId, bank, body, id } = await flat('ana', 15000);
+
+      await edit(ben, id, { ...body, amount: 5000 });
+
+      const line = {
+        kind: 'shared',
+        debtor: { id: benId, name: 'Ben' },
+        creditor: { id: anaId, name: 'Ana' },
+        amount: 2500,
+      };
+      for (const actor of [ana, ben]) {
+        const inGroup = await callOperation(app, 'getGroupBalances', {
+          params: { group_id: groupId },
+          headers: headersFor(actor),
+        });
+        const own = await callOperation(app, 'getMyBalances', { headers: headersFor(actor) });
+
+        expect(inGroup.body).toEqual({ lines: [line] });
+        expect(own.body).toEqual({ lines: [{ ...line, group: { id: groupId, name: 'Flat 3B' } }] });
+      }
+      expect((await listAccounts(ana)).body).toEqual([
+        newUntrackedMoney,
+        { ...bank, is_default: true, balance: 10000 },
+      ]);
+    });
+
+    it('moves a payment out of Untracked money to an Account added later, whose balance stays', async () => {
+      now = '2026-11-20T10:00:00+01:00';
+      const { ana, body, id } = await flat('ana');
+      expect((await listAccounts(ana)).body).toEqual([{ ...newUntrackedMoney, balance: -3000 }]);
+      now = '2026-11-21T10:00:00+01:00';
+      const bank = await addAccount(ana, 'Bank', 15000);
+
+      const edited = await edit(ana, id, { ...body, account_id: bank.id });
+
+      expect(edited).toMatchObject({ my_account: { id: bank.id } });
+      expect((await listAccounts(ana)).body).toEqual([
+        newUntrackedMoney,
+        { ...bank, is_default: true, balance: 15000 },
+      ]);
+    });
+
+    it('takes what the Notification to Ben names, once he picks his Account', async () => {
+      const { ana, ben, benId, id, bank } = await flat('ben', 10000);
+      const pulled = await callOperation(app, 'leaseNotifications');
+      const notification = (
+        pulled.body as { type: string; data: { transaction?: Expense } }[]
+      ).find(({ data }) => data.transaction?.id === id);
+      expect(notification).toMatchObject({ type: 'untracked_money_added' });
+      const told = notification?.data.transaction;
+      if (told === undefined) throw new Error('The Notification has no Transaction.');
+
+      // As a Channel does: every field as it was told, but `happened_at`, and his Account.
+      const edited = await callOperation(app, 'replaceTransaction', {
+        params: { transaction_id: told.id },
+        headers: {
+          ...headersFor(ben, `tg:${ben}:pick`),
+          'If-Match': `"${String(told.revision)}"`,
+        },
+        body: {
+          kind: told.kind,
+          amount: told.amount,
+          group_id: told.group.id,
+          category_id: told.category.id,
+          payer_member_id: told.payer.id,
+          split: told.split,
+          merchant: told.merchant,
+          note: told.note,
+          account_id: bank?.id,
+        },
+      });
+
+      expect(edited.status).toBe(200);
+      expect(edited.body).toEqual({
+        ...(told as object),
+        revision: 2,
+        payer: { id: benId, name: 'Ben' },
+        my_account: { id: bank?.id, name: 'Bank', is_untracked: false, is_closed: false },
+      });
+      expect((await listAccounts(ben)).body).toMatchObject([
+        { is_untracked: true, balance: 0 },
+        { id: bank?.id, balance: 7000 },
+      ]);
+      const seenByAna = await callOperation(app, 'getTransaction', {
+        params: { transaction_id: id },
+        headers: headersFor(ana),
+      });
+      expect(seenByAna.body).toMatchObject({ revision: 2, my_account: null });
+    });
+
+    it('takes a Closed Account away from zero when Ben edits what Ana paid from it', async () => {
+      const { ana, ben, bank, body, id } = await flat('ana', 3000);
+      // The Default Account can't be closed.
+      const cash = await addAccount(ana, 'Cash', 0);
+      await callOperation(app, 'setDefaultAccount', {
+        headers: headersFor(ana, `tg:${ana}:default`),
+        body: { account_id: cash.id },
+      });
+      const closed = await callOperation(app, 'closeAccount', {
+        params: { account_id: bank?.id ?? '' },
+        headers: headersFor(ana, `tg:${ana}:close`),
+      });
+      expect(closed.status).toBe(200);
+
+      await edit(ben, id, { ...body, amount: 3200 });
+
+      const accounts = await callOperation(app, 'listAccounts', {
+        query: { include_closed: 'true' },
+        headers: headersFor(ana),
+      });
+      expect(accounts.body).toMatchObject([
+        { is_untracked: true, balance: 0 },
+        { id: bank?.id, balance: -200, closed_at: expect.any(String) as string },
+        { id: cash.id, balance: 0 },
+      ]);
+    });
+  });
+
+  it('Ana deletes the Expense and the Loan she shares with Ben, and every balance both of them read is back', async () => {
+    const { ana, ben, groupId, anaId, benId } = await groupOfAnaAndBen('Flat 3B');
+    await callOperation(app, 'createAccount', {
+      headers: headersFor(ana, `tg:${ana}:bank`),
+      body: { name: 'Bank', opening_balance: 15000 },
+    });
+    const directory = await callOperation(app, 'getDirectory', { headers: headersFor(ana) });
+    const { groups } = directory.body as {
+      groups: { id: string; categories: { id: string }[] }[];
+    };
+    const loan = {
+      kind: 'loan',
+      group_id: groupId,
+      amount: 1000,
+      lender_member_id: anaId,
+      borrower_member_id: benId,
+    };
+    const expense = {
+      kind: 'expense',
+      amount: 3690,
+      group_id: groupId,
+      category_id: groups.find(({ id }) => id === groupId)?.categories[0]?.id,
+      payer_member_id: anaId,
+      split: { kind: 'equal', member_ids: [anaId, benId] },
+    };
+    const record = async (body: object, key: string) => {
+      const recorded = await callOperation(app, 'createTransaction', {
+        headers: headersFor(ana, `tg:${ana}:${key}`),
+        body,
+      });
+      expect(recorded.status).toBe(201);
+      return (recorded.body as { id: string }).id;
+    };
+    /** Everything that a balance shows in, as each of the two reads it. */
+    const balances = async () => {
+      const read = [];
+      for (const actor of [ana, ben]) {
+        const headers = headersFor(actor);
+        const ofGroup = { params: { group_id: groupId }, headers };
+        read.push(
+          (await callOperation(app, 'listAccounts', { headers })).body as unknown,
+          (await callOperation(app, 'getGroupBalances', ofGroup)).body as unknown,
+          (await callOperation(app, 'getMyBalances', { headers })).body as unknown,
+        );
+      }
+      return read;
+    };
+    // This one stays, so the balances aren't zero before.
+    await record({ ...loan, amount: 200 }, 'first-loan');
+    const before = await balances();
+
+    const ids = [await record(expense, 'expense'), await record(loan, 'loan')];
+    const recorded = await balances();
+    for (const id of ids) {
+      const deleted = await callOperation(app, 'deleteTransaction', {
+        params: { transaction_id: id },
+        headers: { ...headersFor(ana, `tg:${ana}:delete:${id}`), 'If-Match': '"1"' },
+      });
+      expect(deleted.status).toBe(204);
+    }
+
+    expect(await balances()).toEqual(before);
+    for (const [index, read] of recorded.entries()) expect(read).not.toEqual(before[index]);
+  });
 });
+
+/** What a Channel reads from an Expense in a Notification. */
+interface Expense {
+  id: string;
+  kind: string;
+  revision: number;
+  amount: number;
+  group: { id: string };
+  category: { id: string };
+  payer: { id: string };
+  split: object;
+  merchant: string | null;
+  note: string | null;
+}

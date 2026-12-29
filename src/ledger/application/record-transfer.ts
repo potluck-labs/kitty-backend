@@ -4,12 +4,15 @@ import { type Id, newId } from '../../shared/ids.js';
 import { RANDOM, type Random } from '../../shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { newUserBook } from '../domain/book.js';
-import type { LedgerSide } from '../domain/posting.js';
-import type { OwnAccount } from '../domain/sender.js';
-import { checkTransfer, newTransfer, type TransferFields } from '../domain/transfer.js';
+import {
+  checkTransfer,
+  newTransfer,
+  type TransferFields,
+  transferPostings,
+} from '../domain/transfer.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { GetTransaction } from './get-transaction.js';
+import { placePostings } from './place-postings.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
 import type { TransactionView } from './transaction-view.js';
 
@@ -36,26 +39,19 @@ export class RecordTransfer {
       const now = this.clock.now();
       const accounts = checkTransfer(fields, sender, now);
 
-      const book = await this.books.addIfMissing(newUserBook(userId, this.newId));
+      const postings = await placePostings(
+        this.books,
+        transferPostings(fields, accounts, { kind: 'user', id: userId }),
+        this.newId,
+      );
       const transfer = newTransfer(
         fields,
-        {
-          to: await this.sideOf(accounts.to),
-          from: await this.sideOf(accounts.from),
-          correctionLedgerAccountId: book.correctionLedgerAccountId,
-          timeZone: sender.timeZone,
-          now,
-        },
+        { postings, timeZone: sender.timeZone, now },
         this.newId,
       );
       await this.transactions.add(transfer);
       return this.getTransaction.execute({ userId, transactionId: transfer.id });
     });
-  }
-
-  /** Never Untracked money, so the Account got its Ledger account when it opened. */
-  private async sideOf({ id, openedAt }: OwnAccount): Promise<LedgerSide> {
-    return { ledgerAccountId: await this.books.ledgerAccountOf(id), openedAt };
   }
 
   private readonly newId = (): Id => newId(this.clock, this.random);

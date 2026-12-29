@@ -4,26 +4,17 @@ import { AccountClosed, NotFound, ValidationFailed } from '../../shared/refusals
 import { bookOwnerOf } from './book.js';
 import type { Category } from './category.js';
 import type { UserParty } from './party.js';
-import {
-  type AccountToPostOn,
-  balancePostings,
-  type PlacedPosting,
-  type PlannedPosting,
-} from './planned-posting.js';
-import {
-  type GroupMember,
-  memberOf,
-  type OwnAccount,
-  type SeenGroup,
-  type Sender,
-} from './sender.js';
-import { computeShares, type Share, type Split, splitErrorCode } from './split.js';
+import { type AccountToPostOn, balancePostings, type PlannedPosting } from './planned-posting.js';
+import { type MovedMoney, readExpense, type RecordedTransaction } from './recorded-transaction.js';
+import { type GroupMember, memberOf, type SeenGroup, type Sender } from './sender.js';
+import { type AccountChoice, chooseAccount } from './side.js';
+import { computeShares, isSameSplit, type Share, type Split, splitErrorCode } from './split.js';
 import {
   fieldErrors,
   newTransaction,
   ownAccount,
   ownGroup,
-  type RecordingTime,
+  type RevisionInputs,
   refuseInvalid,
   type Seen,
   type Transaction,
@@ -35,25 +26,21 @@ export interface ExpenseFields extends TransactionFields {
   readonly categoryId: Id;
   /** The Payer. */
   readonly payerMemberId: Id;
-  /**
-   * The sender's own Account. Undefined for the Default Account, or for Untracked money when the
-   * sender has none (ADR 0012).
-   */
+  /** The sender's own Account. Without it, `chooseAccount` says where the money leaves. */
   readonly accountId: Id | undefined;
   readonly split: Split;
   /** The Merchant, as typed. */
   readonly merchant: string | null;
 }
 
-/** What `checkExpense` found: who records the Expense, and whom and what it names. */
+/** What `checkExpense` found: who sends the Expense, and whom and what it names. */
 export interface CheckedExpense {
   readonly group: SeenGroup;
   readonly category: Category;
   /** The sender's own Member in the Group. */
-  readonly recordedBy: GroupMember;
+  readonly ownMember: GroupMember;
   readonly payer: GroupMember;
-  /** The Account the sender paid from, or `null` when another Member paid. */
-  readonly account: OwnAccount | null;
+  readonly paidFrom: AccountChoice;
 }
 
 /**
@@ -63,21 +50,22 @@ export interface CheckedExpense {
  *
  * @param seen Its Category is the one with the id that the Expense names, whichever Group it
  *   belongs to.
+ * @param paidBefore On an edit, the money that left on the current revision.
  */
 export function checkExpense(
   { groupId, payerMemberId, accountId, ...fields }: ExpenseFields,
   sender: Sender,
   seen: Seen & { readonly category: Category | undefined },
   now: Date,
+  paidBefore?: MovedMoney,
 ): CheckedExpense {
-  const { group, ownMember: recordedBy } = ownGroup(seen, groupId);
+  const { group, ownMember } = ownGroup(seen, groupId);
   const { category } = seen;
   if (category === undefined || !seen.groups.some(({ id }) => id === category.groupId)) {
     throw new NotFound();
   }
   // One the sender doesn't have is not found, also when they have no side to use it on.
   const named = accountId === undefined ? undefined : ownAccount(sender, accountId);
-  const account = payerMemberId === recordedBy.id ? (named ?? unnamedSide(sender)) : null;
 
   const errors = fieldErrors(fields, now);
   if (category.groupId !== group.id) {
@@ -85,7 +73,7 @@ export function checkExpense(
   }
   const splitCode = splitErrorCode(fields.amount, fields.split, memberIdsOf(group));
   if (splitCode !== null) errors.push({ field: 'split', code: splitCode });
-  if (named !== undefined && account === null) {
+  if (named !== undefined && payerMemberId !== ownMember.id) {
     errors.push({ field: 'account_id', code: 'sender_has_no_side' });
   } else if (named?.isUntracked) {
     // With no Default Account, Untracked money pays. But the sender can't name it.
@@ -99,8 +87,10 @@ export function checkExpense(
     ]);
   }
   refuseInvalid(errors);
-  if (account?.isClosed) throw new AccountClosed();
-  return { group, category, recordedBy, payer, account };
+  // The Default Account is never closed, and one that stays as it was may be.
+  if (named?.isClosed) throw new AccountClosed();
+  const paidFrom = chooseAccount(payer, { sender, ownMember, named }, paidBefore);
+  return { group, category, ownMember, payer, paidFrom };
 }
 
 /** The Shares of an Expense that `checkExpense` has checked. */
@@ -112,19 +102,24 @@ export function sharesOf(
   return computeShares({ amount, split, groupMemberIds: memberIdsOf(group), random });
 }
 
-function memberIdsOf({ members }: SeenGroup): Id[] {
-  return members.map(({ id }) => id);
+/**
+ * The Shares of an edited Expense that `checkExpense` has checked. With the same amount and the same
+ * Split as on the current revision, each stays as it was, so the leftover cent doesn't move.
+ */
+export function sharesAfterEdit(
+  current: RecordedTransaction,
+  fields: ExpenseFields,
+  checked: CheckedExpense,
+  random: Random,
+): Share[] {
+  const { paid, split, shares } = readExpense(current, checked.group);
+  return fields.amount === paid.amount && isSameSplit(fields.split, split)
+    ? shares.map(({ member, amount }) => ({ memberId: member.id, amount }))
+    : sharesOf(fields, checked, random);
 }
 
-/**
- * The Account on the sender's side when they name none: their Default Account, else Untracked
- * money (ADR 0012).
- */
-function unnamedSide(sender: Sender): OwnAccount {
-  if (sender.defaultAccountId !== null) return ownAccount(sender, sender.defaultAccountId);
-  const untracked = sender.accounts.find(({ isUntracked }) => isUntracked);
-  if (untracked === undefined) throw new Error('The sender has no Untracked money.');
-  return untracked;
+function memberIdsOf({ members }: SeenGroup): Id[] {
+  return members.map(({ id }) => id);
 }
 
 /**
@@ -137,8 +132,7 @@ function unnamedSide(sender: Sender): OwnAccount {
  *
  * So each person's sum to zero in their own Book.
  *
- * @param paidFrom The Payer's Account: the sender's own when they paid, else the Payer's Untracked
- *   money.
+ * @param paidFrom The Payer's Account, which `findChosenAccount` found.
  */
 export function expensePostings(
   { amount }: ExpenseFields,
@@ -189,15 +183,15 @@ export function expenseParties(
 /** An Expense at revision 1, with the Postings that `expensePostings` planned. */
 export function newExpense(
   fields: ExpenseFields,
-  { group, category, recordedBy }: CheckedExpense,
-  recorded: { postings: readonly PlacedPosting[] } & RecordingTime,
+  { group, category, ownMember }: CheckedExpense,
+  recorded: RevisionInputs,
   newId: () => Id,
 ): Transaction {
   return newTransaction(
     {
       kind: 'expense',
       groupId: group.id,
-      recordedByMemberId: recordedBy.id,
+      recordedByMemberId: ownMember.id,
       categoryId: category.id,
       merchant: fields.merchant,
       split: fields.split,

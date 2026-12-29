@@ -7,13 +7,14 @@ import { KyselyTransactionRepository } from './adapters/kysely-transaction-repos
 import { ACCOUNT_BALANCES } from './application/account-balances.js';
 import { BOOK_REPOSITORY } from './application/book-repository.js';
 import { CATEGORY_REPOSITORY } from './application/category-repository.js';
+import { DeleteTransaction } from './application/delete-transaction.js';
+import { EditTransaction } from './application/edit-transaction.js';
 import { LedgerFrontDesk } from './application/front-desk.js';
 import { GetTransaction } from './application/get-transaction.js';
-import { NotifyParties } from './application/notify-parties.js';
+import { NotifyOthers } from './application/notify-others.js';
 import { RecordExpense } from './application/record-expense.js';
 import { RecordIncome } from './application/record-income.js';
-import { RecordLoan } from './application/record-loan.js';
-import { RecordSettlement } from './application/record-settlement.js';
+import { RecordLoanOrSettlement } from './application/record-loan-or-settlement.js';
 import { RecordTransfer } from './application/record-transfer.js';
 import { TRANSACTION_REPOSITORY } from './application/transaction-repository.js';
 
@@ -29,13 +30,14 @@ import { TRANSACTION_REPOSITORY } from './application/transaction-repository.js'
     { provide: BOOK_REPOSITORY, useClass: KyselyBookRepository },
     { provide: CATEGORY_REPOSITORY, useClass: KyselyCategoryRepository },
     { provide: TRANSACTION_REPOSITORY, useClass: KyselyTransactionRepository },
+    DeleteTransaction,
+    EditTransaction,
     GetTransaction,
     LedgerFrontDesk,
-    NotifyParties,
+    NotifyOthers,
     RecordExpense,
     RecordIncome,
-    RecordLoan,
-    RecordSettlement,
+    RecordLoanOrSettlement,
     RecordTransfer,
   ],
   exports: [LedgerFrontDesk],

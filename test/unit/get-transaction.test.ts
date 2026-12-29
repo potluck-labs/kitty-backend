@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RecordExpenseRequest } from '../../src/ledger/application/record-expense.js';
 import { RecordIncome } from '../../src/ledger/application/record-income.js';
+import type { RecordLoanOrSettlementRequest } from '../../src/ledger/application/record-loan-or-settlement.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
 import { NotFound } from '../../src/shared/refusals.js';
 import { CASH_OPENED_AT, OPENED_AT, usersWhoRecord } from '../support/users-who-record.js';
@@ -8,7 +9,8 @@ import { CASH_OPENED_AT, OPENED_AT, usersWhoRecord } from '../support/users-who-
 /** The Users of `usersWhoRecord`, with Transactions of Ana's to read. */
 async function setUp() {
   const world = await usersWhoRecord();
-  const { users, books, transactions, getTransaction, recordExpense } = world;
+  const { users, books, transactions, getTransaction } = world;
+  const { recordExpense, recordLoanOrSettlement } = world;
   const { unitOfWork, clock, random } = world;
   const ownParts = [users, books, transactions, getTransaction, unitOfWork, clock, random] as const;
   return {
@@ -33,6 +35,29 @@ async function setUp() {
       });
       return id;
     },
+    /** Ana lends 900 to Ben in the Group `trip`, where Dan is a Member too. */
+    recordLoan: async (happenedAt?: Date) => {
+      const { id } = await recordLoanOrSettlement.execute({
+        ...bySenderInTrip,
+        kind: 'loan',
+        lenderMemberId: 'ana-in-trip',
+        borrowerMemberId: 'ben-in-trip',
+        happenedAt,
+      });
+      return id;
+    },
+    /** Ben pays Ana 900 there, and Ana records it. */
+    recordSettlement: async (balance: 'shared' | 'loan', happenedAt?: Date) => {
+      const { id } = await recordLoanOrSettlement.execute({
+        ...bySenderInTrip,
+        kind: 'settlement',
+        payerMemberId: 'ben-in-trip',
+        payeeMemberId: 'ana-in-trip',
+        balance,
+        happenedAt,
+      });
+      return id;
+    },
     /** Ana moves 4000 from Cash to Bank, which opened later. */
     recordTransfer: async (happenedAt?: Date) => {
       const transfer = { fromAccountId: 'cash', toAccountId: 'bank', amount: 4000, note: null };
@@ -46,6 +71,17 @@ async function setUp() {
     },
   };
 }
+
+/** What Ana sends with a Loan or a Settlement in the Group `trip`. */
+const bySenderInTrip = {
+  userId: 'ana',
+  amount: 900,
+  groupId: 'trip',
+  accountId: undefined,
+  note: null,
+  channel: 'telegram',
+  originChatId: undefined,
+} satisfies Partial<RecordLoanOrSettlementRequest>;
 
 const BANK = { id: 'bank', name: 'Bank', isUntracked: false, isClosed: false, openedAt: OPENED_AT };
 const CASH = { ...BANK, id: 'cash', name: 'Cash', openedAt: CASH_OPENED_AT };
@@ -150,6 +186,65 @@ describe('reading an Expense', () => {
     const id = await recordInTrip();
 
     await expect(read('cleo', id)).rejects.toThrow(NotFound);
+  });
+});
+
+describe('reading a Loan or a Settlement', () => {
+  const [ana, ben] = [
+    { id: 'ana-in-trip', name: 'Ana' },
+    { id: 'ben-in-trip', name: 'Ben' },
+  ];
+
+  it('shows the lender, the borrower, and only the own Account of each', async () => {
+    const { read, recordLoan } = await setUp();
+    const id = await recordLoan();
+
+    const shown = { kind: 'loan', amount: 900, recordedBy: ana, lender: ana, borrower: ben };
+    const bens = { id: 'ben-untracked', isUntracked: true };
+    expect(await read('ana', id)).toMatchObject({ ...shown, myAccount: BANK, canChange: true });
+    expect(await read('ben', id)).toMatchObject({ ...shown, myAccount: bens, canChange: true });
+    expect(await read('dan', id)).toMatchObject({ ...shown, myAccount: null, canChange: false });
+  });
+
+  it.each(['shared', 'loan'] as const)(
+    'shows the payer, the payee, and the %s balance, and only the own Account of each',
+    async (balance) => {
+      const { read, recordSettlement } = await setUp();
+      const id = await recordSettlement(balance);
+
+      const shown = {
+        kind: 'settlement',
+        amount: 900,
+        recordedBy: ana,
+        payer: ben,
+        payee: ana,
+        balance,
+      };
+      const bens = { id: 'ben-untracked', isUntracked: true };
+      expect(await read('ana', id)).toMatchObject({ ...shown, myAccount: BANK, canChange: true });
+      expect(await read('ben', id)).toMatchObject({ ...shown, myAccount: bens, canChange: true });
+      expect(await read('dan', id)).toMatchObject({ ...shown, myAccount: null, canChange: false });
+    },
+  );
+
+  // Bank then also has the opposite amount, from its correction (local ADR 0011).
+  it('keeps its two Members when it has a correction', async () => {
+    const { read, recordLoan, recordSettlement } = await setUp();
+    const before = new Date('2026-10-01T09:00:00.000Z');
+
+    const loan = await read('dan', await recordLoan(before));
+    const settlement = await read('dan', await recordSettlement('shared', before));
+
+    expect(loan).toMatchObject({ amount: 900, lender: ana, borrower: ben });
+    expect(settlement).toMatchObject({ amount: 900, payer: ben, payee: ana });
+  });
+
+  it('is not found for a User outside its Group', async () => {
+    const { read, recordLoan, recordSettlement } = await setUp();
+
+    for (const id of [await recordLoan(), await recordSettlement('loan')]) {
+      await expect(read('cleo', id)).rejects.toThrow(NotFound);
+    }
   });
 });
 

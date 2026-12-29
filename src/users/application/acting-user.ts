@@ -9,7 +9,8 @@ export async function findActingUser(users: UserRepository, id: Id): Promise<Use
 
 /**
  * The acting User, whom the caller found a moment ago, held until this unit of work ends (local ADR
- * 0008). For a use case that changes and saves them, or that needs what they have to stay the same.
+ * 0008). For a use case that changes and saves them, that needs what they have to stay the same, or
+ * that takes other locks after this one.
  */
 export async function lockActingUser(users: UserRepository, id: Id): Promise<User> {
   return existing(await users.lockById(id));

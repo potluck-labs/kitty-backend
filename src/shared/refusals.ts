@@ -33,6 +33,17 @@ export class AccountClosed extends Conflict {
 }
 
 /**
+ * The User changes a Transaction that is deleted already. Becomes `409 transaction_deleted`, also
+ * when they saw another revision than the last one.
+ */
+export class TransactionDeleted extends Conflict {
+  constructor() {
+    super('transaction_deleted', 'The Transaction is deleted.');
+    this.name = 'TransactionDeleted';
+  }
+}
+
+/**
  * Something the request names doesn't exist, or the User can't see it. Becomes `404 not_found`.
  * It doesn't say which of the two, because that would tell the User about someone else's data.
  */
@@ -82,6 +93,17 @@ export class NotPermitted extends Error {
   constructor() {
     super("The User isn't allowed to do this.");
     this.name = 'NotPermitted';
+  }
+}
+
+/**
+ * The User changes another revision of a Transaction than the current one. Becomes
+ * `412 revision_conflict` with `current_revision`.
+ */
+export class RevisionConflict extends Error {
+  constructor(readonly currentRevision: number) {
+    super('The Transaction has another revision now.');
+    this.name = 'RevisionConflict';
   }
 }
 

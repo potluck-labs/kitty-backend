@@ -14,6 +14,11 @@ export interface TransactionPosting extends Posting {
    * and between which Ledger accounts (local ADR 0011). A sum counts both.
    */
   readonly isCorrection: boolean;
+  /**
+   * Whether it cancels a Posting of the revision before. The others are the ones in force from this
+   * revision on, and alone say what the Transaction is (local ADR 0014). A sum counts both.
+   */
+  readonly isCancelling: boolean;
 }
 
 /** A Ledger account that an amount goes to or comes from. */

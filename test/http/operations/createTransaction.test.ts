@@ -76,13 +76,13 @@ describe('POST /v1/transactions', () => {
 
   /** Ana, and the Group Trip that she made, with Ben and the Placeholder Member Dad. */
   async function tripWithBen() {
-    const [{ actor, userId, bank }, ben] = [await ana(), await ana()];
+    const [{ actor, userId, bank, cash }, ben] = [await ana(), await ana()];
     const trip = await groupWithDad(
       (token) => app.get(token, { strict: false }),
       [userId, { userId: ben.userId, firstName: 'Ben' }],
     );
     const [anaInTrip, benInTrip] = [trip.memberOf(userId), trip.memberOf(ben.userId)];
-    return { actor, bank, trip, anaInTrip, benInTrip };
+    return { actor, bank, cash, trip, anaInTrip, benInTrip };
   }
 
   /** Sends the actor's request, with an `Idempotency-Key` of its own unless one is given. */
@@ -573,6 +573,83 @@ describe('POST /v1/transactions', () => {
       current_version: 2,
     });
   });
+
+  // The whole bodies, because the contract lets a leaked field through.
+  it('records a Loan of the sender with 201 and the ETag of revision 1', async () => {
+    const { actor, bank, trip, anaInTrip, benInTrip } = await tripWithBen();
+
+    const response = await createTransaction(actor, {
+      kind: 'loan',
+      amount: 5000,
+      group_id: trip.groupId,
+      lender_member_id: anaInTrip,
+      borrower_member_id: benInTrip,
+      note: 'for the train',
+      happened_at: '2026-11-20T14:00:00Z',
+      origin_chat_id: '123456',
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.headers.etag).toBe('"1"');
+    const lender = { id: anaInTrip, name: 'Ana' };
+    expect(response.body).toEqual({
+      id: expect.any(String) as string,
+      kind: 'loan',
+      revision: 1,
+      group: { id: trip.groupId, name: 'Trip' },
+      recorded_by: lender,
+      recorded_at: NOW,
+      happened_at: '2026-11-20T14:00:00.000Z',
+      happened_on: '2026-11-20',
+      amount: 5000,
+      note: 'for the train',
+      lender,
+      borrower: { id: benInTrip, name: 'Ben' },
+      my_account: { id: bank, name: 'Bank', is_untracked: false, is_closed: false },
+      can_change: true,
+      deleted_at: null,
+    });
+  });
+
+  it.each(['shared', 'loan'])(
+    'records a Settlement of the %s balance that a Placeholder Member paid with 201',
+    async (balance) => {
+      const { actor, cash, trip, anaInTrip } = await tripWithBen();
+
+      const response = await createTransaction(actor, {
+        kind: 'settlement',
+        amount: 5000,
+        group_id: trip.groupId,
+        payer_member_id: trip.dad,
+        payee_member_id: anaInTrip,
+        balance,
+        account_id: cash,
+        happened_at: '2026-11-20T14:00:00Z',
+      });
+
+      expect(response.status).toBe(201);
+      expect(response.headers.etag).toBe('"1"');
+      const payee = { id: anaInTrip, name: 'Ana' };
+      expect(response.body).toEqual({
+        id: expect.any(String) as string,
+        kind: 'settlement',
+        revision: 1,
+        group: { id: trip.groupId, name: 'Trip' },
+        recorded_by: payee,
+        recorded_at: NOW,
+        happened_at: '2026-11-20T14:00:00.000Z',
+        happened_on: '2026-11-20',
+        amount: 5000,
+        note: null,
+        payer: { id: trip.dad, name: 'Dad' },
+        payee,
+        balance,
+        my_account: { id: cash, name: 'Cash', is_untracked: false, is_closed: false },
+        can_change: true,
+        deleted_at: null,
+      });
+    },
+  );
 
   describe.each([
     {

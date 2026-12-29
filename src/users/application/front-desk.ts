@@ -8,7 +8,7 @@ import { KeepUsername, type KeepUsernameRequest } from './keep-username.js';
 import { PRIVACY_NOTICES } from './privacy-notices.js';
 import { USER_REPOSITORY, type UserRepository } from './user-repository.js';
 
-/** A User who records a Transaction, as other modules see them. */
+/** A User who records, edits, or deletes a Transaction, as other modules see them. */
 export interface Sender {
   /** An IANA time zone name. */
   readonly timeZone: string;
@@ -51,8 +51,8 @@ export class UsersFrontDesk {
   }
 
   /**
-   * The id of a User's Untracked money, which never changes. For a use case that records money of
-   * a User who isn't the sender (ADR 0012), so it holds no one. `lockSender` gives the sender's.
+   * The id of a User's Untracked money, which never changes. For a use case that moves money of a
+   * User who isn't the sender (ADR 0012), so it holds no one. `lockSender` gives the sender's.
    */
   async untrackedMoneyIdOf(userId: Id): Promise<Id> {
     return (await this.userWith(userId)).untrackedMoneyId;
@@ -75,9 +75,10 @@ export class UsersFrontDesk {
   }
 
   /**
-   * Holds the acting User until the unit of work ends (local ADR 0008), for a use case that
-   * checks a rule on what they have, such as how many Groups they are in. Call it before anything else in
-   * the unit of work.
+   * Holds the acting User until the unit of work ends (local ADR 0008), for a use case that needs
+   * nothing of them back. It checks a rule on what they have, such as how many Groups they are in,
+   * or it only has to take its locks in the same order as the others, as a delete of a Transaction
+   * does. Call it before anything else in the unit of work.
    */
   async lockUser(userId: Id): Promise<void> {
     await lockActingUser(this.users, userId);
@@ -94,9 +95,9 @@ export class UsersFrontDesk {
   }
 
   /**
-   * The acting User, for a use case that records a Transaction. Holds them until its unit of
-   * work ends (local ADR 0008), so none of their Accounts closes or is deleted before the
-   * Transaction is there.
+   * The acting User, for a use case that records or edits a Transaction. Holds them until its unit
+   * of work ends (local ADR 0008), so none of their Accounts closes or is deleted before the
+   * Transaction or its new revision is there.
    */
   async lockSender(userId: Id): Promise<Sender> {
     const user = await lockActingUser(this.users, userId);
@@ -108,9 +109,9 @@ export class UsersFrontDesk {
   }
 
   /**
-   * A User's Accounts, Open and Closed, to show them on a Transaction that this User reads. It
-   * holds no one, so a use case can ask it for a User who isn't the sender. Show them to nobody
-   * else.
+   * A User's Accounts, Open and Closed, to show them on a Transaction that this User reads, or to
+   * post again on the one their side is on. It holds no one, so a use case can ask it for a User
+   * who isn't the sender. Show them to nobody else.
    */
   async accountsOf(userId: Id): Promise<OwnAccount[]> {
     return ownAccounts(await this.userWith(userId));

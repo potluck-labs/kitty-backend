@@ -1,8 +1,9 @@
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { newPersonalGroup } from '../../src/groups/domain/group.js';
 import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
-import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
+import { NotifyOthers } from '../../src/ledger/application/notify-others.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
+import { RecordLoanOrSettlement } from '../../src/ledger/application/record-loan-or-settlement.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import { matchKey } from '../../src/shared/match-key.js';
@@ -147,6 +148,11 @@ export async function usersWhoRecord({
   const groupsDesk = new GroupsFrontDesk(groups, clock, random);
   const outbox = new InMemoryOutbox();
   const getTransaction = new GetTransaction(usersDesk, groupsDesk, categories, transactions);
+  const notifyOthers = new NotifyOthers(
+    usersDesk,
+    new NotificationsFrontDesk(outbox, clock, random),
+    getTransaction,
+  );
   return {
     users: usersDesk,
     groups: groupsDesk,
@@ -156,6 +162,7 @@ export async function usersWhoRecord({
     books,
     transactions,
     getTransaction,
+    notifyOthers,
     outbox,
     recordExpense: new RecordExpense(
       usersDesk,
@@ -164,11 +171,18 @@ export async function usersWhoRecord({
       books,
       transactions,
       getTransaction,
-      new NotifyParties(
-        usersDesk,
-        new NotificationsFrontDesk(outbox, clock, random),
-        getTransaction,
-      ),
+      notifyOthers,
+      passThroughUnitOfWork,
+      clock,
+      random,
+    ),
+    recordLoanOrSettlement: new RecordLoanOrSettlement(
+      usersDesk,
+      groupsDesk,
+      books,
+      transactions,
+      getTransaction,
+      notifyOthers,
       passThroughUnitOfWork,
       clock,
       random,
