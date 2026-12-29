@@ -12,6 +12,7 @@ import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import type { TransactionRepository } from '../../src/ledger/application/transaction-repository.js';
 import type { AccountOpening } from '../../src/ledger/domain/account-opening.js';
 import type {
+  BalanceKind,
   BalanceLedgerAccount,
   Book,
   CategoryLedgerAccount,
@@ -480,6 +481,15 @@ export class InMemoryCategories implements CategoryRepository {
   }
 }
 
+/** A Ledger account, as a test names it. */
+export interface DescribedLedgerAccount {
+  /** The User or the Placeholder Member whose Book it is in. */
+  readonly ownerId: Id;
+  readonly kind: 'account' | 'category' | BalanceKind | 'opening_balance' | 'income' | 'correction';
+  /** Its Account, its Category, or the other Member. `null` when a Book has only one of the kind. */
+  readonly heldId: Id | null;
+}
+
 export class InMemoryBooks implements BookRepository {
   /** By the id of the User or the Placeholder Member they belong to. */
   private readonly books = new Map<Id, Book>();
@@ -571,36 +581,43 @@ export class InMemoryBooks implements BookRepository {
     )?.id;
   }
 
-  /**
-   * Whose Book a Ledger account is in, and what it holds, such as `account bank`, `shared
-   * ben-in-flat`, or `correction`.
-   */
-  describe(ledgerAccountId: Id): { ownerId: Id; holds: string } {
+  /** Whose Book a Ledger account is in, and what it holds. */
+  describe(ledgerAccountId: Id): DescribedLedgerAccount {
     const named = [
-      ...[...this.ledgerAccounts].map(([accountId, own]) => ({
-        ...own,
-        holds: `account ${accountId}`,
+      ...[...this.ledgerAccounts].map(([accountId, { id, bookId }]) => ({
+        id,
+        bookId,
+        kind: 'account' as const,
+        heldId: accountId,
       })),
-      ...this.categoryLedgerAccounts.map((own) => ({
-        ...own,
-        holds: `category ${own.categoryId}`,
+      ...this.categoryLedgerAccounts.map(({ id, bookId, categoryId }) => ({
+        id,
+        bookId,
+        kind: 'category' as const,
+        heldId: categoryId,
       })),
-      ...this.balanceLedgerAccounts.map((own) => ({
-        ...own,
-        holds: `${own.balance} ${own.otherMemberId}`,
+      ...this.balanceLedgerAccounts.map(({ id, bookId, balance, otherMemberId }) => ({
+        id,
+        bookId,
+        kind: balance,
+        heldId: otherMemberId,
       })),
-      ...[...this.books.values()].flatMap((book) => [
-        { id: book.openingBalanceLedgerAccountId, bookId: book.id, holds: 'opening_balance' },
-        { id: book.incomeLedgerAccountId, bookId: book.id, holds: 'income' },
-        { id: book.correctionLedgerAccountId, bookId: book.id, holds: 'correction' },
-      ]),
+      ...[...this.books.values()].flatMap((book) =>
+        (
+          [
+            ['opening_balance', book.openingBalanceLedgerAccountId],
+            ['income', book.incomeLedgerAccountId],
+            ['correction', book.correctionLedgerAccountId],
+          ] as const
+        ).map(([kind, id]) => ({ id, bookId: book.id, kind, heldId: null })),
+      ),
     ].filter(({ id }) => id === ledgerAccountId);
     const [found, ...others] = named;
     const book = [...this.books.values()].find(({ id }) => id === found?.bookId);
     if (found === undefined || others.length > 0 || book === undefined) {
       throw new Error('Not exactly one Ledger account in a Book has this id.');
     }
-    return { ownerId: book.owner.id, holds: found.holds };
+    return { ownerId: book.owner.id, kind: found.kind, heldId: found.heldId };
   }
 
   /** Every Account's opening, the oldest first. */
@@ -630,8 +647,7 @@ export class InMemoryTransactions implements TransactionRepository {
     if (stored === undefined) return Promise.resolve(undefined);
     const { revision, ...transaction } = structuredClone(stored);
     const postings = revision.postings.map(({ ledgerAccountId, amount, isCorrection }) => {
-      const { ownerId, holds } = this.books.describe(ledgerAccountId);
-      const [kind, heldId = null] = holds.split(' ');
+      const { ownerId, kind, heldId } = this.books.describe(ledgerAccountId);
       return {
         ownerId,
         accountId: kind === 'account' ? heldId : null,

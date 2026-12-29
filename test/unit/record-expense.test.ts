@@ -1,38 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import {
-  RecordExpense,
-  type RecordExpenseRequest,
-} from '../../src/ledger/application/record-expense.js';
+import type { RecordExpenseRequest } from '../../src/ledger/application/record-expense.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type { Id } from '../../src/shared/ids.js';
 import type { Random } from '../../src/shared/random.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../src/shared/refusals.js';
-import { countingRandom, type InMemoryBooks } from '../support/fakes.js';
+import {
+  countingRandom,
+  type DescribedLedgerAccount,
+  type InMemoryBooks,
+} from '../support/fakes.js';
 import { NOW, OPENED_AT, usersWhoRecord } from '../support/users-who-record.js';
 
 /**
  * The Users of `usersWhoRecord`, with `record` for an Expense in a Personal Group, and
  * `recordInTrip` for one in the Group `trip`.
  */
-async function setUp({
-  timeZone,
-  random: givenRandom,
-}: { timeZone?: string; random?: Random } = {}) {
-  const world = await usersWhoRecord({ timeZone, random: givenRandom });
-  const { users, groups, categories, books, transactions, getTransaction } = world;
-  const { notifyParties, unitOfWork, clock, random } = world;
-  const recordExpense = new RecordExpense(
-    users,
-    groups,
-    categories,
-    books,
-    transactions,
-    getTransaction,
-    notifyParties,
-    unitOfWork,
-    clock,
-    random,
-  );
+async function setUp({ timeZone, random }: { timeZone?: string; random?: Random } = {}) {
+  const world = await usersWhoRecord({ timeZone, random });
+  const { recordExpense } = world;
   /**
    * This User spends 450 on Eating out in their Personal Group, and the Share is all theirs, with
    * these fields in place of the usual ones.
@@ -84,11 +69,16 @@ async function setUp({
 function postingsByBook(books: InMemoryBooks, { revision }: Transaction): Record<Id, string[]> {
   const byBook: Record<Id, string[]> = {};
   for (const { ledgerAccountId, amount } of revision.postings) {
-    const { ownerId, holds } = books.describe(ledgerAccountId);
-    (byBook[ownerId] ??= []).push(`${holds}: ${String(amount)}`);
+    const ledgerAccount = books.describe(ledgerAccountId);
+    (byBook[ledgerAccount.ownerId] ??= []).push(`${textOf(ledgerAccount)}: ${String(amount)}`);
   }
   for (const postings of Object.values(byBook)) postings.sort();
   return byBook;
+}
+
+/** What a Ledger account holds, such as `account bank`, `shared ben-in-flat`, or `correction`. */
+function textOf({ kind, heldId }: DescribedLedgerAccount): string {
+  return heldId === null ? kind : `${kind} ${heldId}`;
 }
 
 /** The sum of these amounts for each key. */
@@ -674,8 +664,8 @@ describe('recording an Expense', () => {
         { ben: 0, dan: 0 },
         { ana: 0, 'dad-in-home': 0 },
       ]);
-      const owed = revisions.flat().filter(({ holds }) => holds.startsWith('shared '));
-      expect(sums(owed, ({ ownerId, holds }) => `${ownerId}: ${holds}`)).toEqual({
+      const owed = revisions.flat().filter(({ kind }) => kind === 'shared');
+      expect(sums(owed, (posting) => `${posting.ownerId}: ${textOf(posting)}`)).toEqual({
         'ana: shared ben-in-trip': 980,
         'ben: shared ana-in-trip': -980,
         'ana: shared dan-in-trip': 730,

@@ -2,34 +2,23 @@ import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
 import { CurrentDatabase } from '../../src/database/transactions.js';
-import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import {
   BOOK_REPOSITORY,
   type BookRepository,
 } from '../../src/ledger/application/book-repository.js';
-import {
-  CATEGORY_REPOSITORY,
-  type CategoryRepository,
-} from '../../src/ledger/application/category-repository.js';
-import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
-import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
-import {
-  TRANSACTION_REPOSITORY,
-  type TransactionRepository,
-} from '../../src/ledger/application/transaction-repository.js';
 import { type BookOwner, newBook } from '../../src/ledger/domain/book.js';
 import { systemClock } from '../../src/shared/clock.js';
 import { type Id, newId } from '../../src/shared/ids.js';
 import { systemRandom } from '../../src/shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
-import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { newActor } from '../support/actors.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { groupWithDad } from '../support/groups.js';
 import { overlapAtPause } from '../support/overlap.js';
 import { transactionPostingsOf } from '../support/postings.js';
+import { recordExpenseWith } from '../support/record-expense.js';
 
 /** Recording an Expense that several Members share, logged in as `kitty_app`. */
 describe('recording a shared Expense against Postgres', () => {
@@ -197,18 +186,7 @@ describe('recording a shared Expense against Postgres', () => {
             steps++;
             if (steps === step) await pause();
           });
-          return new RecordExpense(
-            backend.get(UsersFrontDesk),
-            backend.get(GroupsFrontDesk),
-            backend.get<CategoryRepository>(CATEGORY_REPOSITORY),
-            books,
-            backend.get<TransactionRepository>(TRANSACTION_REPOSITORY),
-            backend.get(GetTransaction),
-            backend.get(NotifyParties),
-            backend.get<UnitOfWork>(UNIT_OF_WORK),
-            systemClock,
-            systemRandom,
-          ).execute(paidBy(ana, 900));
+          return recordExpenseWith(backend, { books }).execute(paidBy(ana, 900));
         },
         () => backend.get(RecordExpense).execute({ ...paidBy(ben, 600), split: bensSplit }),
       );
@@ -259,18 +237,7 @@ describe('recording a shared Expense against Postgres', () => {
           throw new Error('The unit of work failed.');
         }),
     };
-    const recordExpense = new RecordExpense(
-      backend.get(UsersFrontDesk),
-      backend.get(GroupsFrontDesk),
-      backend.get<CategoryRepository>(CATEGORY_REPOSITORY),
-      backend.get<BookRepository>(BOOK_REPOSITORY),
-      backend.get<TransactionRepository>(TRANSACTION_REPOSITORY),
-      backend.get(GetTransaction),
-      backend.get(NotifyParties),
-      failing,
-      systemClock,
-      systemRandom,
-    );
+    const recordExpense = recordExpenseWith(backend, { unitOfWork: failing });
 
     await expect(recordExpense.execute(paidBy(ana, 3690))).rejects.toThrow(
       'The unit of work failed.',

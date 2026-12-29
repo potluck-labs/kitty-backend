@@ -3,30 +3,23 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import {
-  BOOK_REPOSITORY,
-  type BookRepository,
-} from '../../src/ledger/application/book-repository.js';
-import {
   CATEGORY_REPOSITORY,
   type CategoryRepository,
 } from '../../src/ledger/application/category-repository.js';
-import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
-import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
-import { systemRandom } from '../../src/shared/random.js';
 import { AccountClosed } from '../../src/shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
 import { AddAccount } from '../../src/users/application/add-account.js';
 import { CloseAccount } from '../../src/users/application/close-account.js';
-import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { balancesOfBankAndCash } from '../support/balances.js';
 import { overlap, overlapRecording } from '../support/overlap.js';
 import { transactionPostingsOf } from '../support/postings.js';
+import { recordExpenseWith } from '../support/record-expense.js';
 
 const OPENED_AT = new Date('2026-11-01T09:00:00.000Z');
 const NOW = new Date('2026-12-25T09:00:00.000Z');
@@ -178,19 +171,7 @@ describe('recording an Expense against Postgres', () => {
   it('keeps its Account from closing while it is being recorded', async () => {
     const [{ id }, refusal] = await overlapRecording(
       backend,
-      (pausing) =>
-        new RecordExpense(
-          backend.get(UsersFrontDesk),
-          backend.get(GroupsFrontDesk),
-          backend.get<CategoryRepository>(CATEGORY_REPOSITORY),
-          backend.get<BookRepository>(BOOK_REPOSITORY),
-          pausing,
-          backend.get(GetTransaction),
-          backend.get(NotifyParties),
-          backend.get<UnitOfWork>(UNIT_OF_WORK),
-          clock,
-          systemRandom,
-        ).execute(expense()),
+      (transactions) => recordExpenseWith(backend, { transactions }).execute(expense()),
       () =>
         backend
           .get(CloseAccount)

@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatLink } from '../../src/groups/domain/group.js';
-import {
-  RecordExpense,
-  type RecordExpenseRequest,
-} from '../../src/ledger/application/record-expense.js';
+import type { RecordExpenseRequest } from '../../src/ledger/application/record-expense.js';
 import { matchKey } from '../../src/shared/match-key.js';
 import { user, usersWhoRecord } from '../support/users-who-record.js';
 
@@ -22,8 +19,7 @@ const [DAD, DEE] = ['dad-in-3b', 'dee-in-3b'];
  */
 async function setUp({ chatLinks = [FLAT_CHAT] }: { chatLinks?: ChatLink[] } = {}) {
   const world = await usersWhoRecord();
-  const { users, groups, categories, books, transactions, getTransaction } = world;
-  const { notifyParties, unitOfWork, clock, random, repositories, outbox } = world;
+  const { repositories, categories, recordExpense, outbox } = world;
   await repositories.users.add(user('cara', '1005'));
   await repositories.users.add({ ...user('dee', '1006'), channelIdentities: [] });
   const member = (name: string) => ({
@@ -48,18 +44,6 @@ async function setUp({ chatLinks = [FLAT_CHAT] }: { chatLinks?: ChatLink[] } = {
   });
   const rent = { id: '3b-rent', groupId: 'flat-3b', name: 'Rent', nameKey: 'rent', sortOrder: 0 };
   await categories.add([rent]);
-  const recordExpense = new RecordExpense(
-    users,
-    groups,
-    categories,
-    books,
-    transactions,
-    getTransaction,
-    notifyParties,
-    unitOfWork,
-    clock,
-    random,
-  );
   return {
     /** Ana records an Expense on Rent, which she paid from Bank, unless the test says otherwise. */
     record: (fields: Pick<RecordExpenseRequest, 'split'> & Partial<RecordExpenseRequest>) =>

@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  RecordExpense,
-  type RecordExpenseRequest,
-} from '../../src/ledger/application/record-expense.js';
+import type { RecordExpenseRequest } from '../../src/ledger/application/record-expense.js';
 import { RecordIncome } from '../../src/ledger/application/record-income.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
 import { NotFound } from '../../src/shared/refusals.js';
@@ -11,20 +8,8 @@ import { CASH_OPENED_AT, OPENED_AT, usersWhoRecord } from '../support/users-who-
 /** The Users of `usersWhoRecord`, with Transactions of Ana's to read. */
 async function setUp() {
   const world = await usersWhoRecord();
-  const { users, groups, categories, books, transactions, getTransaction } = world;
-  const { notifyParties, unitOfWork, clock, random } = world;
-  const recordExpense = new RecordExpense(
-    users,
-    groups,
-    categories,
-    books,
-    transactions,
-    getTransaction,
-    notifyParties,
-    unitOfWork,
-    clock,
-    random,
-  );
+  const { users, books, transactions, getTransaction, recordExpense } = world;
+  const { unitOfWork, clock, random } = world;
   const ownParts = [users, books, transactions, getTransaction, unitOfWork, clock, random] as const;
   return {
     read: (userId: string, transactionId: string) =>

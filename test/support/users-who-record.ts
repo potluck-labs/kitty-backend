@@ -2,6 +2,7 @@ import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { newPersonalGroup } from '../../src/groups/domain/group.js';
 import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
+import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import { matchKey } from '../../src/shared/match-key.js';
@@ -156,10 +157,21 @@ export async function usersWhoRecord({
     transactions,
     getTransaction,
     outbox,
-    notifyParties: new NotifyParties(
+    recordExpense: new RecordExpense(
       usersDesk,
-      new NotificationsFrontDesk(outbox, clock, random),
+      groupsDesk,
+      categories,
+      books,
+      transactions,
       getTransaction,
+      new NotifyParties(
+        usersDesk,
+        new NotificationsFrontDesk(outbox, clock, random),
+        getTransaction,
+      ),
+      passThroughUnitOfWork,
+      clock,
+      random,
     ),
     ledger,
     unitOfWork: passThroughUnitOfWork,
