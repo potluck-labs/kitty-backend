@@ -124,6 +124,7 @@ export class TransactionsController {
   @NeedsUser()
   async replace(
     @ActingUser() userId: Id,
+    @Actor() { channel }: ActingIdentity,
     @Param('transaction_id') transactionId: Id,
     @IfMatchRevision() revision: number,
     @Body() body: TransactionRequest,
@@ -132,7 +133,7 @@ export class TransactionsController {
     const edit = editOf(body);
     return sendTransaction(
       response,
-      await this.editTransaction.execute({ userId, transactionId, revision, edit }),
+      await this.editTransaction.execute({ userId, channel, transactionId, revision, edit }),
     );
   }
 

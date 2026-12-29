@@ -182,6 +182,7 @@ describe('DELETE /v1/transactions/{transaction_id}', () => {
       userId,
       transactionId: id,
       revision: 1,
+      channel: 'telegram',
       edit: {
         kind: 'income',
         amount: 200,

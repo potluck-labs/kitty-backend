@@ -30,6 +30,7 @@ export async function usersWhoEdit({ random }: { random?: Random | undefined } =
       world.books,
       world.transactions,
       world.getTransaction,
+      world.notifyParties,
       world.unitOfWork,
       fixedClock(LATER),
       world.random,

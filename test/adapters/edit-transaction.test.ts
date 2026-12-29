@@ -50,7 +50,7 @@ describe('editing a Transaction against Postgres', () => {
   beforeEach(async () => {
     now = OPENED_AT;
     ({ userId } = await backend.get(SignUp).execute({
-      channel: 'telegram',
+      channel: 'telegram' as const,
       channelUserId: String(nextChannelUserId++),
       username: undefined,
       noticeVersion: 1,
@@ -77,6 +77,7 @@ describe('editing a Transaction against Postgres', () => {
       userId,
       transactionId,
       revision: 1,
+      channel: 'telegram' as const,
       edit: {
         kind: 'transfer' as const,
         amount,

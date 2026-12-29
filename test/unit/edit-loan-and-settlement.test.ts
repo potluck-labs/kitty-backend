@@ -68,6 +68,7 @@ async function setUp(kindOf: (fields: Fields) => LoanOrSettlementFields) {
         userId,
         transactionId,
         revision,
+        channel: 'telegram',
         edit: kindOf({ ...FIELDS, ...fields }),
       }),
     /** The Account that the money leaves, and the one it enters, on the current revision. */
@@ -481,6 +482,7 @@ describe('the balance of an edited Settlement', () => {
       userId: 'ana',
       transactionId: id,
       revision: 1,
+      channel: 'telegram',
       edit: settlementOf(is)({ ...FIELDS, ...fields }),
     });
 

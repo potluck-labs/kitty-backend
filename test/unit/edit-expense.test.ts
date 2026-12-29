@@ -69,6 +69,7 @@ async function setUp(options?: { random: Random }) {
         userId,
         transactionId,
         revision,
+        channel: 'telegram',
         edit: { kind: 'expense', ...EXPENSE, ...fields },
       }),
     /** The Account that the money leaves on the current revision. */

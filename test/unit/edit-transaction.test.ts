@@ -57,7 +57,14 @@ async function setUp() {
     transactionId: string,
     sent: EditTransactionRequest['edit'],
     { userId = 'ana', revision = 1 } = {},
-  ) => world.editTransaction.execute({ userId, transactionId, revision, edit: sent });
+  ) =>
+    world.editTransaction.execute({
+      userId,
+      transactionId,
+      revision,
+      channel: 'telegram',
+      edit: sent,
+    });
   return {
     ...world,
     recordIncome: async (fields: Partial<IncomeFields> = {}) =>

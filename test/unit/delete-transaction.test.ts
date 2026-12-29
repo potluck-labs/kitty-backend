@@ -89,6 +89,7 @@ async function setUp() {
         userId: 'ana',
         transactionId,
         revision: 1,
+        channel: 'telegram',
         edit: {
           kind: 'transfer',
           amount,
@@ -104,6 +105,7 @@ async function setUp() {
         userId,
         transactionId,
         revision: 1,
+        channel: 'telegram',
         edit: { kind: 'expense', ...expense, ...fields },
       }),
     /** Edits a Loan or a Settlement of this file at revision 1, so it is between these two. */
@@ -118,6 +120,7 @@ async function setUp() {
         userId,
         transactionId,
         revision: 1,
+        channel: 'telegram',
         edit:
           kind === 'loan'
             ? { kind, ...fields, lenderMemberId: from, borrowerMemberId: to }

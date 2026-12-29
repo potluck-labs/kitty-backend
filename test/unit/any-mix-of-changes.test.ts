@@ -53,10 +53,10 @@ it.each([1, 2, 3])(
         continue;
       }
       const { id: transactionId, revision } = old;
-      const change = { userId, transactionId, revision };
+      const change = { userId, transactionId, revision, channel: 'telegram' } as const;
       try {
         if (pick([true, false, false, false, false, false])) {
-          await world.deleteTransaction.execute({ ...change, channel: 'telegram' });
+          await world.deleteTransaction.execute(change);
           live = live.filter((one) => one !== old);
           reached.deletes++;
         } else {

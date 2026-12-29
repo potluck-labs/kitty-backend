@@ -76,7 +76,9 @@ describe('reading a Transaction from Postgres', () => {
     fields: Partial<ExpenseFields>,
   ) {
     const edit = { kind: 'expense' as const, ...expense, ...fields };
-    return backend.get(EditTransaction).execute({ userId, transactionId, revision: 1, edit });
+    return backend
+      .get(EditTransaction)
+      .execute({ userId, transactionId, revision: 1, channel: 'telegram', edit });
   }
 
   it('shows the current revision, and lets a Party of an older one change it', async () => {
@@ -127,6 +129,7 @@ describe('reading a Transaction from Postgres', () => {
       userId: ana,
       transactionId: settlementId,
       revision: 1,
+      channel: 'telegram',
       edit: {
         ...settlement,
         amount: 600,

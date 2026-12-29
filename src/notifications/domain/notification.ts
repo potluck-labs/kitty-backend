@@ -43,6 +43,20 @@ interface UntrackedMoneyAdded {
   };
 }
 
+/**
+ * Someone edited a Transaction that the recipient recorded, or was a Party of before the edit, or
+ * is one of now.
+ */
+interface TransactionEdited {
+  readonly type: 'transaction_edited';
+  readonly data: {
+    /** As the recipient saw it before the edit. It can look the same as `current`. */
+    readonly previous: ShownTransaction;
+    readonly current: ShownTransaction;
+    readonly edited_by: NamedRef;
+  };
+}
+
 /** Someone deleted a Transaction that the recipient recorded or was a Party of at the end. */
 interface TransactionDeleted {
   readonly type: 'transaction_deleted';
@@ -100,6 +114,7 @@ interface ChatUnlinked {
 export type NotificationContent =
   | TransactionRecorded
   | UntrackedMoneyAdded
+  | TransactionEdited
   | TransactionDeleted
   | MemberJoined
   | GroupRenamed

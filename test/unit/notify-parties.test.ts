@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatLink } from '../../src/groups/domain/group.js';
-import { DeleteTransaction } from '../../src/ledger/application/delete-transaction.js';
+import type { TransactionEdit } from '../../src/ledger/application/edit-transaction.js';
 import type { RecordExpenseRequest } from '../../src/ledger/application/record-expense.js';
 import type { RecordLoanOrSettlementRequest } from '../../src/ledger/application/record-loan-or-settlement.js';
 import { RecordIncome } from '../../src/ledger/application/record-income.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
 import { transactionBody } from '../../src/ledger/application/transaction-body.js';
 import { matchKey } from '../../src/shared/match-key.js';
-import { fixedClock } from '../support/fakes.js';
-import { user, usersWhoRecord } from '../support/users-who-record.js';
+import { usersWhoEdit } from '../support/users-who-edit.js';
+import { user } from '../support/users-who-record.js';
 
-/** When a Transaction is deleted. */
-const LATER = new Date('2026-12-26T09:00:00.000Z');
 /** The chat of Flat 3B. */
 const FLAT_CHAT: ChatLink = { channel: 'telegram', chatId: '-1001', title: 'Flat 3B' };
 /** Ana's private chat with the bot, whose id is her own in the Channel. */
@@ -21,12 +19,12 @@ const [ANA, BEN, CARA] = ['ana-in-3b', 'ben-in-3b', 'cara-in-3b'];
 const [DAD, DEE] = ['dad-in-3b', 'dee-in-3b'];
 
 /**
- * The Users of `usersWhoRecord`, with the Group Flat 3B of Ana, Ben, Cara, Dee, and the Placeholder
+ * The Users of `usersWhoEdit`, with the Group Flat 3B of Ana, Ben, Cara, Dee, and the Placeholder
  * Member Dad. It has a chat, unless the test says otherwise. Dee has no identity in the Channel, so
  * nothing can reach her there.
  */
 async function setUp({ chatLinks = [FLAT_CHAT] }: { chatLinks?: ChatLink[] } = {}) {
-  const world = await usersWhoRecord();
+  const world = await usersWhoEdit();
   const { repositories, categories, recordExpense, recordLoanOrSettlement, outbox } = world;
   await repositories.users.add(user('cara', '1005'));
   await repositories.users.add({ ...user('dee', '1006'), channelIdentities: [] });
@@ -52,6 +50,18 @@ async function setUp({ chatLinks = [FLAT_CHAT] }: { chatLinks?: ChatLink[] } = {
   });
   const rent = { id: '3b-rent', groupId: 'flat-3b', name: 'Rent', nameKey: 'rent', sortOrder: 0 };
   await categories.add([rent]);
+  /** Each Notification after the first ones, as whom it goes to, its type, and its data. */
+  const written = (first = 0) =>
+    outbox
+      .all()
+      .slice(first)
+      .map(({ recipient, type, data }) => ({ recipient, type, data }));
+  /** Gives only the Notifications that this work writes. */
+  const writtenBy = async (work: () => Promise<unknown>) => {
+    const first = outbox.all().length;
+    await work();
+    return written(first);
+  };
   return {
     /** Ana records an Expense on Rent, which she paid from Bank, unless the test says otherwise. */
     record: (fields: Pick<RecordExpenseRequest, 'split'> & Partial<RecordExpenseRequest>) =>
@@ -86,28 +96,30 @@ async function setUp({ chatLinks = [FLAT_CHAT] }: { chatLinks?: ChatLink[] } = {
       return [income.id, transfer.id];
     },
     /** This User deletes it, at revision 1. Gives only the Notifications that this wrote. */
-    removeAs: async (userId: string, transactionId: string) => {
-      const { users, groups, transactions, notifyParties, unitOfWork, random } = world;
-      const before = outbox.all().length;
-      await new DeleteTransaction(
-        users,
-        groups,
-        transactions,
-        notifyParties,
-        unitOfWork,
-        fixedClock(LATER),
-        random,
-      ).execute({ userId, transactionId, revision: 1, channel: 'telegram' });
-      return outbox
-        .all()
-        .slice(before)
-        .map(({ recipient, type, data }) => ({ recipient, type, data }));
-    },
+    removeAs: (userId: string, transactionId: string) =>
+      writtenBy(() =>
+        world.deleteTransaction.execute({
+          userId,
+          transactionId,
+          revision: 1,
+          channel: 'telegram',
+        }),
+      ),
+    /** This User edits it, at revision 1. Gives only the Notifications that this wrote. */
+    editAs: (userId: string, transactionId: string, edit: TransactionEdit, revision = 1) =>
+      writtenBy(() =>
+        world.editTransaction.execute({
+          userId,
+          transactionId,
+          revision,
+          channel: 'telegram',
+          edit,
+        }),
+      ),
     /** What this User reads, as the contract's `Transaction`. */
     readAs: async (userId: string, transactionId: string) =>
       transactionBody(await world.getTransaction.execute({ userId, transactionId })),
-    /** Each Notification as whom it goes to, its type, and its data. */
-    written: () => outbox.all().map(({ recipient, type, data }) => ({ recipient, type, data })),
+    written,
   };
 }
 
@@ -146,6 +158,9 @@ const shownToAll = {
   category: { id: '3b-rent', name: 'Rent' },
   merchant: null,
 };
+
+/** Ana's Default Account, as a Transaction shows it to her. */
+const BANK = { id: 'bank', name: 'Bank', is_untracked: false, is_closed: false };
 
 /** This User's Untracked money, as a Transaction shows it to them. */
 function untrackedOf(userId: string) {
@@ -474,7 +489,6 @@ describe('Notifications of a new Loan or Settlement', () => {
 
 describe('Notifications of a deleted Transaction', () => {
   const DELETED_AT = '2026-12-26T09:00:00.000Z';
-  const BANK = { id: 'bank', name: 'Bank', is_untracked: false, is_closed: false };
   const between = {
     userId: 'ana',
     amount: 4000,
@@ -605,5 +619,453 @@ describe('Notifications of a deleted Transaction', () => {
     const { recordOwn, removeAs } = await setUp();
 
     for (const id of await recordOwn()) expect(await removeAs('ana', id)).toEqual([]);
+  });
+});
+
+/** The fields of `record`, as an edit sends them. */
+function expense(
+  fields: Pick<RecordExpenseRequest, 'split'> & Partial<RecordExpenseRequest>,
+): TransactionEdit {
+  return {
+    kind: 'expense',
+    amount: 3000,
+    groupId: 'flat-3b',
+    categoryId: '3b-rent',
+    payerMemberId: ANA,
+    accountId: undefined,
+    merchant: null,
+    note: null,
+    happenedAt: undefined,
+    ...fields,
+  };
+}
+
+describe('Notifications of an edited Expense', () => {
+  it('go to every other Party when the Payer picks an Account, though they see no change', async () => {
+    const { record, editAs } = await setUp();
+    const benPaid = { payerMemberId: BEN, split: equally(ANA, BEN, CARA) };
+    const { id } = await record(benPaid);
+
+    const written = await editAs('ben', id, expense({ ...benPaid, accountId: 'savings' }));
+
+    const previous = {
+      ...shownToAll,
+      id,
+      payer: ben,
+      split: equally(ANA, BEN, CARA),
+      shares: [ana, ben, cara].map((member) => ({ member, amount: 1000 })),
+      my_account: null,
+    };
+    const data = { previous, current: { ...previous, revision: 2 }, edited_by: ben };
+    expect(written).toEqual([
+      { recipient: toAna, type: 'transaction_edited', data },
+      { recipient: toCara, type: 'transaction_edited', data },
+    ]);
+  });
+
+  it('tell a new Payer about their Untracked money, and another Party about the edit', async () => {
+    const { record, editAs } = await setUp();
+    const split = equally(ANA, BEN, CARA);
+    const { id } = await record({ split });
+
+    const written = await editAs('ana', id, expense({ split, payerMemberId: BEN }));
+
+    const previous = {
+      ...shownToAll,
+      id,
+      payer: ana,
+      split,
+      shares: [ana, ben, cara].map((member) => ({ member, amount: 1000 })),
+      my_account: null,
+    };
+    const current = { ...previous, revision: 2, payer: ben };
+    expect(written).toEqual([
+      {
+        recipient: toBen,
+        type: 'untracked_money_added',
+        data: {
+          transaction: { ...current, my_account: untrackedOf('ben') },
+          amount: 3000,
+          direction: 'paid',
+          my_share: 1000,
+        },
+      },
+      {
+        recipient: toCara,
+        type: 'transaction_edited',
+        data: { previous, current, edited_by: ana },
+      },
+    ]);
+  });
+
+  it('go to a Member who is taken out of the Split, and to the Payer', async () => {
+    const { record, editAs } = await setUp();
+    const { id } = await record({ split: equally(ANA, BEN, CARA) });
+
+    const written = await editAs('ben', id, expense({ split: equally(ANA, BEN) }));
+
+    const same = { ...shownToAll, id, payer: ana };
+    const previous = {
+      ...same,
+      split: equally(ANA, BEN, CARA),
+      shares: [ana, ben, cara].map((member) => ({ member, amount: 1000 })),
+    };
+    const current = {
+      ...same,
+      revision: 2,
+      split: equally(ANA, BEN),
+      shares: [ana, ben].map((member) => ({ member, amount: 1500 })),
+    };
+    expect(written).toEqual([
+      {
+        recipient: toAna,
+        type: 'transaction_edited',
+        data: {
+          previous: { ...previous, my_account: BANK },
+          current: { ...current, my_account: BANK },
+          edited_by: ben,
+        },
+      },
+      {
+        recipient: toCara,
+        type: 'transaction_edited',
+        data: {
+          previous: { ...previous, my_account: null },
+          current: { ...current, my_account: null },
+          edited_by: ben,
+        },
+      },
+    ]);
+  });
+
+  it('go to who recorded it and is no Party, but not to a Placeholder Member', async () => {
+    const { record, editAs } = await setUp();
+    const benPaid = { payerMemberId: BEN, split: equally(BEN, DAD) };
+    const { id } = await record(benPaid);
+
+    const written = await editAs('ben', id, expense({ ...benPaid, amount: 5000 }));
+
+    const dad = { id: DAD, name: 'Dad' };
+    const previous = {
+      ...shownToAll,
+      id,
+      payer: ben,
+      split: equally(BEN, DAD),
+      shares: [ben, dad].map((member) => ({ member, amount: 1500 })),
+      my_account: null,
+    };
+    const current = {
+      ...previous,
+      revision: 2,
+      amount: 5000,
+      shares: [ben, dad].map((member) => ({ member, amount: 2500 })),
+    };
+    expect(written).toEqual([
+      {
+        recipient: toAna,
+        type: 'transaction_edited',
+        data: { previous, current, edited_by: ben },
+      },
+    ]);
+  });
+
+  it('tell a Payer who stays on their Untracked money about the edit, not about the money', async () => {
+    const { record, editAs } = await setUp();
+    const benPaid = { payerMemberId: BEN, split: equally(ANA, BEN) };
+    const { id } = await record(benPaid);
+
+    const written = await editAs('ana', id, expense({ ...benPaid, amount: 5000 }));
+
+    const my_account = untrackedOf('ben');
+    expect(written).toMatchObject([
+      {
+        recipient: toBen,
+        type: 'transaction_edited',
+        data: {
+          previous: { revision: 1, amount: 3000, my_account },
+          current: { revision: 2, amount: 5000, my_account },
+          edited_by: ana,
+        },
+      },
+    ]);
+  });
+
+  it('tell a Member who gets a Share about the edit', async () => {
+    const { record, editAs } = await setUp();
+    const { id } = await record({ split: equally(ANA) });
+
+    const written = await editAs('ana', id, expense({ split: equally(ANA, BEN) }));
+
+    expect(written).toMatchObject([
+      {
+        recipient: toBen,
+        type: 'transaction_edited',
+        // Any Member can read an Expense, but only its Parties can change it.
+        data: {
+          previous: { payer: ana, my_account: null, can_change: false },
+          current: { payer: ana, my_account: null, can_change: true },
+        },
+      },
+    ]);
+  });
+
+  it('are none for a Party of an older revision only', async () => {
+    const { record, editAs } = await setUp();
+    const { id } = await record({ split: equally(ANA, BEN, CARA) });
+    const withoutCara = expense({ split: equally(ANA, BEN) });
+    await editAs('ana', id, withoutCara);
+
+    const written = await editAs('ana', id, { ...withoutCara, amount: 5000 }, 2);
+
+    expect(written).toMatchObject([{ recipient: toBen, type: 'transaction_edited' }]);
+  });
+
+  it.each([
+    { who: 'the sender', payerMemberId: BEN },
+    { who: 'a Placeholder Member', payerMemberId: DAD },
+    { who: 'a User with no identity in the Channel', payerMemberId: DEE },
+  ])('are none for a new Payer who is $who', async ({ payerMemberId }) => {
+    const { record, editAs } = await setUp();
+    const split = equally(ANA, BEN);
+    const { id } = await record({ split });
+
+    const written = await editAs('ben', id, expense({ split, payerMemberId }));
+
+    expect(written).toMatchObject([{ recipient: toAna, type: 'transaction_edited' }]);
+  });
+
+  it('are none for an Income or a Transfer', async () => {
+    const { recordOwn, editAs } = await setUp();
+    const [income = '', transfer = ''] = await recordOwn();
+    const own = { amount: 200, note: null, happenedAt: undefined };
+    const accounts = { fromAccountId: 'bank', toAccountId: 'cash' };
+
+    expect(await editAs('ana', income, { kind: 'income', ...own, accountId: 'bank' })).toEqual([]);
+    expect(await editAs('ana', transfer, { kind: 'transfer', ...own, ...accounts })).toEqual([]);
+  });
+});
+
+/** What an edit or a recording of a Loan or a Settlement between these two sends. */
+const betweenThem = {
+  amount: 4000,
+  groupId: 'flat-3b',
+  accountId: undefined,
+  note: null,
+  happenedAt: undefined,
+};
+
+describe.each([
+  {
+    kind: 'a Loan',
+    fieldsOf: (from: string, to: string) =>
+      ({ ...betweenThem, kind: 'loan', lenderMemberId: from, borrowerMemberId: to }) as const,
+    shownOf: (from: object, to: object) => ({ kind: 'loan', lender: from, borrower: to }),
+  },
+  {
+    kind: 'a Settlement',
+    fieldsOf: (from: string, to: string) =>
+      ({
+        ...betweenThem,
+        kind: 'settlement',
+        payerMemberId: from,
+        payeeMemberId: to,
+        balance: 'shared',
+      }) as const,
+    shownOf: (from: object, to: object) => ({
+      kind: 'settlement',
+      payer: from,
+      payee: to,
+      balance: 'shared',
+    }),
+  },
+])('Notifications of $kind that is edited', ({ fieldsOf, shownOf }) => {
+  /** Ana recorded that this Member gave the money to that one. */
+  async function recorded(from: string, to: string) {
+    const world = await setUp();
+    const byAna = { userId: 'ana', channel: 'telegram', originChatId: undefined } as const;
+    const { id } = await world.recordBetween({ ...fieldsOf(from, to), ...byAna });
+    return { ...world, id, shown: { ...shownOnAnyKind, id, amount: 4000 } };
+  }
+
+  it('tell a new receiver about their Untracked money, and the one before about the edit', async () => {
+    const { id, shown, editAs } = await recorded(ANA, BEN);
+
+    const written = await editAs('ana', id, fieldsOf(ANA, CARA));
+
+    const current = { ...shown, revision: 2, ...shownOf(ana, cara) };
+    expect(written).toEqual([
+      {
+        recipient: toBen,
+        type: 'transaction_edited',
+        data: {
+          previous: { ...shown, ...shownOf(ana, ben), my_account: untrackedOf('ben') },
+          current: { ...current, my_account: null, can_change: false },
+          edited_by: ana,
+        },
+      },
+      {
+        recipient: toCara,
+        type: 'untracked_money_added',
+        data: {
+          transaction: { ...current, my_account: untrackedOf('cara') },
+          amount: 4000,
+          direction: 'received',
+          my_share: null,
+        },
+      },
+    ]);
+  });
+
+  it('tell a new giver about their Untracked money, and who recorded it that they are off it', async () => {
+    const { id, shown, editAs } = await recorded(ANA, BEN);
+
+    const written = await editAs('ben', id, fieldsOf(CARA, BEN));
+
+    const current = { ...shown, revision: 2, ...shownOf(cara, ben) };
+    expect(written).toEqual([
+      {
+        recipient: toAna,
+        type: 'transaction_edited',
+        data: {
+          previous: { ...shown, ...shownOf(ana, ben), my_account: BANK },
+          current: { ...current, my_account: null, can_change: false },
+          edited_by: ben,
+        },
+      },
+      {
+        recipient: toCara,
+        type: 'untracked_money_added',
+        data: {
+          transaction: { ...current, my_account: untrackedOf('cara') },
+          amount: 4000,
+          direction: 'paid',
+          my_share: null,
+        },
+      },
+    ]);
+  });
+
+  it.each([
+    { side: 'giver', from: BEN, to: ANA, shown: shownOf(ben, ana) },
+    { side: 'receiver', from: ANA, to: BEN, shown: shownOf(ana, ben) },
+  ])(
+    'tell a $side who stays on their Untracked money about the edit',
+    async ({ from, to, shown: sides }) => {
+      const { id, shown, editAs } = await recorded(from, to);
+
+      const written = await editAs('ana', id, { ...fieldsOf(from, to), amount: 2500 });
+
+      const previous = { ...shown, ...sides, my_account: untrackedOf('ben') };
+      expect(written).toEqual([
+        {
+          recipient: toBen,
+          type: 'transaction_edited',
+          data: {
+            previous,
+            current: { ...previous, revision: 2, amount: 2500 },
+            edited_by: ana,
+          },
+        },
+      ]);
+    },
+  );
+
+  it('go to the other side when only an Account changed, though they see no change', async () => {
+    const { id, shown, editAs } = await recorded(ANA, BEN);
+
+    const written = await editAs('ben', id, { ...fieldsOf(ANA, BEN), accountId: 'savings' });
+
+    const previous = { ...shown, ...shownOf(ana, ben), my_account: BANK };
+    expect(written).toEqual([
+      {
+        recipient: toAna,
+        type: 'transaction_edited',
+        data: { previous, current: { ...previous, revision: 2 }, edited_by: ben },
+      },
+    ]);
+  });
+
+  it('tell the other side only about their Untracked money when the two swap', async () => {
+    const { id, shown, editAs } = await recorded(ANA, BEN);
+
+    const written = await editAs('ana', id, fieldsOf(BEN, ANA));
+
+    expect(written).toEqual([
+      {
+        recipient: toBen,
+        type: 'untracked_money_added',
+        data: {
+          transaction: {
+            ...shown,
+            revision: 2,
+            ...shownOf(ben, ana),
+            my_account: untrackedOf('ben'),
+          },
+          amount: 4000,
+          direction: 'paid',
+          my_share: null,
+        },
+      },
+    ]);
+  });
+
+  it.each([
+    { who: 'a Placeholder Member', memberId: DAD },
+    { who: 'a User with no identity in the Channel', memberId: DEE },
+  ])('are none for $who who is new on a side', async ({ memberId }) => {
+    const { id, editAs } = await recorded(ANA, BEN);
+
+    expect(await editAs('ana', id, fieldsOf(ANA, memberId))).toMatchObject([
+      { recipient: toBen, type: 'transaction_edited' },
+    ]);
+  });
+});
+
+describe('Notifications of an edit', () => {
+  it('never hold an Account of anyone but the recipient, before or after', async () => {
+    const { record, recordBetween, editAs } = await setUp();
+    const everyone = equally(ANA, BEN, CARA, DAD);
+    const accountIds = [
+      ...['bank', 'cash', 'old', 'savings'],
+      ...['ana', 'ben', 'cara', 'dad'].map((id) => `${id}-untracked`),
+    ];
+    const held = (written: Awaited<ReturnType<typeof editAs>>) =>
+      written.map(({ recipient, data }) => ({
+        recipient,
+        accounts: accountIds.filter((id) => JSON.stringify(data).includes(`"${id}"`)),
+      }));
+
+    // Paid from Ana's Bank, then from Ben's Untracked money, his Savings, and Dad's Untracked money.
+    const { id } = await record({ split: everyone });
+    const benPaid = expense({ split: everyone, payerMemberId: BEN });
+    const benPicks = expense({ split: everyone, payerMemberId: BEN, accountId: 'savings' });
+    const dadPaid = expense({ split: everyone, payerMemberId: DAD });
+    expect(held(await editAs('cara', id, benPaid))).toEqual([
+      { recipient: toAna, accounts: ['bank'] },
+      { recipient: toBen, accounts: ['ben-untracked'] },
+    ]);
+    expect(held(await editAs('ben', id, benPicks, 2))).toEqual([
+      { recipient: toAna, accounts: [] },
+      { recipient: toCara, accounts: [] },
+    ]);
+    expect(held(await editAs('ana', id, dadPaid, 3))).toEqual([
+      { recipient: toBen, accounts: ['savings'] },
+      { recipient: toCara, accounts: [] },
+    ]);
+
+    // From Ana's Bank to Ben's Untracked money, then from Cara's Untracked money to his Savings.
+    const loan = { ...betweenThem, kind: 'loan', borrowerMemberId: BEN } as const;
+    const { id: loanId } = await recordBetween({
+      ...loan,
+      userId: 'ana',
+      lenderMemberId: ANA,
+      channel: 'telegram',
+      originChatId: undefined,
+    });
+    const fromCara = { ...loan, lenderMemberId: CARA, accountId: 'savings' };
+    expect(held(await editAs('ben', loanId, fromCara))).toEqual([
+      { recipient: toAna, accounts: ['bank'] },
+      { recipient: toCara, accounts: ['cara-untracked'] },
+    ]);
   });
 });

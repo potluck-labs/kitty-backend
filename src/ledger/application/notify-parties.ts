@@ -6,7 +6,7 @@ import {
 import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { hearsOfNew, type UserParty } from '../domain/party.js';
+import { type ConcernedByEdit, hearsOfNew, type UserParty } from '../domain/party.js';
 import { GetTransaction } from './get-transaction.js';
 import { type TransactionBody, transactionBody } from './transaction-body.js';
 
@@ -23,6 +23,18 @@ export interface NewTransaction extends TransactionChange {
   /** Whether it was recorded in the Group's linked chat, where everyone sees the receipt. */
   readonly isInLinkedChat: boolean;
   readonly parties: readonly UserParty[];
+}
+
+export interface EditedTransaction extends TransactionChange {
+  /** The sender's Member in its Group. */
+  readonly editedBy: { readonly id: Id; readonly name: string };
+  /** The Users it concerns, who `withPrevious` gives. The sender can be one of them. */
+  readonly concerned: readonly ConcernedWithPrevious[];
+}
+
+/** A User whom an edit concerns, with the Transaction as they saw it before. */
+interface ConcernedWithPrevious extends ConcernedByEdit {
+  readonly previous: TransactionBody;
 }
 
 export interface DeletedTransaction extends TransactionChange {
@@ -56,6 +68,39 @@ export class NotifyParties {
       change,
       parties.filter((party) => hearsOfNew(party, { isInLinkedChat })),
       contentOfNew,
+    );
+  }
+
+  /**
+   * Adds the Transaction as each of these Users sees it now. An edit calls this before it saves its
+   * revision, because `GET` shows only the current one from then on.
+   */
+  async withPrevious(
+    concerned: readonly ConcernedByEdit[],
+    transactionId: Id,
+  ): Promise<ConcernedWithPrevious[]> {
+    const withPrevious: ConcernedWithPrevious[] = [];
+    for (const user of concerned) {
+      const seen = await this.getTransaction.execute({ userId: user.userId, transactionId });
+      withPrevious.push({ ...user, previous: transactionBody(seen) });
+    }
+    return withPrevious;
+  }
+
+  /**
+   * Tells the Users whom an edit concerns, wherever it came from. Call it once the new revision is
+   * saved. A User who is new on a side of the money that goes to their Untracked money gets
+   * `untracked_money_added`, and any other gets `transaction_edited`.
+   */
+  async ofEdited({ editedBy, concerned, ...change }: EditedTransaction): Promise<void> {
+    const { id, name } = editedBy;
+    await this.tell(change, concerned, ({ newOnUntrackedMoney, previous }, current) =>
+      newOnUntrackedMoney === null
+        ? {
+            type: 'transaction_edited',
+            data: { previous, current, edited_by: { id, name } },
+          }
+        : contentOfNew(newOnUntrackedMoney, current),
     );
   }
 
@@ -101,7 +146,7 @@ export class NotifyParties {
   }
 }
 
-/** What a Party hears about a new Transaction, with the Transaction as they see it. */
+/** What a Party hears of a Transaction that is new to them, with the Transaction as they see it. */
 function contentOfNew(
   { share, onUntrackedMoney }: UserParty,
   transaction: TransactionBody,
