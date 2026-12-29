@@ -6,7 +6,7 @@ import type { Category } from './category.js';
 import type { UserParty } from './party.js';
 import {
   type AccountToPostOn,
-  debtPostings,
+  balancePostings,
   type PlacedPosting,
   type PlannedPosting,
 } from './planned-posting.js';
@@ -157,7 +157,7 @@ export function expensePostings(
         },
         ...(sharer.id === payer.id
           ? []
-          : debtPostings('shared', { owedTo: payer, owedBy: sharer, amount: share.amount })),
+          : balancePostings('shared', { owedTo: payer, owedBy: sharer, amount: share.amount })),
       ];
     }),
     { owner: bookOwnerOf(payer), on: { kind: 'account', account: paidFrom }, amount: 0 - amount },

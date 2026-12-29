@@ -34,13 +34,19 @@ export interface CategoryLedgerAccount {
   readonly categoryId: Id;
 }
 
-/** Which balance between two Members a debt counts toward, by the contract's names. */
+/**
+ * Which balance between two Members an amount counts toward, by the contract's names. The two are
+ * never added together.
+ *
+ * The Postings on a Ledger account of either kind sum to that balance. Above zero means that the
+ * other Member owes the person whose Book it is, and below zero that this person owes them.
+ */
 export type BalanceKind = 'shared' | 'loan';
 
 /**
  * The Ledger account of a person's Shared or Loan balance with one other Member, in their Book.
- * Above zero means that the other Member owes them. A Member belongs to one Group, so what two
- * people owe each other stays apart for each Group.
+ * `BalanceKind` says what its sum means. A Member belongs to one Group, so what two people owe each
+ * other stays apart for each Group.
  */
 export interface BalanceLedgerAccount {
   readonly id: Id;

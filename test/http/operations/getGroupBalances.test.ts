@@ -8,8 +8,8 @@ import { headersFor, newActor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
 import type { Backend } from '../../support/backend.js';
-import { recordDebt } from '../../support/debts.js';
 import { groupWithDad } from '../../support/groups.js';
+import { recordMemberBalance } from '../../support/member-balances.js';
 import { withNoticeVersion2 } from '../../support/notices.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
 
@@ -78,7 +78,7 @@ describe('GET /v1/groups/{group_id}/balances', () => {
 
   it('returns a Placeholder Member as the creditor', async () => {
     const { maker, groupId, ana, dad } = await trip();
-    await recordDebt(get, {
+    await recordMemberBalance(get, {
       groupId,
       balance: 'shared',
       owedTo: dad.id,
@@ -95,13 +95,13 @@ describe('GET /v1/groups/{group_id}/balances', () => {
 
   it('keeps Shared and Loan balances apart, in an order that no name changes', async () => {
     const { maker, groupId, ana, ben, dad } = await trip();
-    const debt = (balance: 'shared' | 'loan', owedBy: Id, owedTo: Id, amount: number) =>
-      recordDebt(get, { groupId, balance, owedBy, owedTo, amount });
-    await debt('loan', dad.id, ben.id, 100);
-    await debt('loan', ana.id, ben.id, 200);
-    await debt('shared', dad.id, ben.id, 300);
-    await debt('shared', dad.id, ana.id, 400);
-    await debt('shared', ben.id, ana.id, 500);
+    const owe = (balance: 'shared' | 'loan', owedBy: Id, owedTo: Id, amount: number) =>
+      recordMemberBalance(get, { groupId, balance, owedBy, owedTo, amount });
+    await owe('loan', dad.id, ben.id, 100);
+    await owe('loan', ana.id, ben.id, 200);
+    await owe('shared', dad.id, ben.id, 300);
+    await owe('shared', dad.id, ana.id, 400);
+    await owe('shared', ben.id, ana.id, 500);
     const zoe = { ...ana, name: 'Zoe' };
     await get(RenameMember).execute({
       userId: maker.userId,
@@ -129,14 +129,14 @@ describe('GET /v1/groups/{group_id}/balances', () => {
       maker.userId,
       { userId: joiner.userId, firstName: 'Ben' },
     ]);
-    await recordDebt(get, {
+    await recordMemberBalance(get, {
       groupId,
       balance: 'shared',
       owedTo: ana.id,
       owedBy: ben.id,
       amount: 700,
     });
-    await recordDebt(get, {
+    await recordMemberBalance(get, {
       groupId: other.groupId,
       balance: 'shared',
       owedTo: other.memberOf(maker.userId),
@@ -151,7 +151,7 @@ describe('GET /v1/groups/{group_id}/balances', () => {
     });
   });
 
-  it('returns no lines for a Group with no debts, nor for a Personal Group', async () => {
+  it('returns no lines for a Group with no balances, nor for a Personal Group', async () => {
     const { maker, groupId } = await trip();
 
     for (const id of [groupId, maker.personalGroup.id]) {

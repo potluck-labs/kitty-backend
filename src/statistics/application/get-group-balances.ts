@@ -3,7 +3,7 @@ import { GroupsFrontDesk } from '../../groups/application/front-desk.js';
 import type { Id } from '../../shared/ids.js';
 import { NotFound } from '../../shared/refusals.js';
 import { type BalanceLine, balanceLines } from './balance-lines.js';
-import { DEBTS, type Debts } from './debts.js';
+import { MEMBER_BALANCES, type MemberBalances } from './member-balances.js';
 
 export interface GetGroupBalancesRequest {
   userId: Id;
@@ -15,13 +15,13 @@ export interface GetGroupBalancesRequest {
 export class GetGroupBalances {
   constructor(
     private readonly groups: GroupsFrontDesk,
-    @Inject(DEBTS) private readonly debts: Debts,
+    @Inject(MEMBER_BALANCES) private readonly balances: MemberBalances,
   ) {}
 
   async execute({ userId, groupId }: GetGroupBalancesRequest): Promise<BalanceLine[]> {
     const groups = await this.groups.currentGroupsOf(userId);
     const group = groups.find(({ id }) => id === groupId);
     if (group === undefined) throw new NotFound();
-    return balanceLines(await this.debts.among(group.members), group.members);
+    return balanceLines(await this.balances.among(group.members), group.members);
   }
 }

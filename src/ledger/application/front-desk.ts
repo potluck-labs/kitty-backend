@@ -13,6 +13,7 @@ import { ACCOUNT_BALANCES, type AccountBalances, type AccountSums } from './acco
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
 
+export type { BalanceKind } from '../domain/book.js';
 export type { AccountSums } from './account-balances.js';
 
 export interface OpenAccountRequest extends NewAccountOpening {

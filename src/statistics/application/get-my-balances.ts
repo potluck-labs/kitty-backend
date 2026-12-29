@@ -2,7 +2,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import { GroupsFrontDesk } from '../../groups/application/front-desk.js';
 import type { Id } from '../../shared/ids.js';
 import { type BalanceLine, balanceLines } from './balance-lines.js';
-import { type Debt, DEBTS, type Debts, type OwnBalance } from './debts.js';
+import {
+  MEMBER_BALANCES,
+  type MemberBalance,
+  type MemberBalances,
+  type OwnBalance,
+} from './member-balances.js';
 
 /** What the User owes one Member of a Group, or that Member owes them. */
 export interface MyBalanceLine extends BalanceLine {
@@ -17,29 +22,32 @@ export interface MyBalanceLine extends BalanceLine {
 export class GetMyBalances {
   constructor(
     private readonly groups: GroupsFrontDesk,
-    @Inject(DEBTS) private readonly debts: Debts,
+    @Inject(MEMBER_BALANCES) private readonly balances: MemberBalances,
   ) {}
 
   async execute({ userId }: { userId: Id }): Promise<MyBalanceLine[]> {
     const groups = await this.groups.currentGroupsOf(userId);
     // One query for the Members of every Group, not one for each Group.
-    const balances = await this.debts.ofUser(
+    const ownBalances = await this.balances.ofUser(
       userId,
       groups.flatMap(({ members }) => members.map(({ id }) => id)),
     );
     return groups.flatMap(({ id, name, members }) => {
       const me = members.find((member) => member.userId === userId);
       if (me === undefined) return [];
-      const debts = balances
+      const balances = ownBalances
         .filter(({ otherMemberId }) => members.some((member) => member.id === otherMemberId))
-        .map((balance) => debtOf(me.id, balance));
-      return balanceLines(debts, members).map((line) => ({ ...line, group: { id, name } }));
+        .map((balance) => memberBalanceOf(me.id, balance));
+      return balanceLines(balances, members).map((line) => ({ ...line, group: { id, name } }));
     });
   }
 }
 
 /** Who owes whom, from the User's side of a balance. */
-function debtOf(myMemberId: Id, { kind, otherMemberId, amount }: OwnBalance): Debt {
+function memberBalanceOf(
+  myMemberId: Id,
+  { kind, otherMemberId, amount }: OwnBalance,
+): MemberBalance {
   return amount > 0
     ? { kind, debtorId: otherMemberId, creditorId: myMemberId, amount }
     : { kind, debtorId: myMemberId, creditorId: otherMemberId, amount: -amount };

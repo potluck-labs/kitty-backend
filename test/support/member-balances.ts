@@ -13,7 +13,7 @@ import {
   type TransactionRepository,
 } from '../../src/ledger/application/transaction-repository.js';
 import { type BalanceKind, bookOwnerOf } from '../../src/ledger/domain/book.js';
-import { debtPostings, type PlannedPosting } from '../../src/ledger/domain/planned-posting.js';
+import { balancePostings, type PlannedPosting } from '../../src/ledger/domain/planned-posting.js';
 import { newTransaction } from '../../src/ledger/domain/transaction.js';
 import { systemClock } from '../../src/shared/clock.js';
 import { type Id, newId } from '../../src/shared/ids.js';
@@ -32,9 +32,9 @@ import type { Backend } from './backend.js';
  * yet, and no balance reads it.
  *
  * @param get The provider the backend uses for a class or token.
- * @param debt The two Members by their ids, and the balance that the debt counts toward.
+ * @param owed The two Members by their ids, and the balance that the amount counts toward.
  */
-export async function recordDebt(
+export async function recordMemberBalance(
   get: Backend['get'],
   {
     groupId,
@@ -68,7 +68,7 @@ export async function recordDebt(
   const planned = [
     await onUntrackedMoney(owedTo, -amount),
     await onUntrackedMoney(owedBy, amount),
-    ...debtPostings(balance, { owedTo, owedBy, amount }),
+    ...balancePostings(balance, { owedTo, owedBy, amount }),
   ];
   await get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
     const postings = await placePostings(get<BookRepository>(BOOK_REPOSITORY), planned, nextId);

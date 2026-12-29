@@ -9,8 +9,8 @@ import { headersFor, newActor, signedUpActor } from '../../support/actors.js';
 import { callOperation } from '../../support/api.js';
 import { startApp } from '../../support/app.js';
 import type { Backend } from '../../support/backend.js';
-import { recordDebt } from '../../support/debts.js';
 import { groupWithDad } from '../../support/groups.js';
+import { recordMemberBalance } from '../../support/member-balances.js';
 import { withNoticeVersion2 } from '../../support/notices.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../../support/postgres.js';
 
@@ -59,7 +59,14 @@ describe('GET /v1/me/balances', () => {
         creditor: Named,
         amount: number,
         balance: 'shared' | 'loan' = 'shared',
-      ) => recordDebt(get, { groupId, balance, owedBy: debtor.id, owedTo: creditor.id, amount }),
+      ) =>
+        recordMemberBalance(get, {
+          groupId,
+          balance,
+          owedBy: debtor.id,
+          owedTo: creditor.id,
+          amount,
+        }),
     };
   }
 

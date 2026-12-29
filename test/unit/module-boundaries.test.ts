@@ -169,7 +169,7 @@ describe('the statistics module', () => {
   it('fails lint when another module reaches its query', async () => {
     const errors = await boundaryErrors({
       path: 'src/ledger/application/fixture.ts',
-      code: "import { DEBTS } from '../../statistics/application/debts.js';",
+      code: "import { MEMBER_BALANCES } from '../../statistics/application/member-balances.js';",
     });
 
     expect(errors).toEqual([expect.stringContaining('only through its front desk')]);

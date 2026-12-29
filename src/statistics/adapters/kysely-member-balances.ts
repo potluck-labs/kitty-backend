@@ -2,21 +2,27 @@ import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import { CurrentDatabase } from '../../database/transactions.js';
 import type { Id } from '../../shared/ids.js';
-import type { BalanceKind, BookHolder, Debt, Debts, OwnBalance } from '../application/debts.js';
+import type {
+  BalanceKind,
+  BookHolder,
+  MemberBalance,
+  MemberBalances,
+  OwnBalance,
+} from '../application/member-balances.js';
 
 /**
  * Who owes whom, summed in Postgres from the ledger's `postings` and never stored (ADR 0004).
  * Statistics may read the ledger's tables, and only read them (ADR 0007). The names and the Groups
  * belong to the groups module, so nothing here joins its tables.
  *
- * On a `shared` or `loan` Ledger account, a sum above zero means that the other Member owes the
- * person whose Book it is. The sum counts every Posting, so an edit or a delete cancels out.
+ * The ledger's `BalanceKind` says what a sum on a `shared` or `loan` Ledger account means. The sum
+ * counts every Posting, so an edit or a delete cancels out.
  */
 @Injectable()
-export class KyselyDebts implements Debts {
+export class KyselyMemberBalances implements MemberBalances {
   constructor(private readonly database: CurrentDatabase) {}
 
-  async among(members: readonly BookHolder[]): Promise<Debt[]> {
+  async among(members: readonly BookHolder[]): Promise<MemberBalance[]> {
     // A Book belongs to a User or, for a Placeholder Member, to the Member itself.
     const memberIdByOwnerId = new Map(members.map(({ id, userId }) => [userId ?? id, id]));
     const ownerIds = anyOf([...memberIdByOwnerId.keys()]);
@@ -27,7 +33,7 @@ export class KyselyDebts implements Debts {
           where('books.placeholder_member_id', '=', ownerIds),
         ]),
       )
-      // The debtor's Book has the same debt below zero, so this reads it from the creditor's only.
+      // The debtor's Book has the same balance below zero, so this reads only the creditor's.
       .having(SUM, '>', 0)
       .select(sql<Id>`coalesce(books.user_id, books.placeholder_member_id)`.as('owner_id'))
       .execute();

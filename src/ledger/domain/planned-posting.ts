@@ -45,7 +45,7 @@ export interface PlacedPosting extends LedgerSide {
  * What one Member comes to owe another: the amount in the Book of the one it is owed to, and its
  * opposite in the Book of the one who owes it. So the two Books always mirror each other.
  */
-export function debtPostings(
+export function balancePostings(
   balance: BalanceKind,
   { owedTo, owedBy, amount }: { owedTo: GroupMember; owedBy: GroupMember; amount: number },
 ): PlannedPosting[] {
