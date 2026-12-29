@@ -1,13 +1,13 @@
 import type { Id } from '../../shared/ids.js';
 import { AccountClosed } from '../../shared/refusals.js';
 import type { BookOwner } from './book.js';
-import type { PlacedPosting, PlannedPosting } from './planned-posting.js';
+import type { PlannedPosting } from './planned-posting.js';
 import type { OwnAccount, Sender } from './sender.js';
 import {
   fieldErrors,
   newTransactionWithNoGroup,
   ownAccount,
-  type RecordingTime,
+  type RevisionInputs,
   refuseInvalid,
   type Transaction,
   type TransactionFields,
@@ -70,7 +70,7 @@ export function transferPostings(
 /** A Transfer at revision 1, with the Postings that `transferPostings` planned. */
 export function newTransfer(
   fields: TransferFields,
-  recorded: { postings: readonly PlacedPosting[] } & RecordingTime,
+  recorded: RevisionInputs,
   newId: () => Id,
 ): Transaction {
   return newTransactionWithNoGroup('transfer', fields, recorded, newId);

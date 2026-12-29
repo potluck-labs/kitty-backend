@@ -4,12 +4,7 @@ import { AccountClosed, NotFound, ValidationFailed } from '../../shared/refusals
 import { bookOwnerOf } from './book.js';
 import type { Category } from './category.js';
 import type { UserParty } from './party.js';
-import {
-  type AccountToPostOn,
-  balancePostings,
-  type PlacedPosting,
-  type PlannedPosting,
-} from './planned-posting.js';
+import { type AccountToPostOn, balancePostings, type PlannedPosting } from './planned-posting.js';
 import { type MovedMoney, readExpense, type RecordedTransaction } from './recorded-transaction.js';
 import { type GroupMember, memberOf, type SeenGroup, type Sender } from './sender.js';
 import { type SideAccount, sideAccount } from './side.js';
@@ -19,7 +14,7 @@ import {
   newTransaction,
   ownAccount,
   ownGroup,
-  type RecordingTime,
+  type RevisionInputs,
   refuseInvalid,
   type Seen,
   type Transaction,
@@ -189,7 +184,7 @@ export function expenseParties(
 export function newExpense(
   fields: ExpenseFields,
   { group, category, ownMember }: CheckedExpense,
-  recorded: { postings: readonly PlacedPosting[] } & RecordingTime,
+  recorded: RevisionInputs,
   newId: () => Id,
 ): Transaction {
   return newTransaction(

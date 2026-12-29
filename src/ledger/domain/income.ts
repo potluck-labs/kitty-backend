@@ -1,13 +1,13 @@
 import type { Id } from '../../shared/ids.js';
 import { AccountClosed, ValidationFailed } from '../../shared/refusals.js';
 import type { BookOwner } from './book.js';
-import type { AccountToPostOn, PlacedPosting, PlannedPosting } from './planned-posting.js';
+import type { AccountToPostOn, PlannedPosting } from './planned-posting.js';
 import type { OwnAccount, Sender } from './sender.js';
 import {
   fieldErrors,
   newTransactionWithNoGroup,
   ownAccount,
-  type RecordingTime,
+  type RevisionInputs,
   refuseInvalid,
   type Transaction,
   type TransactionFields,
@@ -67,7 +67,7 @@ export function incomePostings(
 /** An Income at revision 1, with the Postings that `incomePostings` planned. */
 export function newIncome(
   fields: IncomeFields,
-  recorded: { postings: readonly PlacedPosting[] } & RecordingTime,
+  recorded: RevisionInputs,
   newId: () => Id,
 ): Transaction {
   return newTransactionWithNoGroup('income', fields, recorded, newId);

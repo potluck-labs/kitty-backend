@@ -1,12 +1,11 @@
 import type { Id } from '../../shared/ids.js';
 import { ValidationFailed } from '../../shared/refusals.js';
 import { transactionDate } from '../../shared/transaction-date.js';
-import type { PlacedPosting } from './planned-posting.js';
 import type { TransactionPosting } from './posting.js';
 import type { RecordedTransaction } from './recorded-transaction.js';
 import {
   newPostings,
-  type RecordingTime,
+  type RevisionInputs,
   type Revision,
   type TransactionFields,
 } from './transaction.js';
@@ -44,7 +43,7 @@ export function nextRevision(
   { revision: current }: RecordedTransaction,
   facts: RevisionFacts,
   { note, happenedAt }: TransactionFields,
-  { postings, timeZone, now }: { postings: readonly PlacedPosting[] } & RecordingTime,
+  { postings, timeZone, now }: RevisionInputs,
   newId: () => Id,
 ): Revision {
   const date =

@@ -2,12 +2,7 @@ import type { Id } from '../../shared/ids.js';
 import { AccountClosed, NotPermitted } from '../../shared/refusals.js';
 import { type BalanceKind, bookOwnerOf } from './book.js';
 import type { UserParty } from './party.js';
-import {
-  type AccountToPostOn,
-  balancePostings,
-  type PlacedPosting,
-  type PlannedPosting,
-} from './planned-posting.js';
+import { type AccountToPostOn, balancePostings, type PlannedPosting } from './planned-posting.js';
 import type { MovedMoney } from './recorded-transaction.js';
 import { type GroupMember, memberOf, type SeenGroup, type Sender } from './sender.js';
 import { type SideAccount, sideAccount } from './side.js';
@@ -16,7 +11,7 @@ import {
   newTransaction,
   ownAccount,
   ownGroup,
-  type RecordingTime,
+  type RevisionInputs,
   refuseInvalid,
   type Seen,
   type Transaction,
@@ -211,7 +206,7 @@ export function loanOrSettlementParties(
 export function newLoanOrSettlement(
   fields: LoanOrSettlementFields,
   { group, ownMember }: CheckedLoanOrSettlement,
-  recorded: { postings: readonly PlacedPosting[] } & RecordingTime,
+  recorded: RevisionInputs,
   newId: () => Id,
 ): Transaction {
   return newTransaction(

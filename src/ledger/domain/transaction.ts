@@ -127,8 +127,10 @@ export function ownGroup(
   return { group, ownMember };
 }
 
-/** What decides the times and the date of a new Transaction, besides its fields. */
-export interface RecordingTime {
+/** What a new revision needs besides the fields that the User sent. */
+export interface RevisionInputs {
+  /** The ones it puts in force, before their corrections. */
+  readonly postings: readonly PlacedPosting[];
   /** The sender's, which decides the Transaction date (ADR 0014). */
   readonly timeZone: string;
   readonly now: Date;
@@ -146,7 +148,7 @@ type KindFields = Pick<Transaction, 'kind' | 'groupId' | 'recordedByMemberId'> &
 export function newTransaction(
   { kind, groupId, recordedByMemberId, categoryId, merchant, split }: KindFields,
   fields: TransactionFields,
-  { postings, timeZone, now }: { postings: readonly PlacedPosting[] } & RecordingTime,
+  { postings, timeZone, now }: RevisionInputs,
   newId: () => Id,
 ): Transaction {
   const happenedAt = fields.happenedAt ?? now;
@@ -201,7 +203,7 @@ export function newPostings(
 export function newTransactionWithNoGroup(
   kind: 'income' | 'transfer',
   fields: TransactionFields,
-  recorded: { postings: readonly PlacedPosting[] } & RecordingTime,
+  recorded: RevisionInputs,
   newId: () => Id,
 ): Transaction {
   return newTransaction(
