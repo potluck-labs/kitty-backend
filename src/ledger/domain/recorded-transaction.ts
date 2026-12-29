@@ -20,6 +20,8 @@ export interface RecordedTransaction extends Omit<Transaction, 'revision'> {
    * Member as a Member. A Transaction with no Group has only its owner here (local ADR 0009).
    */
   readonly partyIds: ReadonlySet<Id>;
+  /** When it was deleted, or `null`. The rest is as it was before that (local ADR 0015). */
+  readonly deletedAt: Date | null;
 }
 
 /** A Posting in force, with what its Ledger account holds. */

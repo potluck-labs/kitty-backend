@@ -623,16 +623,21 @@ export class InMemoryBooks implements BookRepository {
   }
 }
 
+/** A Transaction with all its revisions, the first one first, and a delete's own last. */
+interface StoredTransaction {
+  readonly facts: Omit<Transaction, 'revision'>;
+  readonly revisions: Revision[];
+  deletedAt: Date | null;
+}
+
 export class InMemoryTransactions implements TransactionRepository {
   /** @param books Where `findById` looks up whose Book each Posting is in. */
   constructor(private readonly books = new InMemoryBooks()) {}
 
-  /** Each Transaction with all its revisions, the first one first. */
-  private readonly transactions: { facts: Omit<Transaction, 'revision'>; revisions: Revision[] }[] =
-    [];
+  private readonly transactions: StoredTransaction[] = [];
 
   add({ revision, ...facts }: Transaction): Promise<void> {
-    this.transactions.push(structuredClone({ facts, revisions: [revision] }));
+    this.transactions.push(structuredClone({ facts, revisions: [revision], deletedAt: null }));
     return Promise.resolve();
   }
 
@@ -647,6 +652,12 @@ export class InMemoryTransactions implements TransactionRepository {
     return Promise.resolve();
   }
 
+  async addDeletion(transactionId: Id, deletion: Revision): Promise<void> {
+    await this.addRevision(transactionId, deletion);
+    const stored = this.transactions.find(({ facts }) => facts.id === transactionId);
+    if (stored !== undefined) stored.deletedAt = deletion.recordedAt;
+  }
+
   /** Holds nothing, because use-case tests run one request at a time. */
   lockById(id: Id): Promise<RecordedTransaction | undefined> {
     return this.findById(id);
@@ -655,8 +666,9 @@ export class InMemoryTransactions implements TransactionRepository {
   findById(id: Id): Promise<RecordedTransaction | undefined> {
     const stored = this.transactions.find(({ facts }) => facts.id === id);
     if (stored === undefined) return Promise.resolve(undefined);
-    const { facts, revisions } = structuredClone(stored);
-    const revision = currentOf(revisions);
+    const copy = structuredClone(stored);
+    const { facts, revisions, deletedAt } = copy;
+    const revision = currentOf(copy);
     const postings = revision.postings
       .filter(({ isCancelling }) => !isCancelling)
       .map(({ ledgerAccountId, amount, isCorrection }) => {
@@ -679,7 +691,7 @@ export class InMemoryTransactions implements TransactionRepository {
         .flatMap((one) => one.postings)
         .map(({ ledgerAccountId }) => this.books.describe(ledgerAccountId).ownerId),
     );
-    return Promise.resolve({ ...facts, revision: { ...revision, postings }, partyIds });
+    return Promise.resolve({ ...facts, revision: { ...revision, postings }, partyIds, deletedAt });
   }
 
   /**
@@ -687,10 +699,7 @@ export class InMemoryTransactions implements TransactionRepository {
    * written.
    */
   all(): Transaction[] {
-    return this.transactions.map(({ facts, revisions }) => ({
-      ...facts,
-      revision: currentOf(revisions),
-    }));
+    return this.transactions.map((stored) => ({ ...stored.facts, revision: currentOf(stored) }));
   }
 
   /** Every revision of every Transaction, the oldest first. A balance sums the Postings of all. */
@@ -699,9 +708,9 @@ export class InMemoryTransactions implements TransactionRepository {
   }
 }
 
-/** The last of these revisions, which is the current one. */
-function currentOf(revisions: readonly Revision[]): Revision {
-  const current = revisions.at(-1);
+/** The current revision: the last one, or the one before a delete's own. */
+function currentOf({ revisions, deletedAt }: StoredTransaction): Revision {
+  const current = revisions.at(deletedAt === null ? -1 : -2);
   if (current === undefined) throw new Error('The Transaction has no revision.');
   return current;
 }

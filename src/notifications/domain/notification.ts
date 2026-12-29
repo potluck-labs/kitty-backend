@@ -43,6 +43,16 @@ interface UntrackedMoneyAdded {
   };
 }
 
+/** Someone deleted a Transaction that the recipient recorded or was a Party of at the end. */
+interface TransactionDeleted {
+  readonly type: 'transaction_deleted';
+  readonly data: {
+    /** As it was before the delete, with `deleted_at` set. */
+    readonly transaction: ShownTransaction;
+    readonly deleted_by: NamedRef;
+  };
+}
+
 /** A User joined the Group. */
 interface MemberJoined {
   readonly type: 'member_joined';
@@ -90,6 +100,7 @@ interface ChatUnlinked {
 export type NotificationContent =
   | TransactionRecorded
   | UntrackedMoneyAdded
+  | TransactionDeleted
   | MemberJoined
   | GroupRenamed
   | ChatLinked

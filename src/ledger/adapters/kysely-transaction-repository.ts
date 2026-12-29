@@ -65,6 +65,16 @@ export class KyselyTransactionRepository implements TransactionRepository {
       .execute();
   }
 
+  async addDeletion(transactionId: Id, deletion: Revision): Promise<void> {
+    await this.addRevision(transactionId, deletion);
+    await this.database
+      .get()
+      .updateTable('transactions')
+      .set({ deleted_at: deletion.recordedAt })
+      .where('id', '=', transactionId)
+      .execute();
+  }
+
   async lockById(id: Id): Promise<RecordedTransaction | undefined> {
     // This waits for another transaction that holds the row. The queries in `findById` start after
     // that, so they see what it committed. As on a User, the lock doesn't hold up a new row whose
@@ -85,6 +95,21 @@ export class KyselyTransactionRepository implements TransactionRepository {
       .selectFrom('transactions')
       .innerJoin('transaction_revisions', 'transaction_revisions.transaction_id', 'transactions.id')
       .where('transactions.id', '=', id)
+      // The last revision of a deleted Transaction is the delete's own, so the one before it is
+      // what the Transaction said (local ADR 0015).
+      .where((where) =>
+        where.or([
+          where('transactions.deleted_at', 'is', null),
+          where(
+            'transaction_revisions.number',
+            '<',
+            where
+              .selectFrom('transaction_revisions as others')
+              .whereRef('others.transaction_id', '=', 'transactions.id')
+              .select(({ fn }) => fn.max('others.number').as('last')),
+          ),
+        ]),
+      )
       .orderBy('transaction_revisions.number', 'desc')
       .limit(1)
       .select([
@@ -92,6 +117,7 @@ export class KyselyTransactionRepository implements TransactionRepository {
         'transactions.group_id as groupId',
         'transactions.recorded_by_member_id as recordedByMemberId',
         'transactions.recorded_at as recordedAt',
+        'transactions.deleted_at as deletedAt',
         'transaction_revisions.number',
         'transaction_revisions.author_member_id as authorMemberId',
         'transaction_revisions.recorded_at as revisedAt',
@@ -125,7 +151,8 @@ export class KyselyTransactionRepository implements TransactionRepository {
         'postings.is_cancelling as isCancelling',
       ])
       .execute();
-    const { kind, groupId, recordedByMemberId, recordedAt, revisedAt, ...revision } = current;
+    const { kind, groupId, recordedByMemberId, recordedAt, deletedAt, revisedAt, ...revision } =
+      current;
     return {
       id,
       kind,
@@ -161,6 +188,7 @@ export class KyselyTransactionRepository implements TransactionRepository {
           ),
       },
       partyIds: new Set(postings.map(({ ownerId }) => ownerId)),
+      deletedAt,
     };
   }
 }

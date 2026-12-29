@@ -12,8 +12,14 @@ export interface TransactionRepository {
    */
   addRevision(transactionId: Id, revision: Revision): Promise<void>;
   /**
+   * Marks a Transaction as deleted, at the time of this revision, and adds the revision, which cancels
+   * the last one. Run it in the unit of work that locked the Transaction.
+   */
+  addDeletion(transactionId: Id, deletion: Revision): Promise<void>;
+  /**
    * The Transaction with this id, at its current revision, or undefined. It says nothing about who
-   * may read it. In a unit of work, it finds what that has added.
+   * may read it. In a unit of work, it finds what that has added. A deleted one comes back at its
+   * last revision before the delete, with that revision's Postings.
    */
   findById(id: Id): Promise<RecordedTransaction | undefined>;
   /**

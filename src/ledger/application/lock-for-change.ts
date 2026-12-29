@@ -1,6 +1,11 @@
 import type { GroupsFrontDesk } from '../../groups/application/front-desk.js';
 import type { Id } from '../../shared/ids.js';
-import { NotFound, NotPermitted, RevisionConflict } from '../../shared/refusals.js';
+import {
+  NotFound,
+  NotPermitted,
+  RevisionConflict,
+  TransactionDeleted,
+} from '../../shared/refusals.js';
 import {
   mayChange,
   mayReadWithNoGroup,
@@ -24,7 +29,8 @@ export interface ChangeRequest {
  *
  * 1. `NotFound` when they may not read it.
  * 2. `NotPermitted` when they may read it but not change it.
- * 3. `RevisionConflict` when they saw another revision than the current one.
+ * 3. `TransactionDeleted` when it is deleted, whatever revision they saw.
+ * 4. `RevisionConflict` when they saw another revision than the current one.
  */
 export async function lockForChange(
   transactions: TransactionRepository,
@@ -35,7 +41,7 @@ export async function lockForChange(
   if (transaction === undefined) throw new NotFound();
   const ownMemberId = await ownMemberIdOn(transaction, userId, groups);
   if (!mayChange(transaction, { userId, ownMemberId })) throw new NotPermitted();
-  // `transaction_deleted` goes here, once a Transaction can be deleted. It wins over the revision.
+  if (transaction.deletedAt !== null) throw new TransactionDeleted();
   const { number } = transaction.revision;
   if (revision !== number) throw new RevisionConflict(number);
   return transaction;

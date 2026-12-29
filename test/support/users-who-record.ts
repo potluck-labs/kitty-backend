@@ -162,6 +162,7 @@ export async function usersWhoRecord({
     books,
     transactions,
     getTransaction,
+    notifyParties,
     outbox,
     recordExpense: new RecordExpense(
       usersDesk,

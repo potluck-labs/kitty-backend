@@ -180,6 +180,7 @@ describe('editing a Transaction against Postgres', () => {
         await transactions.addRevision(id, revision);
         throw new Error('The step failed after writing its rows.');
       },
+      addDeletion: (id, deletion) => transactions.addDeletion(id, deletion),
       findById: (id) => transactions.findById(id),
       lockById: (id) => transactions.lockById(id),
     };

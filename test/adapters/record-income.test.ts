@@ -150,6 +150,7 @@ describe('recording an Income against Postgres', () => {
         throw new Error('The step failed after writing its rows.');
       },
       addRevision: (transactionId, revision) => transactions.addRevision(transactionId, revision),
+      addDeletion: (id, deletion) => transactions.addDeletion(id, deletion),
       findById: (id) => transactions.findById(id),
       lockById: (id) => transactions.lockById(id),
     };

@@ -53,10 +53,10 @@ export async function overlap<First, Second>(
 }
 
 /**
- * The same as `overlap`, for a `first` that records or edits a Transaction. It stops before it
- * writes the Transaction or the revision, so `second` can't see it, unless a lock made `second` wait.
+ * The same as `overlap`, for a `first` that records, edits, or deletes a Transaction. It
+ * stops before it writes anything, so `second` can't see it, unless a lock made `second` wait.
  *
- * @param first Runs a use case on this repository, which stops at `add` and at `addRevision`.
+ * @param first Runs a use case on this repository, which stops at each write.
  * @returns What each of them returned.
  */
 export async function overlapRecording<First, Second>(
@@ -74,6 +74,10 @@ export async function overlapRecording<First, Second>(
       addRevision: async (transactionId, revision) => {
         await pause();
         await transactions.addRevision(transactionId, revision);
+      },
+      addDeletion: async (transactionId, deletion) => {
+        await pause();
+        await transactions.addDeletion(transactionId, deletion);
       },
       findById: (id) => transactions.findById(id),
       lockById: (id) => transactions.lockById(id),

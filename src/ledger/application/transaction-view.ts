@@ -203,7 +203,10 @@ function accountOf({ accounts }: Reader, { accountId }: MovedMoney): OwnAccount 
 }
 
 /** What every kind shows, and every reader sees. */
-function commonFields({ id, recordedAt, revision }: RecordedTransaction, amount: number) {
+function commonFields(
+  { id, recordedAt, revision, deletedAt }: RecordedTransaction,
+  amount: number,
+) {
   return {
     id,
     revision: revision.number,
@@ -212,7 +215,6 @@ function commonFields({ id, recordedAt, revision }: RecordedTransaction, amount:
     happenedOn: revision.happenedOn,
     amount,
     note: revision.note,
-    // Nothing deletes Transactions yet.
-    deletedAt: null,
+    deletedAt,
   };
 }

@@ -25,6 +25,13 @@ export interface NewTransaction extends TransactionChange {
   readonly parties: readonly UserParty[];
 }
 
+export interface DeletedTransaction extends TransactionChange {
+  /** The sender's Member in its Group. */
+  readonly deletedBy: { readonly id: Id; readonly name: string };
+  /** The Users it concerns, who `usersConcernedBy` gives. The sender can be one of them. */
+  readonly userIds: readonly Id[];
+}
+
 /**
  * Tells the Parties of a Transaction about it, each in their private chat and never in the Group's
  * Channel chat. The use case that writes the Transaction calls this in its unit of work, once the
@@ -53,26 +60,42 @@ export class NotifyParties {
   }
 
   /**
-   * Writes one Notification to each of these Parties, with the Transaction as that Party sees it.
+   * Tells the Users whom a delete concerns, wherever it came from. Call it once the Transaction is
+   * deleted, so each of them gets it as `GET` shows it from then on.
+   */
+  async ofDeleted({ deletedBy, userIds, ...change }: DeletedTransaction): Promise<void> {
+    const { id, name } = deletedBy;
+    await this.tell(
+      change,
+      userIds.map((userId) => ({ userId })),
+      (_user, transaction) => ({
+        type: 'transaction_deleted',
+        data: { transaction, deleted_by: { id, name } },
+      }),
+    );
+  }
+
+  /**
+   * Writes one Notification to each of these Users, with the Transaction as that User sees it.
    * It leaves out the sender, and a User with no identity in the Channel.
    */
-  private async tell(
+  private async tell<Told extends { readonly userId: Id }>(
     { transactionId, userId: sender, channel }: TransactionChange,
-    parties: readonly UserParty[],
-    contentFor: (party: UserParty, transaction: TransactionBody) => NotificationContent,
+    users: readonly Told[],
+    contentFor: (user: Told, transaction: TransactionBody) => NotificationContent,
   ): Promise<void> {
-    const others = parties.filter(({ userId }) => userId !== sender);
+    const others = users.filter(({ userId }) => userId !== sender);
     const userIds = others.map(({ userId }) => userId);
     const externalIds = await this.users.channelUserIdsOf(userIds, channel);
-    for (const party of others) {
-      const { userId } = party;
+    for (const user of others) {
+      const { userId } = user;
       const externalId = externalIds.get(userId);
       if (externalId === undefined) continue;
       const seen = await this.getTransaction.execute({ userId, transactionId });
       await this.notifications.write({
         channel,
         recipients: [{ kind: 'user', userId, externalId }],
-        content: contentFor(party, transactionBody(seen)),
+        content: contentFor(user, transactionBody(seen)),
       });
     }
   }

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { type ActingIdentity, ActingUser, Actor, NeedsUser } from '../../../http/actor.js';
 import { IfMatchRevision } from '../../../http/if-match.js';
@@ -7,6 +7,7 @@ import type { Channel } from '../../../shared/channel.js';
 import type { Id } from '../../../shared/ids.js';
 import { canBeStoredAsSent } from '../../../shared/stored-text.js';
 import { isTooEarlyForTransactionDate } from '../../../shared/transaction-date.js';
+import { DeleteTransaction } from '../../application/delete-transaction.js';
 import { EditTransaction, type TransactionEdit } from '../../application/edit-transaction.js';
 import { GetTransaction } from '../../application/get-transaction.js';
 import { RecordExpense } from '../../application/record-expense.js';
@@ -84,12 +85,13 @@ interface SettlementRequest extends TransactionFieldsRequest {
 type TransactionRequest =
   ExpenseRequest | IncomeRequest | TransferRequest | LoanRequest | SettlementRequest;
 
-/** `/v1/transactions`: records Transactions for the acting User, and reads and edits one. */
+/** `/v1/transactions`: records Transactions for the acting User, and reads, edits, and deletes one. */
 @Controller('v1/transactions')
 export class TransactionsController {
   constructor(
     private readonly getTransaction: GetTransaction,
     private readonly editTransaction: EditTransaction,
+    private readonly deleteTransaction: DeleteTransaction,
     private readonly recordExpense: RecordExpense,
     private readonly recordIncome: RecordIncome,
     private readonly recordTransfer: RecordTransfer,
@@ -132,6 +134,18 @@ export class TransactionsController {
       response,
       await this.editTransaction.execute({ userId, transactionId, revision, edit }),
     );
+  }
+
+  @Delete(':transaction_id')
+  @HttpCode(204)
+  @NeedsUser()
+  async delete(
+    @ActingUser() userId: Id,
+    @Actor() { channel }: ActingIdentity,
+    @Param('transaction_id') transactionId: Id,
+    @IfMatchRevision() revision: number,
+  ): Promise<void> {
+    await this.deleteTransaction.execute({ userId, channel, transactionId, revision });
   }
 
   /** Records it with the use case of its kind. */
