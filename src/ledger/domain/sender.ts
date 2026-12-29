@@ -1,3 +1,4 @@
+import type { Channel } from '../../shared/channel.js';
 import type { Id } from '../../shared/ids.js';
 
 /**
@@ -30,6 +31,14 @@ export interface SenderGroup {
   readonly name: string;
   /** The current ones. */
   readonly members: readonly GroupMember[];
+  /** The chats linked to it, at most one in each Channel. */
+  readonly chats: readonly GroupChat[];
+}
+
+export interface GroupChat {
+  readonly channel: Channel;
+  /** The Channel's own id for the chat. */
+  readonly chatId: string;
 }
 
 export type GroupMember = UserMember | PlaceholderMember;
@@ -55,4 +64,17 @@ export function memberOf({ members }: SenderGroup, memberId: Id): GroupMember {
   const member = members.find(({ id }) => id === memberId);
   if (member === undefined) throw new Error('The Group has no such Member.');
   return member;
+}
+
+/**
+ * Whether the Group's linked chat in this Channel is the one with this id. No chat is, when the id
+ * is undefined because the Channel named none.
+ */
+export function isLinkedChat(
+  { chats }: SenderGroup,
+  { channel, chatId }: { channel: Channel; chatId: string | undefined },
+): boolean {
+  // A string, because the lint rule sees that the only Channel always equals itself.
+  const wanted: string = channel;
+  return chats.some((chat) => chat.channel === wanted && chat.chatId === chatId);
 }

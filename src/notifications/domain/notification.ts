@@ -7,6 +7,42 @@ export interface NamedRef {
   readonly name: string;
 }
 
+/**
+ * A Transaction as `GET /v1/transactions/{transaction_id}` shows it to the recipient. The ledger
+ * module builds the rest of its fields, and nothing here reads them.
+ */
+interface ShownTransaction {
+  readonly id: Id;
+  readonly [field: string]: unknown;
+}
+
+/** Someone recorded a Transaction that the recipient is a Party of. */
+interface TransactionRecorded {
+  readonly type: 'transaction_recorded';
+  readonly data: {
+    readonly transaction: ShownTransaction;
+    /** The recipient's Share in cents, or `null` when they have none. */
+    readonly my_share: number | null;
+  };
+}
+
+/**
+ * A Transaction put money in the recipient's Untracked money, so they have to pick an Account for
+ * it.
+ */
+interface UntrackedMoneyAdded {
+  readonly type: 'untracked_money_added';
+  readonly data: {
+    readonly transaction: ShownTransaction;
+    /** The money that went there, in cents. */
+    readonly amount: number;
+    /** Whether the recipient paid the money or received it. */
+    readonly direction: 'paid' | 'received';
+    /** The recipient's Share in cents, or `null` when they have none. */
+    readonly my_share: number | null;
+  };
+}
+
 /** A User joined the Group. */
 interface MemberJoined {
   readonly type: 'member_joined';
@@ -51,7 +87,13 @@ interface ChatUnlinked {
  * What a Notification tells, by its type. `data` has the shape the contract gives it, because it
  * is stored and sent as it is.
  */
-export type NotificationContent = MemberJoined | GroupRenamed | ChatLinked | ChatUnlinked;
+export type NotificationContent =
+  | TransactionRecorded
+  | UntrackedMoneyAdded
+  | MemberJoined
+  | GroupRenamed
+  | ChatLinked
+  | ChatUnlinked;
 
 /** A User, in their private chat. */
 interface UserRecipient {

@@ -87,6 +87,8 @@ describe('GET /v1/transactions/{transaction_id}', () => {
       merchant: 'lidl',
       note: 'team lunch',
       happenedAt: new Date('2026-11-20T14:00:00.000Z'),
+      channel: 'telegram',
+      originChatId: undefined,
     });
     /** What every Member sees of it. */
     const shown = {

@@ -1,7 +1,9 @@
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { newPersonalGroup } from '../../src/groups/domain/group.js';
 import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
+import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
 import type { Category } from '../../src/ledger/domain/category.js';
+import { NotificationsFrontDesk } from '../../src/notifications/application/front-desk.js';
 import { matchKey } from '../../src/shared/match-key.js';
 import type { Random } from '../../src/shared/random.js';
 import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
@@ -14,6 +16,7 @@ import {
   InMemoryBooks,
   InMemoryCategories,
   InMemoryGroups,
+  InMemoryOutbox,
   InMemoryTransactions,
   InMemoryUsers,
   passThroughUnitOfWork,
@@ -40,6 +43,8 @@ export const NOW = new Date('2026-12-25T09:00:00.000Z');
  * Members `ana-in-trip`, `ben-in-trip`, and `dan-in-trip` and the Category `trip-groceries`. Ana
  * shares the Group `home` with the Placeholder Member `dad-in-home`. She is `ana-in-home` there, and
  * it has the Category `home-rent`.
+ *
+ * No Group has a chat.
  */
 export async function usersWhoRecord({
   timeZone = 'Europe/Berlin',
@@ -139,13 +144,23 @@ export async function usersWhoRecord({
   await categories.add([category('home-rent', 'Rent', 'home')]);
   const usersDesk = new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []);
   const groupsDesk = new GroupsFrontDesk(groups, clock, random);
+  const outbox = new InMemoryOutbox();
+  const getTransaction = new GetTransaction(usersDesk, groupsDesk, categories, transactions);
   return {
     users: usersDesk,
     groups: groupsDesk,
+    /** For a test that adds a User or a Group of its own. */
+    repositories: { users, groups },
     categories,
     books,
     transactions,
-    getTransaction: new GetTransaction(usersDesk, groupsDesk, categories, transactions),
+    getTransaction,
+    outbox,
+    notifyParties: new NotifyParties(
+      usersDesk,
+      new NotificationsFrontDesk(outbox, clock, random),
+      getTransaction,
+    ),
     ledger,
     unitOfWork: passThroughUnitOfWork,
     clock,
@@ -154,7 +169,7 @@ export async function usersWhoRecord({
 }
 
 /** A User as sign-up creates them, so with only Untracked money. */
-function user(id: string, channelUserId: string): User {
+export function user(id: string, channelUserId: string): User {
   return newUser({
     ids: {
       user: id,

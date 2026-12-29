@@ -29,7 +29,7 @@ export async function leasedNotificationId(app: INestApplication): Promise<Id> {
   const leased = await app
     .get(LeaseNotifications, { strict: false })
     .execute({ channel: 'telegram', limit: 50 });
-  const id = leased.find(({ data }) => data.group.id === groupId)?.id;
+  const id = leased.find(({ data }) => 'group' in data && data.group.id === groupId)?.id;
   if (id === undefined) throw new Error('The join wrote no Notification for Ana.');
   return id;
 }

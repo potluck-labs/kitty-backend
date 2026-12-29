@@ -1,7 +1,8 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { ActingUser, NeedsUser } from '../../../http/actor.js';
+import { type ActingIdentity, ActingUser, Actor, NeedsUser } from '../../../http/actor.js';
 import { InvalidRequest } from '../../../http/problems.js';
+import type { Channel } from '../../../shared/channel.js';
 import type { Id } from '../../../shared/ids.js';
 import { canBeStoredAsSent } from '../../../shared/stored-text.js';
 import { isTooEarlyForTransactionDate } from '../../../shared/transaction-date.js';
@@ -34,7 +35,7 @@ interface ExpenseRequest extends TransactionFieldsRequest {
   /** It can hold fields that the contract doesn't name. */
   split: Split;
   merchant?: string | null;
-  /** Only for Notifications, which nothing writes yet. */
+  /** The chat the command came from. Only for Notifications. */
   origin_chat_id?: string;
 }
 
@@ -55,7 +56,7 @@ interface LoanRequest extends TransactionFieldsRequest {
   lender_member_id: Id;
   borrower_member_id: Id;
   account_id?: Id;
-  /** Only for Notifications, which nothing writes yet. */
+  /** Only for Notifications. No rule needs it until a Loan can be recorded. */
   origin_chat_id?: string;
 }
 
@@ -67,7 +68,7 @@ interface SettlementRequest extends TransactionFieldsRequest {
   /** The balance it reduces. No rule needs it until a Settlement can be recorded. */
   balance: 'shared' | 'loan';
   account_id?: Id;
-  /** Only for Notifications, which nothing writes yet. */
+  /** Only for Notifications. No rule needs it until a Settlement can be recorded. */
   origin_chat_id?: string;
 }
 
@@ -92,10 +93,11 @@ export class TransactionsController {
   @NeedsUser()
   async create(
     @ActingUser() userId: Id,
+    @Actor() { channel }: ActingIdentity,
     @Body() body: TransactionRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
-    return sendTransaction(response, await this.record(userId, body));
+    return sendTransaction(response, await this.record({ userId, channel }, body));
   }
 
   @Get(':transaction_id')
@@ -109,7 +111,10 @@ export class TransactionsController {
   }
 
   /** Records it with the use case of its kind. */
-  private record(userId: Id, body: TransactionRequest): Promise<TransactionView> {
+  private record(
+    { userId, channel }: { userId: Id; channel: Channel },
+    body: TransactionRequest,
+  ): Promise<TransactionView> {
     switch (body.kind) {
       case 'expense':
         return this.recordExpense.execute({
@@ -121,6 +126,8 @@ export class TransactionsController {
           accountId: body.account_id,
           split: splitOf(body.split),
           merchant: storableText('merchant', body.merchant),
+          channel,
+          originChatId: body.origin_chat_id,
         });
       case 'income':
         return this.recordIncome.execute({

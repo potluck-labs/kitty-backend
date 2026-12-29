@@ -2,6 +2,8 @@ import type { Id } from '../../shared/ids.js';
 import type { SenderAccount } from '../domain/sender.js';
 import type { TransactionView } from './transaction-view.js';
 
+export type TransactionBody = ReturnType<typeof transactionBody>;
+
 /**
  * The contract's `Transaction` for this view, as plain JSON: every time is ISO 8601 text. It is
  * here and not in the HTTP adapter, because a Notification holds the same body as a response.

@@ -20,7 +20,7 @@ async function setUp({
 }: { timeZone?: string; random?: Random } = {}) {
   const world = await usersWhoRecord({ timeZone, random: givenRandom });
   const { users, groups, categories, books, transactions, getTransaction } = world;
-  const { unitOfWork, clock, random } = world;
+  const { notifyParties, unitOfWork, clock, random } = world;
   const recordExpense = new RecordExpense(
     users,
     groups,
@@ -28,6 +28,7 @@ async function setUp({
     books,
     transactions,
     getTransaction,
+    notifyParties,
     unitOfWork,
     clock,
     random,
@@ -51,6 +52,8 @@ async function setUp({
       merchant: null,
       note: null,
       happenedAt: undefined,
+      channel: 'telegram',
+      originChatId: undefined,
       ...fields,
     });
   /** This User pays an Expense on Groceries in the Group `trip`. */

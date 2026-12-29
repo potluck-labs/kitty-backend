@@ -54,6 +54,8 @@ describe('reading a Transaction from Postgres', () => {
       merchant: null,
       note: null,
       happenedAt: undefined,
+      channel: 'telegram' as const,
+      originChatId: undefined,
     };
     return { ana, ben, cem, anaInTrip: memberOf(ana), expense };
   }

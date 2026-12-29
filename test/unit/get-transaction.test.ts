@@ -12,7 +12,7 @@ import { CASH_OPENED_AT, OPENED_AT, usersWhoRecord } from '../support/users-who-
 async function setUp() {
   const world = await usersWhoRecord();
   const { users, groups, categories, books, transactions, getTransaction } = world;
-  const { unitOfWork, clock, random } = world;
+  const { notifyParties, unitOfWork, clock, random } = world;
   const recordExpense = new RecordExpense(
     users,
     groups,
@@ -20,6 +20,7 @@ async function setUp() {
     books,
     transactions,
     getTransaction,
+    notifyParties,
     unitOfWork,
     clock,
     random,
@@ -41,6 +42,8 @@ async function setUp() {
         merchant: null,
         note: null,
         happenedAt: undefined,
+        channel: 'telegram',
+        originChatId: undefined,
         ...fields,
       });
       return id;

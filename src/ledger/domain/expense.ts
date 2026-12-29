@@ -3,6 +3,7 @@ import type { Random } from '../../shared/random.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../shared/refusals.js';
 import { bookOwnerOf } from './book.js';
 import type { Category } from './category.js';
+import type { UserParty } from './party.js';
 import {
   type AccountToPostOn,
   debtPostings,
@@ -161,6 +162,28 @@ export function expensePostings(
     }),
     { owner: bookOwnerOf(payer), on: { kind: 'account', account: paidFrom }, amount: 0 - amount },
   ];
+}
+
+/**
+ * The Users who are a Party of an Expense: the Payer, and each Member with a Share.
+ *
+ * @param paidFrom The Payer's Account, as in `expensePostings`.
+ */
+export function expenseParties(
+  { amount }: ExpenseFields,
+  { group, payer }: CheckedExpense,
+  shares: readonly Share[],
+  paidFrom: AccountToPostOn,
+): UserParty[] {
+  const shareOf = new Map(shares.map(({ memberId, amount }) => [memberId, amount]));
+  return group.members.flatMap(({ id, userId }) => {
+    const share = shareOf.get(id) ?? null;
+    const isPayer = id === payer.id;
+    if (userId === null || (!isPayer && share === null)) return [];
+    const onUntrackedMoney =
+      isPayer && paidFrom.isUntracked ? { amount, direction: 'paid' as const } : null;
+    return [{ userId, share, onUntrackedMoney }];
+  });
 }
 
 /** An Expense at revision 1, with the Postings that `expensePostings` planned. */

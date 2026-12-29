@@ -12,6 +12,7 @@ import {
 } from '../../src/ledger/application/category-repository.js';
 import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
+import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
@@ -92,6 +93,8 @@ describe('recording an Expense against Postgres', () => {
       merchant: 'lidl',
       note: 'team lunch',
       happenedAt: undefined,
+      channel: 'telegram',
+      originChatId: undefined,
     } as const;
   }
 
@@ -183,6 +186,7 @@ describe('recording an Expense against Postgres', () => {
           backend.get<BookRepository>(BOOK_REPOSITORY),
           pausing,
           backend.get(GetTransaction),
+          backend.get(NotifyParties),
           backend.get<UnitOfWork>(UNIT_OF_WORK),
           clock,
           systemRandom,

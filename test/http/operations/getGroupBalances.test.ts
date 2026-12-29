@@ -61,6 +61,8 @@ describe('GET /v1/groups/{group_id}/balances', () => {
       merchant: null,
       note: null,
       happenedAt: undefined,
+      channel: 'telegram',
+      originChatId: undefined,
     });
 
     const response = await getGroupBalances(maker.actor, groupId);

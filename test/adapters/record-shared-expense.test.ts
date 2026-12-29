@@ -1,6 +1,7 @@
 import { type Kysely, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
+import { CurrentDatabase } from '../../src/database/transactions.js';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import {
   BOOK_REPOSITORY,
@@ -11,6 +12,7 @@ import {
   type CategoryRepository,
 } from '../../src/ledger/application/category-repository.js';
 import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
+import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import {
   TRANSACTION_REPOSITORY,
@@ -75,6 +77,8 @@ describe('recording a shared Expense against Postgres', () => {
       merchant: null,
       note: null,
       happenedAt: undefined,
+      channel: 'telegram' as const,
+      originChatId: undefined,
     });
     return { ana, ben, dad, anaInTrip, benInTrip, categoryId, paidBy };
   }
@@ -200,6 +204,7 @@ describe('recording a shared Expense against Postgres', () => {
             books,
             backend.get<TransactionRepository>(TRANSACTION_REPOSITORY),
             backend.get(GetTransaction),
+            backend.get(NotifyParties),
             backend.get<UnitOfWork>(UNIT_OF_WORK),
             systemClock,
             systemRandom,
@@ -229,6 +234,52 @@ describe('recording a shared Expense against Postgres', () => {
       ]);
     },
   );
+
+  it('leaves no Notification when it fails after writing one', async () => {
+    const { ana, ben, paidBy } = await trip();
+    /** The types of Ben's Notifications, as the running unit of work sees them. */
+    const toBen = async () => {
+      const rows = await backend
+        .get(CurrentDatabase)
+        .get()
+        .selectFrom('notifications')
+        .where('recipient_user_id', '=', ben)
+        .select('type')
+        .execute();
+      return rows.map(({ type }) => type);
+    };
+    const unitOfWork = backend.get<UnitOfWork>(UNIT_OF_WORK);
+    let written: string[] = [];
+    /** Fails once all the work is done. */
+    const failing: UnitOfWork = {
+      allOrNothing: (work) =>
+        unitOfWork.allOrNothing(async () => {
+          await work();
+          written = await toBen();
+          throw new Error('The unit of work failed.');
+        }),
+    };
+    const recordExpense = new RecordExpense(
+      backend.get(UsersFrontDesk),
+      backend.get(GroupsFrontDesk),
+      backend.get<CategoryRepository>(CATEGORY_REPOSITORY),
+      backend.get<BookRepository>(BOOK_REPOSITORY),
+      backend.get<TransactionRepository>(TRANSACTION_REPOSITORY),
+      backend.get(GetTransaction),
+      backend.get(NotifyParties),
+      failing,
+      systemClock,
+      systemRandom,
+    );
+
+    await expect(recordExpense.execute(paidBy(ana, 3690))).rejects.toThrow(
+      'The unit of work failed.',
+    );
+
+    expect(written).toEqual(['transaction_recorded']);
+    expect(await toBen()).toEqual([]);
+    expect(await transactionPostingsOf(database, ana)).toEqual([]);
+  });
 
   /** Makes a Book for each of them, with none of the Ledger accounts that an Expense needs. */
   function addBooks(owners: readonly BookOwner[]): Promise<void> {

@@ -265,10 +265,11 @@ describe('logs', () => {
 
   /**
    * The owner, who is signed up, makes a Group by name and one from a chat. Someone else signs up
-   * and joins the first one, which then gets a Placeholder Member, an Expense that all three share,
-   * and a chat. After that, each of
-   * these writes is refused once, and so is looking up a chat with no link. At last, the joiner
-   * unlinks the chat of the first Group, but may not unlink the other one's.
+   * and joins the first one, which then gets a Placeholder Member, two Expenses that all three
+   * share, and a chat. The owner paid one Expense and the joiner the other, so the joiner gets both
+   * types of Notification about them. After that, each of these writes is refused once, and so is
+   * looking up a chat with no link. At last, the joiner unlinks the chat of the first Group, but
+   * may not unlink the other one's.
    */
   async function shareGroups() {
     const sendAsOwner = sendAs(OWNER);
@@ -293,27 +294,30 @@ describe('logs', () => {
     };
     const joined = (await sendAsJoiner('joinGroup', 201, join)) as { member: { id: string } };
     const dad = await sendAsJoiner('addPlaceholderMember', 201, placeholder, ofGroup);
-    const payer = group.members[0]?.id;
+    const me = group.members[0]?.id;
     const { groups } = (await sendAsOwner('getDirectory', 200)) as {
       groups: { id: string; categories: { id: string }[] }[];
     };
-    await sendAsOwner('createTransaction', 201, {
+    const sharedExpense = {
       kind: 'expense',
       amount: LISTED_VALUES.sharedExpenseAmount,
       group_id: group.id,
       category_id: groups.find(({ id }) => id === group.id)?.categories[0]?.id,
-      payer_member_id: payer,
+      payer_member_id: me,
       split: {
         kind: 'exact',
         shares: [
-          { member_id: payer, amount: LISTED_VALUES.ownShare },
+          { member_id: me, amount: LISTED_VALUES.ownShare },
           { member_id: joined.member.id, amount: LISTED_VALUES.otherShare },
           { member_id: (dad as { id: string }).id, amount: LISTED_VALUES.placeholderShare },
         ],
       },
       merchant: LISTED_VALUES.merchant,
       note: LISTED_VALUES.note,
-    });
+    };
+    await sendAsOwner('createTransaction', 201, sharedExpense);
+    const joinerPaid = { ...sharedExpense, payer_member_id: joined.member.id };
+    await sendAsOwner('createTransaction', 201, joinerPaid);
     const issued = await sendAsOwner('createChatLinkCode', 201, undefined, ofGroup);
     issuedCodes.linkCode = (issued as { code: string }).code;
     const link = {
@@ -324,7 +328,12 @@ describe('logs', () => {
     await sendAsJoiner('linkChat', 201, link);
     await sendAsOwner('getChat', 200, undefined, { chat_id: LISTED_VALUES.otherChatId });
     const pulled = await sendAsOwner('leaseNotifications', 200);
-    expect(pulled).toMatchObject([{ type: 'member_joined' }, { type: 'chat_linked' }]);
+    expect(pulled).toMatchObject([
+      { type: 'member_joined' },
+      { type: 'transaction_recorded' },
+      { type: 'untracked_money_added' },
+      { type: 'chat_linked' },
+    ]);
 
     const tooLong = { name: LISTED_VALUES.groupName.repeat(6) };
     const refusals = [
@@ -384,6 +393,7 @@ describe('logs', () => {
       ['POST', '/v1/memberships', 201],
       ['POST', '/v1/groups/:group_id/members', 201],
       ['GET', '/v1/me/directory', 200],
+      ['POST', '/v1/transactions', 201],
       ['POST', '/v1/transactions', 201],
       ['POST', '/v1/groups/:group_id/chat-link-codes', 201],
       ['POST', '/v1/chats', 201],
