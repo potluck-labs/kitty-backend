@@ -15,6 +15,7 @@ import {
   sharesOf,
 } from '../domain/expense.js';
 import { isLinkedChat } from '../domain/sender.js';
+import { accountOnSide } from './account-on-side.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
 import { GetTransaction } from './get-transaction.js';
@@ -22,7 +23,6 @@ import { NotifyParties } from './notify-parties.js';
 import { placePostings } from './place-postings.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
 import type { TransactionView } from './transaction-view.js';
-import { untrackedMoneyOf } from './untracked-money-of.js';
 
 export interface RecordExpenseRequest extends ExpenseFields {
   readonly userId: Id;
@@ -70,7 +70,7 @@ export class RecordExpense {
         now,
       );
       const shares = sharesOf(fields, checked, this.random);
-      const paidFrom = checked.account ?? (await untrackedMoneyOf(this.users, checked.payer));
+      const paidFrom = await accountOnSide(this.users, checked.payer, checked.paidFrom);
 
       const postings = await placePostings(
         this.books,

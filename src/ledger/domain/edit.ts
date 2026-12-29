@@ -19,6 +19,16 @@ export function checkKindStays({ kind }: RecordedTransaction, sent: string): voi
   if (sent !== kind) throw new ValidationFailed([{ field: 'kind', code: 'kind_changed' }]);
 }
 
+/**
+ * Refuses an edit that names another Group. Check it right after the kind and before anything else is
+ * looked up, so the answer never says whether the sender could see that Group.
+ */
+export function checkGroupStays({ groupId }: RecordedTransaction, sent: Id): void {
+  if (sent !== groupId) {
+    throw new ValidationFailed([{ field: 'group_id', code: 'group_changed' }]);
+  }
+}
+
 /** Who writes a revision, and what only an Expense says on it. */
 type RevisionFacts = Pick<Revision, 'authorMemberId' | 'categoryId' | 'merchant' | 'split'>;
 

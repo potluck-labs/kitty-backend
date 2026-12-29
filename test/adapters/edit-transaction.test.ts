@@ -6,6 +6,10 @@ import {
   BOOK_REPOSITORY,
   type BookRepository,
 } from '../../src/ledger/application/book-repository.js';
+import {
+  CATEGORY_REPOSITORY,
+  type CategoryRepository,
+} from '../../src/ledger/application/category-repository.js';
 import { EditTransaction } from '../../src/ledger/application/edit-transaction.js';
 import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
@@ -100,6 +104,7 @@ describe('editing a Transaction against Postgres', () => {
     return new EditTransaction(
       backend.get(UsersFrontDesk),
       backend.get(GroupsFrontDesk),
+      backend.get<CategoryRepository>(CATEGORY_REPOSITORY),
       backend.get<BookRepository>(BOOK_REPOSITORY),
       transactions,
       backend.get(GetTransaction),
