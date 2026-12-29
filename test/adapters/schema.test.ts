@@ -1008,6 +1008,83 @@ describe('the schema', () => {
       ).rejects.toMatchObject({ constraint: 'ledger_accounts_one_of_each_kind_per_book' });
     });
 
+    describe.each(['shared', 'loan'])('for the %s balance with another Member', (kind) => {
+      /** A Book with one such Ledger account, and what makes another in it. */
+      async function bookWithBalance() {
+        const { bookId } = await openBook(await signUp());
+        const ben = await signUp();
+        const addBalance = (other: { kind?: string; otherMemberId?: string } = {}) =>
+          app
+            .insertInto('ledger_accounts')
+            .values({
+              id: uuidv7(),
+              book_id: bookId,
+              kind: other.kind ?? kind,
+              other_member_id: other.otherMemberId ?? ben.memberId,
+            })
+            .execute();
+        await addBalance();
+        return { bookId, addBalance };
+      }
+
+      it('refuses a second Ledger account in a Book for the same Member', async () => {
+        const { addBalance } = await bookWithBalance();
+
+        await expect(addBalance()).rejects.toMatchObject({
+          constraint: 'ledger_accounts_one_per_other_member_and_kind',
+        });
+      });
+
+      it('takes one for another Member and one for the other balance', async () => {
+        const { addBalance } = await bookWithBalance();
+        const dan = await signUp();
+
+        await addBalance({ otherMemberId: dan.memberId });
+        await addBalance({ kind: kind === 'shared' ? 'loan' : 'shared' });
+      });
+
+      it('refuses a Ledger account that names no other Member', async () => {
+        const { bookId } = await bookWithBalance();
+
+        await expect(
+          app
+            .insertInto('ledger_accounts')
+            .values({ id: uuidv7(), book_id: bookId, kind })
+            .execute(),
+        ).rejects.toMatchObject({ constraint: 'ledger_accounts_names_only_what_its_kind_needs' });
+      });
+    });
+
+    it('refuses another Member on a Ledger account that is no balance with one', async () => {
+      const { bookId } = await openBook(await signUp());
+      const { memberId } = await signUp();
+      const [category] = await app.selectFrom('categories').select('id').limit(1).execute();
+
+      await expect(
+        app
+          .insertInto('ledger_accounts')
+          .values({
+            id: uuidv7(),
+            book_id: bookId,
+            kind: 'category',
+            category_id: category?.id ?? '',
+            other_member_id: memberId,
+          })
+          .execute(),
+      ).rejects.toMatchObject({ constraint: 'ledger_accounts_names_only_what_its_kind_needs' });
+    });
+
+    it('refuses a balance with a Member who does not exist', async () => {
+      const { bookId } = await openBook(await signUp());
+
+      await expect(
+        app
+          .insertInto('ledger_accounts')
+          .values({ id: uuidv7(), book_id: bookId, kind: 'shared', other_member_id: uuidv7() })
+          .execute(),
+      ).rejects.toMatchObject({ constraint: 'ledger_accounts_other_member_id_fkey' });
+    });
+
     it('indexes the Transaction date, which statistics query by range', async () => {
       const { rows } = await sql<{ indexdef: string }>`
         select indexdef from pg_indexes
