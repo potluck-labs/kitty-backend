@@ -7,6 +7,7 @@ import { KyselyTransactionRepository } from './adapters/kysely-transaction-repos
 import { ACCOUNT_BALANCES } from './application/account-balances.js';
 import { BOOK_REPOSITORY } from './application/book-repository.js';
 import { CATEGORY_REPOSITORY } from './application/category-repository.js';
+import { EditTransaction } from './application/edit-transaction.js';
 import { LedgerFrontDesk } from './application/front-desk.js';
 import { GetTransaction } from './application/get-transaction.js';
 import { NotifyParties } from './application/notify-parties.js';
@@ -29,6 +30,7 @@ import { TRANSACTION_REPOSITORY } from './application/transaction-repository.js'
     { provide: BOOK_REPOSITORY, useClass: KyselyBookRepository },
     { provide: CATEGORY_REPOSITORY, useClass: KyselyCategoryRepository },
     { provide: TRANSACTION_REPOSITORY, useClass: KyselyTransactionRepository },
+    EditTransaction,
     GetTransaction,
     LedgerFrontDesk,
     NotifyParties,

@@ -1,11 +1,13 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { type ActingIdentity, ActingUser, Actor, NeedsUser } from '../../../http/actor.js';
+import { IfMatchRevision } from '../../../http/if-match.js';
 import { InvalidRequest } from '../../../http/problems.js';
 import type { Channel } from '../../../shared/channel.js';
 import type { Id } from '../../../shared/ids.js';
 import { canBeStoredAsSent } from '../../../shared/stored-text.js';
 import { isTooEarlyForTransactionDate } from '../../../shared/transaction-date.js';
+import { EditTransaction, type TransactionEdit } from '../../application/edit-transaction.js';
 import { GetTransaction } from '../../application/get-transaction.js';
 import { RecordExpense } from '../../application/record-expense.js';
 import { RecordIncome } from '../../application/record-income.js';
@@ -14,10 +16,12 @@ import { RecordSettlement } from '../../application/record-settlement.js';
 import { RecordTransfer } from '../../application/record-transfer.js';
 import { transactionBody } from '../../application/transaction-body.js';
 import type { TransactionView } from '../../application/transaction-view.js';
+import type { IncomeFields } from '../../domain/income.js';
 import type { Split } from '../../domain/split.js';
 import type { TransactionFields } from '../../domain/transaction.js';
+import type { TransferFields } from '../../domain/transfer.js';
 
-/** The fields that every kind has in the body of `POST /v1/transactions`. */
+/** The fields that every kind has in the body of a `POST` or a `PUT`. */
 interface TransactionFieldsRequest {
   /** In cents. */
   amount: number;
@@ -72,15 +76,19 @@ interface SettlementRequest extends TransactionFieldsRequest {
   origin_chat_id?: string;
 }
 
-/** The body of `POST /v1/transactions`. The request check has held it to `TransactionRequest`. */
+/**
+ * The body of `POST /v1/transactions` and `PUT /v1/transactions/{transaction_id}`. The request check
+ * has held it to `TransactionRequest`.
+ */
 type TransactionRequest =
   ExpenseRequest | IncomeRequest | TransferRequest | LoanRequest | SettlementRequest;
 
-/** `/v1/transactions`: records Transactions for the acting User, and reads one. */
+/** `/v1/transactions`: records Transactions for the acting User, and reads and edits one. */
 @Controller('v1/transactions')
 export class TransactionsController {
   constructor(
     private readonly getTransaction: GetTransaction,
+    private readonly editTransaction: EditTransaction,
     private readonly recordExpense: RecordExpense,
     private readonly recordIncome: RecordIncome,
     private readonly recordTransfer: RecordTransfer,
@@ -110,6 +118,22 @@ export class TransactionsController {
     return sendTransaction(response, await this.getTransaction.execute({ userId, transactionId }));
   }
 
+  @Put(':transaction_id')
+  @NeedsUser()
+  async replace(
+    @ActingUser() userId: Id,
+    @Param('transaction_id') transactionId: Id,
+    @IfMatchRevision() revision: number,
+    @Body() body: TransactionRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const edit = editOf(body);
+    return sendTransaction(
+      response,
+      await this.editTransaction.execute({ userId, transactionId, revision, edit }),
+    );
+  }
+
   /** Records it with the use case of its kind. */
   private record(
     { userId, channel }: { userId: Id; channel: Channel },
@@ -130,18 +154,9 @@ export class TransactionsController {
           originChatId: body.origin_chat_id,
         });
       case 'income':
-        return this.recordIncome.execute({
-          userId,
-          ...fieldsOf(body),
-          accountId: body.account_id,
-        });
+        return this.recordIncome.execute({ userId, ...incomeFieldsOf(body) });
       case 'transfer':
-        return this.recordTransfer.execute({
-          userId,
-          ...fieldsOf(body),
-          fromAccountId: body.from_account_id,
-          toAccountId: body.to_account_id,
-        });
+        return this.recordTransfer.execute({ userId, ...transferFieldsOf(body) });
       case 'loan':
         return this.recordLoan.execute({
           userId,
@@ -168,6 +183,32 @@ export class TransactionsController {
 function sendTransaction(response: Response, transaction: TransactionView) {
   response.setHeader('ETag', `"${String(transaction.revision)}"`);
   return transactionBody(transaction);
+}
+
+/** The body of a `PUT`, as the use case takes it. */
+function editOf(body: TransactionRequest): TransactionEdit {
+  switch (body.kind) {
+    case 'income':
+      return { kind: body.kind, ...incomeFieldsOf(body) };
+    case 'transfer':
+      return { kind: body.kind, ...transferFieldsOf(body) };
+    case 'expense':
+    case 'loan':
+    case 'settlement':
+      return { kind: body.kind };
+  }
+}
+
+function incomeFieldsOf(body: IncomeRequest): IncomeFields {
+  return { ...fieldsOf(body), accountId: body.account_id };
+}
+
+function transferFieldsOf(body: TransferRequest): TransferFields {
+  return {
+    ...fieldsOf(body),
+    fromAccountId: body.from_account_id,
+    toAccountId: body.to_account_id,
+  };
 }
 
 /** The fields that every kind has, as the use cases take them. */

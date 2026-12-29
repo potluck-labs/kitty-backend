@@ -1,0 +1,113 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { GroupsFrontDesk } from '../../groups/application/front-desk.js';
+import { CLOCK, type Clock } from '../../shared/clock.js';
+import { type Id, newId } from '../../shared/ids.js';
+import { NotBuilt } from '../../shared/not-built.js';
+import { RANDOM, type Random } from '../../shared/random.js';
+import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
+import { UsersFrontDesk } from '../../users/application/front-desk.js';
+import { checkKindStays, nextRevision } from '../domain/edit.js';
+import { checkIncome, type IncomeFields, incomePostings } from '../domain/income.js';
+import type { PlannedPosting } from '../domain/planned-posting.js';
+import { moneyIn, type RecordedTransaction } from '../domain/recorded-transaction.js';
+import type { Sender } from '../domain/sender.js';
+import type { Revision, TransactionFields } from '../domain/transaction.js';
+import { checkTransfer, type TransferFields, transferPostings } from '../domain/transfer.js';
+import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
+import { GetTransaction } from './get-transaction.js';
+import { type ChangeRequest, lockForChange } from './lock-for-change.js';
+import { placePostings } from './place-postings.js';
+import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
+import type { TransactionView } from './transaction-view.js';
+
+/** The whole Transaction as it is from now on, in the fields of its kind. */
+export type TransactionEdit =
+  | ({ readonly kind: 'income' } & IncomeFields)
+  | ({ readonly kind: 'transfer' } & TransferFields)
+  // They have no fields here until an edit of them is built.
+  | { readonly kind: 'expense' | 'loan' | 'settlement' };
+
+export interface EditTransactionRequest extends ChangeRequest {
+  readonly edit: TransactionEdit;
+}
+
+/** The User who sends an edit, and when. */
+interface EditSender extends Sender {
+  readonly userId: Id;
+  readonly now: Date;
+}
+
+/** Replaces a whole Transaction as a new revision (ADR 0004), all or nothing. */
+@Injectable()
+export class EditTransaction {
+  constructor(
+    private readonly users: UsersFrontDesk,
+    private readonly groups: GroupsFrontDesk,
+    @Inject(BOOK_REPOSITORY) private readonly books: BookRepository,
+    @Inject(TRANSACTION_REPOSITORY) private readonly transactions: TransactionRepository,
+    private readonly getTransaction: GetTransaction,
+    @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWork,
+    @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(RANDOM) private readonly random: Random,
+  ) {}
+
+  execute({ edit, ...change }: EditTransactionRequest): Promise<TransactionView> {
+    const { userId, transactionId } = change;
+    return this.unitOfWork.allOrNothing(async () => {
+      const sender = await this.users.lockSender(userId);
+      const transaction = await lockForChange(this.transactions, this.groups, change);
+      checkKindStays(transaction, edit.kind);
+      const revision = await this.revise(transaction, edit, {
+        ...sender,
+        userId,
+        now: this.clock.now(),
+      });
+      await this.transactions.addRevision(transactionId, revision);
+      return this.getTransaction.execute({ userId, transactionId });
+    });
+  }
+
+  /** Checks the fields of its kind, and gives the revision that the edit adds. */
+  private revise(
+    transaction: RecordedTransaction,
+    edit: TransactionEdit,
+    sender: EditSender,
+  ): Promise<Revision> {
+    const owner = { kind: 'user', id: sender.userId } as const;
+    switch (edit.kind) {
+      case 'income': {
+        const { accountId } = moneyIn(transaction);
+        const account = checkIncome(edit, sender, sender.now, accountId);
+        const planned = incomePostings(edit, account, owner);
+        return this.withNoGroup(transaction, edit, planned, sender);
+      }
+      case 'transfer': {
+        const planned = transferPostings(edit, checkTransfer(edit, sender, sender.now), owner);
+        return this.withNoGroup(transaction, edit, planned, sender);
+      }
+      case 'expense':
+      case 'loan':
+      case 'settlement':
+        throw new NotBuilt();
+    }
+  }
+
+  /** The next revision of a Transfer or an Income. */
+  private async withNoGroup(
+    transaction: RecordedTransaction,
+    fields: TransactionFields,
+    planned: readonly PlannedPosting[],
+    { timeZone, now }: EditSender,
+  ): Promise<Revision> {
+    const postings = await placePostings(this.books, planned, this.newId);
+    return nextRevision(
+      transaction,
+      { authorMemberId: null, categoryId: null, merchant: null, split: null },
+      fields,
+      { postings, timeZone, now },
+      this.newId,
+    );
+  }
+
+  private readonly newId = (): Id => newId(this.clock, this.random);
+}

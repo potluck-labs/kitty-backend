@@ -9,8 +9,8 @@ import { startApp } from '../support/app.js';
 import { groupWithDad } from '../support/groups.js';
 import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
 
-/** `GET /v1/transactions/{transaction_id}` shows what `POST /v1/transactions` answered. */
-describe('reading a Transaction after recording it', () => {
+/** `GET /v1/transactions/{transaction_id}` shows what the `POST` or the `PUT` before it answered. */
+describe('reading a Transaction after a write', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: NestExpressApplication;
   let nextKey = 1;
@@ -56,6 +56,25 @@ describe('reading a Transaction after recording it', () => {
     expect(read.body).toEqual(recorded.body);
     expect(read.headers.etag).toBe('"1"');
     expect(read.headers.etag).toBe(recorded.headers.etag);
+    return read.body as unknown;
+  }
+
+  /** Records it, edits it into the second body, and checks that `GET` answers what the edit did. */
+  async function editAndRead(actor: string, body: object, editedBody: object) {
+    const { id } = (await recordAndRead(actor, body)) as { id: Id };
+    const params = { transaction_id: id };
+    const edited = await callOperation(app, 'replaceTransaction', {
+      params,
+      headers: { ...headersFor(actor, `tg:${actor}:${nextKey++}`), 'If-Match': '"1"' },
+      body: editedBody,
+    });
+    expect(edited.status).toBe(200);
+    const read = await callOperation(app, 'getTransaction', { params, headers: headersFor(actor) });
+
+    expect(read.status).toBe(200);
+    expect(read.body).toEqual(edited.body);
+    expect(read.headers.etag).toBe('"2"');
+    expect(read.headers.etag).toBe(edited.headers.etag);
     return read.body as unknown;
   }
 
@@ -139,5 +158,42 @@ describe('reading a Transaction after recording it', () => {
     const read = await recordAndRead(actor, { kind: 'income', amount: 240000, note: 'salary' });
 
     expect(read).toMatchObject({ amount: 240000, account: { id: bank }, my_account: { id: bank } });
+  });
+
+  it('gives the new revision of an edited Transfer, also from before both openings', async () => {
+    const { actor, bank, cash } = await setUp();
+    const transfer = {
+      kind: 'transfer',
+      amount: 4000,
+      from_account_id: bank,
+      to_account_id: cash,
+    };
+    const edited = { ...transfer, amount: 500, from_account_id: cash, to_account_id: bank };
+    const beforeBoth = { happened_at: '2026-11-20T14:00:00Z' };
+
+    for (const [body, editedBody] of [
+      [transfer, edited],
+      [{ ...transfer, ...beforeBoth }, edited],
+      [transfer, { ...edited, ...beforeBoth }],
+    ] as const) {
+      const read = await editAndRead(actor, body, editedBody);
+
+      expect(read).toMatchObject({
+        revision: 2,
+        amount: 500,
+        from_account: { id: cash },
+        to_account: { id: bank },
+        my_account: { id: cash },
+      });
+    }
+  });
+
+  it('gives the new revision of an edited Income', async () => {
+    const { actor, cash } = await setUp();
+    const income = { kind: 'income', amount: 240000 };
+
+    const read = await editAndRead(actor, income, { ...income, account_id: cash, note: 'salary' });
+
+    expect(read).toMatchObject({ revision: 2, note: 'salary', account: { id: cash } });
   });
 });

@@ -38,6 +38,17 @@ export class InvalidRequest extends Error {
   }
 }
 
+/**
+ * A change to a Transaction doesn't say which revision it is for. Becomes
+ * `428 if_match_required`, not `400 invalid_request`, because the contract says so.
+ */
+export class IfMatchRequired extends Error {
+  constructor() {
+    super('The request has no If-Match.');
+    this.name = 'IfMatchRequired';
+  }
+}
+
 /** A request with this `Idempotency-Key` still runs. Becomes `409 request_in_progress`. */
 export class RequestInProgress extends Error {
   constructor() {

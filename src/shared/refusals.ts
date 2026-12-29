@@ -85,6 +85,17 @@ export class NotPermitted extends Error {
   }
 }
 
+/**
+ * The User changes another revision of a Transaction than the current one. Becomes
+ * `412 revision_conflict` with `current_revision`.
+ */
+export class RevisionConflict extends Error {
+  constructor(readonly currentRevision: number) {
+    super('The Transaction has another revision now.');
+    this.name = 'RevisionConflict';
+  }
+}
+
 /** One request field that failed, with the contract's name for the field and its code. */
 export interface FieldError {
   readonly field: string;

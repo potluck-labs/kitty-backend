@@ -14,7 +14,10 @@ import {
 } from './transaction.js';
 
 export interface IncomeFields extends TransactionFields {
-  /** The Account the money enters. Undefined for the Default Account. */
+  /**
+   * The Account the money enters. Undefined for the Default Account, or on an edit for the Account it
+   * is on now.
+   */
   readonly accountId: Id | undefined;
 }
 
@@ -22,13 +25,17 @@ export interface IncomeFields extends TransactionFields {
  * Checks every rule on an Income, and gives the Account it goes into. Throws a named error for an
  * Account that isn't the sender's, for fields that break a rule, and for a Closed Account, in this
  * order.
+ *
+ * @param currentAccountId On an edit, the Account it is on now. It stays when the edit names none,
+ *   also when it is closed.
  */
 export function checkIncome(
   { accountId, ...fields }: IncomeFields,
   sender: Sender,
   now: Date,
+  currentAccountId?: Id,
 ): OwnAccount {
-  const wanted = accountId ?? sender.defaultAccountId;
+  const wanted = accountId ?? currentAccountId ?? sender.defaultAccountId;
   const account = wanted === null ? undefined : ownAccount(sender, wanted);
   const errors = fieldErrors(fields, now);
   if (account === undefined) {
@@ -36,7 +43,8 @@ export function checkIncome(
   }
   if (account.isUntracked) errors.push({ field: 'account_id', code: 'account_is_untracked' });
   refuseInvalid(errors);
-  if (account.isClosed) throw new AccountClosed();
+  // The Default Account is never closed, so one that the sender didn't name is the current one.
+  if (account.isClosed && accountId !== undefined) throw new AccountClosed();
   return account;
 }
 
