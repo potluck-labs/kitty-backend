@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
 import { EditTransaction } from '../../src/ledger/application/edit-transaction.js';
+import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
 import {
   TRANSACTION_REPOSITORY,
@@ -9,13 +10,15 @@ import {
 } from '../../src/ledger/application/transaction-repository.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
+import { AccountClosed } from '../../src/shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
 import { AddAccount } from '../../src/users/application/add-account.js';
+import { CloseAccount } from '../../src/users/application/close-account.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { balancesOfBankAndCash } from '../support/balances.js';
 import { editTransactionWith } from '../support/edit-transaction.js';
-import { overlapAtPause, overlapRecording } from '../support/overlap.js';
+import { overlap, overlapAtPause, overlapRecording } from '../support/overlap.js';
 import { refusalOf } from '../support/refusals.js';
 
 const OPENED_AT = new Date('2026-11-01T09:00:00.000Z');
@@ -228,6 +231,25 @@ describe('editing a Transaction against Postgres', () => {
     );
 
     expect(next?.revision.number).toBe(2);
+  });
+
+  it('is refused on an Account that is closed at the same time', async () => {
+    const [closed, refusal] = await overlap(
+      backend,
+      (pausing) =>
+        new CloseAccount(
+          pausing,
+          backend.get(LedgerFrontDesk),
+          backend.get<UnitOfWork>(UNIT_OF_WORK),
+          clock,
+        ).execute({ userId, accountId: cash }),
+      () => refusalOf(backend.get(EditTransaction).execute(into(500))),
+    );
+
+    expect(closed.closedAt).toEqual(LATER);
+    expect(refusal).toBeInstanceOf(AccountClosed);
+    expect(await storedRevisions()).toHaveLength(1);
+    expect(await balancesOfBankAndCash(backend, { bank, cash })).toEqual({ bank: 15000, cash: 0 });
   });
 
   it("doesn't let kitty_app change or remove a Posting of an edited Transaction", async () => {

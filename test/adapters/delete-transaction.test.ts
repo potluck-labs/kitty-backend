@@ -24,7 +24,7 @@ import { balancesOfBankAndCash } from '../support/balances.js';
 import { editTransactionWith } from '../support/edit-transaction.js';
 import { groupWithDad } from '../support/groups.js';
 import { notificationTypesTo } from '../support/notifications.js';
-import { overlapRecording } from '../support/overlap.js';
+import { overlapAtPause, overlapRecording } from '../support/overlap.js';
 import { refusalOf } from '../support/refusals.js';
 
 const OPENED_AT = new Date('2026-11-01T09:00:00.000Z');
@@ -297,6 +297,25 @@ describe('deleting a Transaction against Postgres', () => {
       'transaction_deleted',
     ]);
     expect(await notificationTypesTo(backend, ana)).not.toContain('transaction_deleted');
+  });
+
+  // An edit locks the User and then the Transaction. A delete that took only the Transaction would
+  // win here, and one that took it before the User would end in a deadlock.
+  it('locks its User before the Transaction, so it waits for what they are doing', async () => {
+    const [edited, refusal] = await overlapAtPause(
+      backend,
+      (pause) =>
+        backend.get<UnitOfWork>(UNIT_OF_WORK).allOrNothing(async () => {
+          await backend.get(UsersFrontDesk).lockUser(ana);
+          await pause();
+          return editTransfer();
+        }),
+      () => refusalOf(backend.get(DeleteTransaction).execute(by(ana, transfer))),
+    );
+
+    expect(edited).toMatchObject({ revision: 2, amount: 500 });
+    expect(refusal).toMatchObject({ name: 'RevisionConflict', currentRevision: 2 });
+    expect((await stored(transfer)).transaction.deleted_at).toBeNull();
   });
 
   it('leaves no Notification and no delete when it fails after writing both', async () => {
