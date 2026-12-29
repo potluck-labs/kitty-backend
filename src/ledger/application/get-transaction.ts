@@ -64,7 +64,10 @@ export class GetTransaction {
         return incomeView(transaction, reader);
       case 'transfer':
         return transferView(transaction, reader);
-      default:
+      // Named one by one, so a new kind fails the type check here.
+      case 'expense':
+      case 'loan':
+      case 'settlement':
         throw new Error(`The ${transaction.kind} has no Group.`);
     }
   }
@@ -97,7 +100,8 @@ export class GetTransaction {
           { ...readLoanOrSettlement(transaction, group), group },
           reader,
         );
-      default:
+      case 'income':
+      case 'transfer':
         throw new Error(`The ${transaction.kind} has a Group.`);
     }
   }
