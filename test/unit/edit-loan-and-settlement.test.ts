@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  LoanFields,
-  LoanOrSettlementFields,
-} from '../../src/ledger/domain/loan-and-settlement.js';
+import type { LoanOrSettlementFields } from '../../src/ledger/domain/loan-and-settlement.js';
 import { moneyIn, moneyOut } from '../../src/ledger/domain/recorded-transaction.js';
 import {
   AccountClosed,
@@ -11,33 +8,14 @@ import {
   TransactionDeleted,
   ValidationFailed,
 } from '../../src/shared/refusals.js';
+import { type FromTo, loan, settlementOf } from '../support/loan-and-settlement.js';
 import { balanceSums, sumsIn } from '../support/postings-by-book.js';
 import { AFTER_OPENING, BEFORE_OPENING, LATER, usersWhoEdit } from '../support/users-who-edit.js';
-
-/** The fields of either kind, with one name for the Member on each side. */
-type Fields = Omit<LoanFields, 'kind' | 'lenderMemberId' | 'borrowerMemberId'> & {
-  from: string;
-  to: string;
-};
-
-function loan({ from, to, ...fields }: Fields): LoanOrSettlementFields {
-  return { kind: 'loan', ...fields, lenderMemberId: from, borrowerMemberId: to };
-}
-
-function settlementOf(balance: 'shared' | 'loan') {
-  return ({ from, to, ...fields }: Fields): LoanOrSettlementFields => ({
-    kind: 'settlement',
-    ...fields,
-    payerMemberId: from,
-    payeeMemberId: to,
-    balance,
-  });
-}
 
 const [ana, ben, dan] = ['ana-in-trip', 'ben-in-trip', 'dan-in-trip'] as const;
 
 /** 5000 goes from Ana to Ben, and leaves Bank, her Default Account. */
-const FIELDS: Fields = {
+const FIELDS: FromTo = {
   amount: 5000,
   groupId: 'trip',
   from: ana,
@@ -48,12 +26,12 @@ const FIELDS: Fields = {
 };
 
 /** The Users of `usersWhoEdit`, who record one of the two kinds and edit it. */
-async function setUp(kindOf: (fields: Fields) => LoanOrSettlementFields) {
+async function setUp(kindOf: (fields: FromTo) => LoanOrSettlementFields) {
   const world = await usersWhoEdit();
   return {
     ...world,
     /** Records `FIELDS` with these fields in place of its own, and gives its id. */
-    record: async (fields: Partial<Fields> = {}, userId = 'ana') => {
+    record: async (fields: Partial<FromTo> = {}, userId = 'ana') => {
       const { id } = await world.recordLoanOrSettlement.execute({
         ...kindOf({ ...FIELDS, ...fields }),
         userId,
@@ -63,7 +41,7 @@ async function setUp(kindOf: (fields: Fields) => LoanOrSettlementFields) {
       return id;
     },
     /** This User sends `FIELDS` with these fields in place of its own. */
-    editAs: (userId: string, transactionId: string, fields: Partial<Fields> = {}, revision = 1) =>
+    editAs: (userId: string, transactionId: string, fields: Partial<FromTo> = {}, revision = 1) =>
       world.editTransaction.execute({
         userId,
         transactionId,

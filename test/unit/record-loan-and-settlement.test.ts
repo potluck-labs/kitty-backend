@@ -6,30 +6,12 @@ import {
   NotPermitted,
   ValidationFailed,
 } from '../../src/shared/refusals.js';
+import { type FromTo, loan, settlementOf } from '../support/loan-and-settlement.js';
 import { balanceSums, bookSums, postingsByBook } from '../support/postings-by-book.js';
 import { usersWhoRecord } from '../support/users-who-record.js';
 
-type Loan = Extract<RecordLoanOrSettlementRequest, { kind: 'loan' }>;
-
-/** The fields of either kind, with one name for the Member on each side. */
-type Fields = Omit<Loan, 'kind' | 'lenderMemberId' | 'borrowerMemberId'> & {
-  fromMemberId: string;
-  toMemberId: string;
-};
-
-function loan({ fromMemberId, toMemberId, ...fields }: Fields): RecordLoanOrSettlementRequest {
-  return { kind: 'loan', ...fields, lenderMemberId: fromMemberId, borrowerMemberId: toMemberId };
-}
-
-function settlementOf(balance: 'shared' | 'loan') {
-  return ({ fromMemberId, toMemberId, ...fields }: Fields): RecordLoanOrSettlementRequest => ({
-    kind: 'settlement',
-    ...fields,
-    payerMemberId: fromMemberId,
-    payeeMemberId: toMemberId,
-    balance,
-  });
-}
+/** What the sender sends, with one name for the Member on each side. */
+type Fields = FromTo & Pick<RecordLoanOrSettlementRequest, 'userId' | 'channel' | 'originChatId'>;
 
 /** The Users of `usersWhoRecord`, with `record` for one of these Transactions. */
 async function setUp(requestOf: (fields: Fields) => RecordLoanOrSettlementRequest) {
@@ -43,8 +25,8 @@ async function setUp(requestOf: (fields: Fields) => RecordLoanOrSettlementReques
           userId: 'ana',
           amount: 4000,
           groupId: 'flat',
-          fromMemberId: 'ana-in-flat',
-          toMemberId: 'ben-in-flat',
+          from: 'ana-in-flat',
+          to: 'ben-in-flat',
           accountId: undefined,
           note: null,
           happenedAt: undefined,
@@ -59,9 +41,9 @@ async function setUp(requestOf: (fields: Fields) => RecordLoanOrSettlementReques
 }
 
 const toBen = {};
-const fromBen = { fromMemberId: 'ben-in-flat', toMemberId: 'ana-in-flat' };
-const toDad = { groupId: 'home', fromMemberId: 'ana-in-home', toMemberId: 'dad-in-home' };
-const fromDad = { groupId: 'home', fromMemberId: 'dad-in-home', toMemberId: 'ana-in-home' };
+const fromBen = { from: 'ben-in-flat', to: 'ana-in-flat' };
+const toDad = { groupId: 'home', from: 'ana-in-home', to: 'dad-in-home' };
+const fromDad = { groupId: 'home', from: 'dad-in-home', to: 'ana-in-home' };
 
 describe.each([
   { what: 'a Loan', balance: 'loan', requestOf: loan },
@@ -130,8 +112,8 @@ describe.each([
     const { record, postings } = await setUp(requestOf);
     const byDan = { userId: 'dan', groupId: 'trip' };
 
-    await record({ ...byDan, fromMemberId: 'dan-in-trip', toMemberId: 'ana-in-trip' });
-    await record({ ...byDan, fromMemberId: 'ana-in-trip', toMemberId: 'dan-in-trip' });
+    await record({ ...byDan, from: 'dan-in-trip', to: 'ana-in-trip' });
+    await record({ ...byDan, from: 'ana-in-trip', to: 'dan-in-trip' });
 
     expect(postings()).toEqual([
       {
@@ -316,18 +298,18 @@ describe.each([
     { whose: "of another of the sender's Groups", memberId: 'ben-in-trip' },
     { whose: 'that nobody has', memberId: 'no-such-member' },
   ])('is refused on either side with a Member id $whose', async ({ memberId }) => {
-    await expect(record({ fromMemberId: memberId })).rejects.toMatchObject({
+    await expect(record({ from: memberId })).rejects.toMatchObject({
       name: 'ValidationFailed',
       errors: [{ field: from, code: 'member_not_in_group' }],
     });
-    await expect(record({ toMemberId: memberId })).rejects.toMatchObject({
+    await expect(record({ to: memberId })).rejects.toMatchObject({
       name: 'ValidationFailed',
       errors: [{ field: to, code: 'member_not_in_group' }],
     });
   });
 
   it('is refused with the same Member on both sides', async () => {
-    await expect(record({ toMemberId: 'ana-in-flat' })).rejects.toMatchObject({
+    await expect(record({ to: 'ana-in-flat' })).rejects.toMatchObject({
       name: 'ValidationFailed',
       errors: [{ field: to, code: 'same_member' }],
     });
@@ -335,9 +317,7 @@ describe.each([
 
   // The contract has one error for each field, and neither field may name this Member.
   it('is refused on each side, and not with same_member, when one stranger is on both', async () => {
-    await expect(
-      record({ fromMemberId: 'ben-in-trip', toMemberId: 'ben-in-trip' }),
-    ).rejects.toMatchObject({
+    await expect(record({ from: 'ben-in-trip', to: 'ben-in-trip' })).rejects.toMatchObject({
       name: 'ValidationFailed',
       errors: [
         { field: from, code: 'member_not_in_group' },
@@ -347,7 +327,7 @@ describe.each([
   });
 
   it('is not permitted between two other Members', async () => {
-    const between = { groupId: 'trip', fromMemberId: 'ben-in-trip', toMemberId: 'dan-in-trip' };
+    const between = { groupId: 'trip', from: 'ben-in-trip', to: 'dan-in-trip' };
 
     await expect(record(between)).rejects.toThrow(NotPermitted);
   });
@@ -378,7 +358,7 @@ describe.each([
       amount: 0,
       note: 'n'.repeat(201),
       happenedAt: new Date('2026-12-25T10:00:00.000Z'),
-      toMemberId: 'ana-in-flat',
+      to: 'ana-in-flat',
     };
 
     it('is refused with every field that fails', async () => {
@@ -401,7 +381,7 @@ describe.each([
     });
 
     it('is refused first for what the sender cannot see, then for its fields, then for its Members, then for a Closed Account', async () => {
-      const others = { groupId: 'trip', fromMemberId: 'ben-in-trip', toMemberId: 'dan-in-trip' };
+      const others = { groupId: 'trip', from: 'ben-in-trip', to: 'dan-in-trip' };
 
       await expect(record({ ...invalid, accountId: 'savings' })).rejects.toThrow(NotFound);
       await expect(record({ ...others, amount: 0, accountId: 'old' })).rejects.toThrow(
