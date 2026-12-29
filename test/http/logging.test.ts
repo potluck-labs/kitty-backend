@@ -29,6 +29,10 @@ const LISTED_VALUES = {
   merchant: 'Pangolinotti',
   note: 'echidna-lasagne',
   expenseAmount: 8273645191,
+  sharedExpenseAmount: 9405172836,
+  ownShare: 2759384016,
+  otherShare: 5863194207,
+  placeholderShare: 782594613,
   incomeAmount: 7462918353,
   transferAmount: 3918274657,
   otherTelegramId: '8460135792',
@@ -257,7 +261,8 @@ describe('logs', () => {
 
   /**
    * The owner, who is signed up, makes a Group by name and one from a chat. Someone else signs up
-   * and joins the first one, which then gets a Placeholder Member and a chat. After that, each of
+   * and joins the first one, which then gets a Placeholder Member, an Expense that all three share,
+   * and a chat. After that, each of
    * these writes is refused once, and so is looking up a chat with no link. At last, the joiner
    * unlinks the chat of the first Group, but may not unlink the other one's.
    */
@@ -271,6 +276,7 @@ describe('logs', () => {
     await sendAsJoiner('createUser', 201, signUp);
     const group = (await sendAsOwner('createGroup', 201, { name: LISTED_VALUES.groupName })) as {
       id: string;
+      members: { id: string }[];
     };
     const ofGroup = { group_id: group.id };
     await sendAsOwner('createGroup', 201, { chat });
@@ -281,8 +287,29 @@ describe('logs', () => {
       first_name: LISTED_VALUES.otherFirstName,
       last_initial: 'N',
     };
-    await sendAsJoiner('joinGroup', 201, join);
-    await sendAsJoiner('addPlaceholderMember', 201, placeholder, ofGroup);
+    const joined = (await sendAsJoiner('joinGroup', 201, join)) as { member: { id: string } };
+    const dad = await sendAsJoiner('addPlaceholderMember', 201, placeholder, ofGroup);
+    const payer = group.members[0]?.id;
+    const { groups } = (await sendAsOwner('getDirectory', 200)) as {
+      groups: { id: string; categories: { id: string }[] }[];
+    };
+    await sendAsOwner('createTransaction', 201, {
+      kind: 'expense',
+      amount: LISTED_VALUES.sharedExpenseAmount,
+      group_id: group.id,
+      category_id: groups.find(({ id }) => id === group.id)?.categories[0]?.id,
+      payer_member_id: payer,
+      split: {
+        kind: 'exact',
+        shares: [
+          { member_id: payer, amount: LISTED_VALUES.ownShare },
+          { member_id: joined.member.id, amount: LISTED_VALUES.otherShare },
+          { member_id: (dad as { id: string }).id, amount: LISTED_VALUES.placeholderShare },
+        ],
+      },
+      merchant: LISTED_VALUES.merchant,
+      note: LISTED_VALUES.note,
+    });
     const issued = await sendAsOwner('createChatLinkCode', 201, undefined, ofGroup);
     issuedCodes.linkCode = (issued as { code: string }).code;
     const link = {
@@ -351,6 +378,8 @@ describe('logs', () => {
       ['GET', '/v1/groups/:group_id/invite-code', 200],
       ['POST', '/v1/memberships', 201],
       ['POST', '/v1/groups/:group_id/members', 201],
+      ['GET', '/v1/me/directory', 200],
+      ['POST', '/v1/transactions', 201],
       ['POST', '/v1/groups/:group_id/chat-link-codes', 201],
       ['POST', '/v1/chats', 201],
       ['GET', '/v1/chats/:chat_id', 200],
