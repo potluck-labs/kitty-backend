@@ -27,6 +27,13 @@ export interface AccountToPostOn {
   readonly openedAt: Date | null;
 }
 
+/**
+ * The Untracked money with this id, where the money of anyone but the sender moves (ADR 0012).
+ */
+export function untrackedMoney(id: Id): AccountToPostOn {
+  return { id, isUntracked: true, openedAt: null };
+}
+
 /** A planned Posting with its Ledger account. */
 export interface PlacedPosting extends LedgerSide {
   readonly amount: number;

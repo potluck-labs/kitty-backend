@@ -5,7 +5,6 @@ import {
 } from '../../src/ledger/application/record-expense.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type { Id } from '../../src/shared/ids.js';
-import { NotBuilt } from '../../src/shared/not-built.js';
 import type { Random } from '../../src/shared/random.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../src/shared/refusals.js';
 import { countingRandom, type InMemoryBooks } from '../support/fakes.js';
@@ -640,6 +639,18 @@ describe('recording an Expense', () => {
         payerMemberId: 'ben-in-flat',
         split: { kind: 'equal', member_ids: ['ana-in-flat'] },
       });
+      await recordInTrip('ana', {
+        amount: 600,
+        payerMemberId: 'dan-in-trip',
+        split: { kind: 'equal', member_ids: ['ben-in-trip', 'dan-in-trip'] },
+      });
+      await recordBy('ana', {
+        amount: 1000,
+        groupId: 'home',
+        categoryId: 'home-rent',
+        payerMemberId: 'dad-in-home',
+        split: { kind: 'equal', member_ids: ['ana-in-home', 'dad-in-home'] },
+      });
 
       const revisions = transactions.all().map(({ revision }) =>
         revision.postings.map(({ ledgerAccountId, amount }) => ({
@@ -653,6 +664,8 @@ describe('recording an Expense', () => {
         { ana: 0, ben: 0, dan: 0 },
         { ana: 0, ben: 0 },
         { ana: 0, ben: 0 },
+        { ben: 0, dan: 0 },
+        { ana: 0, 'dad-in-home': 0 },
       ]);
       const owed = revisions.flat().filter(({ holds }) => holds.startsWith('shared '));
       expect(sums(owed, ({ ownerId, holds }) => `${ownerId}: ${holds}`)).toEqual({
@@ -660,36 +673,175 @@ describe('recording an Expense', () => {
         'ben: shared ana-in-trip': -980,
         'ana: shared dan-in-trip': 730,
         'dan: shared ana-in-trip': -730,
-        'dan: shared ben-in-trip': 1500,
-        'ben: shared dan-in-trip': -1500,
+        'dan: shared ben-in-trip': 1800,
+        'ben: shared dan-in-trip': -1800,
         'ben: shared ana-in-flat': 600,
         'ana: shared ben-in-flat': -600,
+        'dad-in-home: shared ana-in-home': 500,
+        'ana: shared dad-in-home': -500,
       });
     });
   });
 
-  // An Expense that another Member paid comes in issue #91. Until then, nothing wrong may be stored.
   describe('that another Member paid', () => {
-    it.each([
-      {
-        who: 'a User Member',
-        fields: { groupId: 'flat', categoryId: 'flat-rent', payerMemberId: 'ben-in-flat' },
-        member_ids: ['ana-in-flat'],
-      },
-      {
-        who: 'a Placeholder Member',
-        fields: { groupId: 'home', categoryId: 'home-rent', payerMemberId: 'dad-in-home' },
-        member_ids: ['ana-in-home', 'dad-in-home'],
-      },
-    ])('is not built yet for $who, and stores nothing', async ({ fields, member_ids }) => {
-      const { record, transactions, books } = await setUp();
+    it("takes the amount from the Payer's Untracked money, though they have a Default Account", async () => {
+      const { recordInTrip, postings, ledger } = await setUp();
 
-      await expect(record({ ...fields, split: { kind: 'equal', member_ids } })).rejects.toThrow(
-        NotBuilt,
+      const expense = await recordInTrip('ana', {
+        amount: 3690,
+        payerMemberId: 'ben-in-trip',
+        split: { kind: 'equal', member_ids: ['ana-in-trip', 'ben-in-trip', 'dan-in-trip'] },
+      });
+
+      expect(expense).toMatchObject({
+        recordedBy: { id: 'ana-in-trip' },
+        payer: { id: 'ben-in-trip' },
+        myAccount: null,
+        canChange: true,
+      });
+      expect(postings()).toEqual([
+        {
+          ana: ['category trip-groceries: 1230', 'shared ben-in-trip: -1230'],
+          ben: [
+            'account ben-untracked: -3690',
+            'category trip-groceries: 1230',
+            'shared ana-in-trip: 1230',
+            'shared dan-in-trip: 1230',
+          ],
+          dan: ['category trip-groceries: 1230', 'shared ben-in-trip: -1230'],
+        },
+      ]);
+      await expect(ledger.balancesOf(['bank', 'savings', 'ben-untracked'])).resolves.toEqual(
+        new Map([
+          ['bank', { balance: 15000, openingBalance: 15000 }],
+          ['savings', { balance: 0, openingBalance: 0 }],
+          ['ben-untracked', { balance: -3690, openingBalance: null }],
+        ]),
       );
+    });
+
+    it("takes the amount from a Placeholder Member's own Untracked money", async () => {
+      const { record, postings } = await setUp();
+
+      const expense = await record({
+        amount: 45000,
+        groupId: 'home',
+        categoryId: 'home-rent',
+        payerMemberId: 'dad-in-home',
+        split: { kind: 'equal', member_ids: ['ana-in-home', 'dad-in-home'] },
+      });
+
+      expect(expense).toMatchObject({ payer: { id: 'dad-in-home', name: 'Dad' }, myAccount: null });
+      expect(postings()).toEqual([
+        {
+          ana: ['category home-rent: 22500', 'shared dad-in-home: -22500'],
+          'dad-in-home': [
+            'account dad-untracked: -45000',
+            'category home-rent: 22500',
+            'shared ana-in-home: 22500',
+          ],
+        },
+      ]);
+    });
+
+    it('puts nothing in the Book of a sender who has no Share', async () => {
+      const { recordInTrip, postings } = await setUp();
+
+      const expense = await recordInTrip('ana', {
+        amount: 900,
+        payerMemberId: 'ben-in-trip',
+        split: { kind: 'equal', member_ids: ['ben-in-trip', 'dan-in-trip'] },
+      });
+
+      expect(expense).toMatchObject({
+        recordedBy: { id: 'ana-in-trip' },
+        myAccount: null,
+        canChange: true,
+      });
+      expect(postings()).toEqual([
+        {
+          ben: [
+            'account ben-untracked: -900',
+            'category trip-groceries: 450',
+            'shared dan-in-trip: 450',
+          ],
+          dan: ['category trip-groceries: 450', 'shared ben-in-trip: -450'],
+        },
+      ]);
+    });
+
+    it("has no correction when it happened before the Payer's Accounts opened", async () => {
+      const { recordInTrip, postings } = await setUp();
+
+      await recordInTrip('ana', {
+        amount: 450,
+        payerMemberId: 'ben-in-trip',
+        split: { kind: 'equal', member_ids: ['ana-in-trip'] },
+        happenedAt: new Date('2020-01-01T09:00:00.000Z'),
+      });
+
+      expect(postings()).toEqual([
+        {
+          ana: ['category trip-groceries: 450', 'shared ben-in-trip: -450'],
+          ben: ['account ben-untracked: -450', 'shared ana-in-trip: 450'],
+        },
+      ]);
+    });
+
+    it("has the Transaction date of the sender's time zone, not the Payer's", async () => {
+      // Ana records it at 23:30 in Lisbon. For Ben, in Berlin, it is 1 December already.
+      const { recordInTrip, transactions } = await setUp({ timeZone: 'Europe/Lisbon' });
+
+      const expense = await recordInTrip('ana', {
+        amount: 450,
+        payerMemberId: 'ben-in-trip',
+        split: { kind: 'equal', member_ids: ['ana-in-trip', 'ben-in-trip'] },
+        happenedAt: new Date('2026-11-30T23:30:00.000Z'),
+      });
+
+      expect(expense.happenedOn).toBe('2026-11-30');
+      expect(transactions.all()).toMatchObject([{ revision: { happenedOn: '2026-11-30' } }]);
+    });
+
+    it.each([
+      { which: 'an open Account', accountId: 'cash' },
+      { which: 'a Closed Account', accountId: 'old' },
+      { which: 'Untracked money', accountId: 'ana-untracked' },
+    ])('is refused when the sender names $which of theirs', async ({ accountId }) => {
+      const { recordInTrip, transactions } = await setUp();
+
+      await expect(
+        recordInTrip('ana', {
+          amount: 450,
+          payerMemberId: 'ben-in-trip',
+          split: { kind: 'equal', member_ids: ['ana-in-trip'] },
+          accountId,
+        }),
+      ).rejects.toMatchObject({
+        name: 'ValidationFailed',
+        errors: [{ field: 'account_id', code: 'sender_has_no_side' }],
+      });
 
       expect(transactions.all()).toEqual([]);
-      expect(books.categoryTotalOf('ana', fields.categoryId)).toBeUndefined();
+    });
+
+    it.each([
+      { whose: 'the Payer has', accountId: 'savings' },
+      { whose: 'is the Untracked money of the Payer', accountId: 'ben-untracked' },
+      { whose: 'the sender deleted', accountId: 'gone' },
+    ])('finds no Account that $whose', async ({ accountId }) => {
+      const { recordInTrip, transactions } = await setUp();
+
+      await expect(
+        recordInTrip('ana', {
+          amount: 450,
+          payerMemberId: 'ben-in-trip',
+          split: { kind: 'equal', member_ids: ['ana-in-trip'] },
+          accountId,
+        }),
+      ).rejects.toThrow(NotFound);
+
+      expect(transactions.all()).toEqual([]);
     });
   });
 
@@ -721,7 +873,7 @@ describe('recording an Expense', () => {
           { field: 'category_id', code: 'category_not_in_group' },
           { field: 'payer_member_id', code: 'member_not_in_group' },
           { field: 'split', code: 'split_does_not_add_up' },
-          { field: 'account_id', code: 'account_is_untracked' },
+          { field: 'account_id', code: 'sender_has_no_side' },
         ]),
       );
     });
@@ -739,7 +891,9 @@ describe('recording an Expense', () => {
     it('is refused for its fields before its Closed Account', async () => {
       const { record } = await setUp();
 
-      await expect(record({ ...invalid, accountId: 'old' })).rejects.toThrow(ValidationFailed);
+      await expect(
+        record({ ...invalid, payerMemberId: 'ana-member', accountId: 'old' }),
+      ).rejects.toThrow(ValidationFailed);
     });
   });
 });

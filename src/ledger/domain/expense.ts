@@ -3,7 +3,12 @@ import type { Random } from '../../shared/random.js';
 import { AccountClosed, NotFound, ValidationFailed } from '../../shared/refusals.js';
 import { bookOwnerOf } from './book.js';
 import type { Category } from './category.js';
-import { debtPostings, type PlacedPosting, type PlannedPosting } from './planned-posting.js';
+import {
+  type AccountToPostOn,
+  debtPostings,
+  type PlacedPosting,
+  type PlannedPosting,
+} from './planned-posting.js';
 import {
   type GroupMember,
   memberOf,
@@ -46,8 +51,8 @@ export interface CheckedExpense {
   /** The sender's own Member in the Group. */
   readonly recordedBy: GroupMember;
   readonly payer: GroupMember;
-  /** The sender's Account. */
-  readonly account: SenderAccount;
+  /** The Account the sender paid from, or `null` when another Member paid. */
+  readonly account: SenderAccount | null;
 }
 
 /**
@@ -69,7 +74,9 @@ export function checkExpense(
   if (category === undefined || !seen.groups.some(({ id }) => id === category.groupId)) {
     throw new NotFound();
   }
-  const account = sendersSide(sender, accountId);
+  // One the sender doesn't have is not found, also when they have no side to use it on.
+  const named = accountId === undefined ? undefined : ownAccount(sender, accountId);
+  const account = payerMemberId === recordedBy.id ? (named ?? unnamedSide(sender)) : null;
 
   const errors = fieldErrors(fields, now);
   if (category.groupId !== group.id) {
@@ -77,8 +84,10 @@ export function checkExpense(
   }
   const splitCode = splitErrorCode(fields.amount, fields.split, memberIdsOf(group));
   if (splitCode !== null) errors.push({ field: 'split', code: splitCode });
-  // With no Default Account, Untracked money pays. But the sender can't name it.
-  if (accountId !== undefined && account.isUntracked) {
+  if (named !== undefined && account === null) {
+    errors.push({ field: 'account_id', code: 'sender_has_no_side' });
+  } else if (named?.isUntracked) {
+    // With no Default Account, Untracked money pays. But the sender can't name it.
     errors.push({ field: 'account_id', code: 'account_is_untracked' });
   }
   const payer = group.members.find(({ id }) => id === payerMemberId);
@@ -89,7 +98,7 @@ export function checkExpense(
     ]);
   }
   refuseInvalid(errors);
-  if (account.isClosed) throw new AccountClosed();
+  if (account?.isClosed) throw new AccountClosed();
   return { group, category, recordedBy, payer, account };
 }
 
@@ -107,31 +116,34 @@ function memberIdsOf({ members }: SenderGroup): Id[] {
 }
 
 /**
- * The Account on the sender's side: the one they name, else their Default Account, else Untracked
+ * The Account on the sender's side when they name none: their Default Account, else Untracked
  * money (ADR 0012).
  */
-function sendersSide(sender: Sender, accountId: Id | undefined): SenderAccount {
-  const wanted = accountId ?? sender.defaultAccountId;
-  if (wanted !== null) return ownAccount(sender, wanted);
-  const untrackedMoney = sender.accounts.find(({ isUntracked }) => isUntracked);
-  if (untrackedMoney === undefined) throw new Error('The sender has no Untracked money.');
-  return untrackedMoney;
+function unnamedSide(sender: Sender): SenderAccount {
+  if (sender.defaultAccountId !== null) return ownAccount(sender, sender.defaultAccountId);
+  const untracked = sender.accounts.find(({ isUntracked }) => isUntracked);
+  if (untracked === undefined) throw new Error('The sender has no Untracked money.');
+  return untracked;
 }
 
 /**
- * The Postings of an Expense that the sender paid (ADR 0004). `checkExpense` has checked the
- * fields, and `sharesOf` gave the Shares.
+ * The Postings of an Expense (ADR 0004). `checkExpense` has checked the fields, and `sharesOf` gave
+ * the Shares.
  *
  * - The amount leaves the Payer's Account.
  * - Each Share goes on the Category total of the Member who has it.
  * - Each Share of another Member is what they owe the Payer from then on.
  *
  * So each person's sum to zero in their own Book.
+ *
+ * @param paidFrom The Payer's Account: the sender's own when they paid, else the Payer's Untracked
+ *   money.
  */
 export function expensePostings(
   { amount }: ExpenseFields,
-  { group, category, payer, account }: CheckedExpense,
+  { group, category, payer }: CheckedExpense,
   shares: readonly Share[],
+  paidFrom: AccountToPostOn,
 ): PlannedPosting[] {
   return [
     ...shares.flatMap((share): PlannedPosting[] => {
@@ -147,7 +159,7 @@ export function expensePostings(
           : debtPostings('shared', { owedTo: payer, owedBy: sharer, amount: share.amount })),
       ];
     }),
-    { owner: bookOwnerOf(payer), on: { kind: 'account', account }, amount: 0 - amount },
+    { owner: bookOwnerOf(payer), on: { kind: 'account', account: paidFrom }, amount: 0 - amount },
   ];
 }
 

@@ -2,7 +2,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import { GroupsFrontDesk } from '../../groups/application/front-desk.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import { type Id, newId } from '../../shared/ids.js';
-import { NotBuilt } from '../../shared/not-built.js';
 import { RANDOM, type Random } from '../../shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
@@ -13,6 +12,8 @@ import {
   newExpense,
   sharesOf,
 } from '../domain/expense.js';
+import { untrackedMoney } from '../domain/planned-posting.js';
+import type { GroupMember } from '../domain/sender.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
 import { placePostings } from './place-postings.js';
@@ -23,7 +24,9 @@ export interface RecordExpenseRequest extends ExpenseFields {
   readonly userId: Id;
 }
 
-/** Records an Expense that the sender paid, in the Book of every Party, all or nothing. */
+/**
+ * Records an Expense that any current Member paid, in the Book of every Party, all or nothing.
+ */
 @Injectable()
 export class RecordExpense {
   constructor(
@@ -52,12 +55,12 @@ export class RecordExpense {
         now,
       );
       const shares = sharesOf(fields, checked, this.random);
-      // What another Member paid goes to their Untracked money, which comes in issue #91.
-      if (checked.payer.id !== checked.recordedBy.id) throw new NotBuilt();
+      const paidFrom =
+        checked.account ?? untrackedMoney(await this.untrackedMoneyIdOf(checked.payer));
 
       const postings = await placePostings(
         this.books,
-        expensePostings(fields, checked, shares),
+        expensePostings(fields, checked, shares, paidFrom),
         this.newId,
       );
       const expense = newExpense(
@@ -69,6 +72,13 @@ export class RecordExpense {
       await this.transactions.add(expense);
       return expenseView(expense, checked, { amount: fields.amount, split: fields.split, shares });
     });
+  }
+
+  /** Holds no lock on another User, because Untracked money never closes and is never deleted. */
+  private async untrackedMoneyIdOf(member: GroupMember): Promise<Id> {
+    return member.userId === null
+      ? member.untrackedMoneyId
+      : this.users.untrackedMoneyIdOf(member.userId);
   }
 
   private readonly newId = (): Id => newId(this.clock, this.random);

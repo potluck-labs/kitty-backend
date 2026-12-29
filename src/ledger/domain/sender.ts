@@ -32,11 +32,22 @@ export interface SenderGroup {
   readonly members: readonly GroupMember[];
 }
 
-export interface GroupMember {
+export type GroupMember = UserMember | PlaceholderMember;
+
+interface NamedMember {
   readonly id: Id;
-  /** `null` for a Placeholder Member, who has no User. */
-  readonly userId: Id | null;
   readonly name: string;
+}
+
+export interface UserMember extends NamedMember {
+  readonly userId: Id;
+}
+
+/** A Member with no User behind it (ADR 0011). */
+export interface PlaceholderMember extends NamedMember {
+  readonly userId: null;
+  /** Its own Untracked money (ADR 0012). */
+  readonly untrackedMoneyId: Id;
 }
 
 /** The current Member with this id, whom a rule has already found in the Group. */

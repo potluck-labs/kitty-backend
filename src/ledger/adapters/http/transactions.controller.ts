@@ -255,7 +255,7 @@ function transactionBody(transaction: TransactionView) {
     happened_on: transaction.happenedOn,
     amount: transaction.amount,
     note: transaction.note,
-    my_account: accountBody(transaction.myAccount),
+    my_account: transaction.myAccount && accountBody(transaction.myAccount),
     can_change: transaction.canChange,
     deleted_at: transaction.deletedAt,
   };

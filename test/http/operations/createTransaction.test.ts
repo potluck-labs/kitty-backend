@@ -104,6 +104,17 @@ describe('POST /v1/transactions', () => {
     return { id, memberOf: (userId: string) => members.find((m) => m.userId === userId)?.id };
   }
 
+  /** Ana, and the Group Trip that she made, with Ben and the Placeholder Member Dad. */
+  async function tripWithBen() {
+    const [{ actor, userId, bank }, ben] = [await ana(), await ana()];
+    const trip = await groupWithDad(
+      (token) => app.get(token, { strict: false }),
+      [userId, { userId: ben.userId, firstName: 'Ben' }],
+    );
+    const [anaInTrip, benInTrip] = [trip.memberOf(userId), trip.memberOf(ben.userId)];
+    return { actor, bank, trip, anaInTrip, benInTrip };
+  }
+
   /** Sends the actor's request, with an `Idempotency-Key` of its own unless one is given. */
   function createTransaction(
     actor: string,
@@ -280,12 +291,7 @@ describe('POST /v1/transactions', () => {
   });
 
   it('records an Expense that three Members share, with the Payer and every Share', async () => {
-    const [{ actor, userId, bank }, ben] = [await ana(), await ana()];
-    const trip = await groupWithDad(
-      (token) => app.get(token, { strict: false }),
-      [userId, { userId: ben.userId, firstName: 'Ben' }],
-    );
-    const [anaInTrip, benInTrip] = [trip.memberOf(userId), trip.memberOf(ben.userId)];
+    const { actor, bank, trip, anaInTrip, benInTrip } = await tripWithBen();
     const split = { kind: 'equal', member_ids: [anaInTrip, benInTrip, trip.dad] };
 
     const response = await createTransaction(actor, {
@@ -325,6 +331,74 @@ describe('POST /v1/transactions', () => {
       my_account: { id: bank, name: 'Bank', is_untracked: false, is_closed: false },
       can_change: true,
       deleted_at: null,
+    });
+  });
+
+  it('records an Expense that another Member paid, with no Account of the sender or the Payer', async () => {
+    const { actor, trip, anaInTrip, benInTrip } = await tripWithBen();
+    const split = { kind: 'equal', member_ids: [anaInTrip, benInTrip, trip.dad] };
+
+    const response = await createTransaction(actor, {
+      kind: 'expense',
+      amount: 3690,
+      group_id: trip.groupId,
+      category_id: trip.categoryId,
+      payer_member_id: benInTrip,
+      split,
+      happened_at: '2026-11-20T14:00:00Z',
+    });
+
+    expect(response.status).toBe(201);
+    expect(response.headers.etag).toBe('"1"');
+    const [recordedBy, payer] = [
+      { id: anaInTrip, name: 'Ana' },
+      { id: benInTrip, name: 'Ben' },
+    ];
+    // The whole body, so it shows nothing of the Payer's Account.
+    expect(response.body).toEqual({
+      id: expect.any(String) as string,
+      kind: 'expense',
+      revision: 1,
+      group: { id: trip.groupId, name: 'Trip' },
+      recorded_by: recordedBy,
+      recorded_at: NOW,
+      happened_at: '2026-11-20T14:00:00.000Z',
+      happened_on: '2026-11-20',
+      amount: 3690,
+      category: { id: trip.categoryId, name: 'Groceries' },
+      payer,
+      merchant: null,
+      note: null,
+      split,
+      shares: [
+        { member: recordedBy, amount: 1230 },
+        { member: payer, amount: 1230 },
+        { member: { id: trip.dad, name: 'Dad' }, amount: 1230 },
+      ],
+      my_account: null,
+      can_change: true,
+      deleted_at: null,
+    });
+  });
+
+  it('refuses an Account of the sender when another Member paid with 422 validation_failed', async () => {
+    const { actor, bank, trip, anaInTrip, benInTrip } = await tripWithBen();
+
+    const response = await createTransaction(actor, {
+      kind: 'expense',
+      amount: 3690,
+      group_id: trip.groupId,
+      category_id: trip.categoryId,
+      payer_member_id: benInTrip,
+      account_id: bank,
+      split: { kind: 'equal', member_ids: [anaInTrip, benInTrip] },
+    });
+
+    expect(response.status).toBe(422);
+    expect(response.body).toMatchObject({
+      status: 422,
+      code: 'validation_failed',
+      errors: [{ field: 'account_id', code: 'sender_has_no_side' }],
     });
   });
 

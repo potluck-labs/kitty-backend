@@ -137,6 +137,33 @@ describe('recording a shared Expense against Postgres', () => {
     }
   });
 
+  it("takes what a Placeholder Member paid from that Member's own Untracked money", async () => {
+    const { ana, dad, anaInTrip, benInTrip, paidBy } = await trip();
+
+    await backend.get(RecordExpense).execute({ ...paidBy(ana, 3690), payerMemberId: dad });
+
+    const { id: untrackedMoney } = await database
+      .selectFrom('accounts')
+      .select('id')
+      .where('placeholder_member_id', '=', dad)
+      .executeTakeFirstOrThrow();
+    const dads = await transactionPostingsOf(database, dad);
+    expect(dads).toHaveLength(4);
+    expect(dads).toMatchObject([
+      { kind: 'category', amount: 1230 },
+      { kind: 'shared', amount: 1230 },
+      { kind: 'shared', amount: 1230 },
+      { kind: 'account', account_id: untrackedMoney, amount: -3690 },
+    ]);
+    expect(dads.map((posting) => posting.other_member_id)).toEqual(
+      expect.arrayContaining([anaInTrip, benInTrip]),
+    );
+    expect(await balancesInBookOf(ana)).toEqual([
+      { kind: 'category', with: null, sum: 1230 },
+      { kind: 'shared', with: dad, sum: -1230 },
+    ]);
+  });
+
   // Ana's Expense needs 3 Books and 8 Ledger accounts, and stops after each of them in turn. When
   // the Books are missing, the first one makes Ben wait. When they are there, a Ledger account does.
   it.each(

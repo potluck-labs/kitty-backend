@@ -27,8 +27,8 @@ export interface TransactionView {
   /** In cents, above zero. */
   amount: number;
   note: string | null;
-  /** The sender's own side. */
-  myAccount: SenderAccount;
+  /** The sender's own side, or `null` when no money of theirs moved. */
+  myAccount: SenderAccount | null;
   canChange: boolean;
   deletedAt: Date | null;
 }
@@ -90,7 +90,7 @@ export function transferView(
   };
 }
 
-/** The view of an Expense of this amount that the sender paid, with the Shares its Split gives. */
+/** The view of an Expense of this amount, with the Shares its Split gives. */
 export function expenseView(
   expense: Transaction,
   { group, category, recordedBy, payer, account }: CheckedExpense,
@@ -116,7 +116,7 @@ export function expenseView(
 function transactionView(
   { id, recordedAt, revision }: Transaction,
   amount: number,
-  myAccount: SenderAccount,
+  myAccount: SenderAccount | null,
 ): Omit<TransactionView, 'recordedBy'> {
   return {
     id,
