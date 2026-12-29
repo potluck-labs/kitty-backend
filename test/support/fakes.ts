@@ -640,6 +640,9 @@ export class InMemoryTransactions implements TransactionRepository {
         isCorrection,
       };
     });
+    // The adapter promises no order. So this reverses them, and a use case can't count on the
+    // corrections coming last, as they were written.
+    postings.reverse();
     // A Transaction here has only its first revision, because no use case adds another one yet.
     const partyIds = new Set(postings.map(({ ownerId }) => ownerId));
     return Promise.resolve({ ...transaction, revision: { ...revision, postings }, partyIds });
