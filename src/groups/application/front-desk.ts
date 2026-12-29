@@ -3,7 +3,7 @@ import type { Channel } from '../../shared/channel.js';
 import { CLOCK, type Clock } from '../../shared/clock.js';
 import { type Id, newId } from '../../shared/ids.js';
 import { RANDOM, type Random } from '../../shared/random.js';
-import { newPersonalGroup } from '../domain/group.js';
+import { type Member, newPersonalGroup } from '../domain/group.js';
 import { GROUP_REPOSITORY, type GroupRepository } from './group-repository.js';
 
 /** A Group with its current Members, as other modules see it. */
@@ -11,11 +11,18 @@ export interface CurrentGroup {
   id: Id;
   name: string;
   isPersonal: boolean;
-  /** Only a Placeholder Member has a `null` User. */
-  members: { id: Id; userId: Id | null; name: string }[];
+  members: CurrentMember[];
   /** The Channels in which a chat is linked to it. */
   chatChannels: Channel[];
 }
+
+/**
+ * A current Member. Only a Placeholder Member has a `null` User, and only then does this module
+ * know the id of their Untracked money (ADR 0012). The users module knows a User's.
+ */
+export type CurrentMember = { id: Id; name: string } & (
+  { userId: Id } | { userId: null; untrackedMoneyId: Id }
+);
 
 /** What other modules may ask of the groups module (ADR 0007). */
 @Injectable()
@@ -51,12 +58,15 @@ export class GroupsFrontDesk {
       id: group.id,
       name: group.name,
       isPersonal: group.personalUserId !== null,
-      members: group.members.map((member) => ({
-        id: member.id,
-        userId: member.userId,
-        name: member.name,
-      })),
+      members: group.members.map(currentMember),
       chatChannels: group.chatLinks.map((link) => link.channel),
     }));
   }
+}
+
+function currentMember(member: Member): CurrentMember {
+  const { id, name } = member;
+  return member.userId === null
+    ? { id, name, userId: null, untrackedMoneyId: member.untrackedMoneyId }
+    : { id, name, userId: member.userId };
 }

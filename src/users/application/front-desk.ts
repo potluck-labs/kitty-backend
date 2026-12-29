@@ -50,6 +50,16 @@ export class UsersFrontDesk {
   }
 
   /**
+   * The id of a User's Untracked money, which never changes. For a use case that records money of
+   * a User who isn't the sender (ADR 0012), so it holds no one. `lockSender` gives the sender's.
+   */
+  async untrackedMoneyIdOf(userId: Id): Promise<Id> {
+    const user = await this.users.findById(userId);
+    if (user === undefined) throw new Error('No User has this id.');
+    return user.untrackedMoneyId;
+  }
+
+  /**
    * The privacy notice version the User must accept before they act, or undefined when they
    * accepted the one in force.
    */
