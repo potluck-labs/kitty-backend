@@ -20,5 +20,5 @@ export function correctionPostings(
   return bothSides(
     { to: ledgerAccountId, from: correctionLedgerAccountId, amount: 0 - amount },
     newId,
-  ).map((posting) => ({ ...posting, isCorrection: true }));
+  ).map((posting) => ({ ...posting, isCorrection: true, isCancelling: false }));
 }

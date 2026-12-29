@@ -45,7 +45,10 @@ export interface Revision {
   readonly merchant: string | null;
   /** How an Expense is split, in the form it was sent. */
   readonly split: Split | null;
-  /** Each User's Postings on it sum to zero, with or without its corrections. */
+  /**
+   * Each person's Postings on it sum to zero, with or without its corrections, and with or without
+   * the ones that cancel the revision before.
+   */
   readonly postings: readonly TransactionPosting[];
 }
 
@@ -54,7 +57,10 @@ export interface TransactionFields {
   /** In cents. */
   readonly amount: number;
   readonly note: string | null;
-  /** Undefined when the User gave none, so it happened when it is recorded. */
+  /**
+   * Undefined when the User gave none. Then a new Transaction happened when it is recorded, and an
+   * edited one when it did before.
+   */
   readonly happenedAt: Date | undefined;
 }
 
@@ -123,8 +129,8 @@ type KindFields = Pick<Transaction, 'kind' | 'groupId' | 'recordedByMemberId'> &
 
 /**
  * A Transaction of any kind, at revision 1, with these Postings, which sum to zero in each Book.
- * Each one on an Account which opened later gets its correction in the same Book (ADR 0012). The
- * check of its kind has passed on the fields. `newId` gives everything new its id.
+ * `newPostings` adds their corrections. The check of its kind has passed on the fields. `newId`
+ * gives everything new its id.
  */
 export function newTransaction(
   { kind, groupId, recordedByMemberId, categoryId, merchant, split }: KindFields,
@@ -149,19 +155,32 @@ export function newTransaction(
       categoryId,
       merchant,
       split,
-      postings: [
-        ...postings.map(({ ledgerAccountId, amount }) => ({
-          id: newId(),
-          ledgerAccountId,
-          amount,
-          isCorrection: false,
-        })),
-        ...postings.flatMap(({ amount, correctionLedgerAccountId, ...side }) =>
-          correctionPostings(side, amount, { happenedAt, correctionLedgerAccountId }, newId),
-        ),
-      ],
+      postings: newPostings(postings, happenedAt, newId),
     },
   };
+}
+
+/**
+ * These Postings as a revision puts them in force, and then their corrections: each one on an
+ * Account that opened after the revision happened gets one, in the same Book (ADR 0012).
+ */
+export function newPostings(
+  postings: readonly PlacedPosting[],
+  happenedAt: Date,
+  newId: () => Id,
+): TransactionPosting[] {
+  return [
+    ...postings.map(({ ledgerAccountId, amount }) => ({
+      id: newId(),
+      ledgerAccountId,
+      amount,
+      isCorrection: false,
+      isCancelling: false,
+    })),
+    ...postings.flatMap(({ amount, correctionLedgerAccountId, ...side }) =>
+      correctionPostings(side, amount, { happenedAt, correctionLedgerAccountId }, newId),
+    ),
+  ];
 }
 
 /**

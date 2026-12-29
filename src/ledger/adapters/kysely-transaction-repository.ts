@@ -5,7 +5,7 @@ import type { Id } from '../../shared/ids.js';
 import type { TransactionRepository } from '../application/transaction-repository.js';
 import type { RecordedTransaction } from '../domain/recorded-transaction.js';
 import type { Split } from '../domain/split.js';
-import type { Transaction } from '../domain/transaction.js';
+import type { Revision, Transaction } from '../domain/transaction.js';
 
 /** Transactions in `transactions`, `transaction_revisions`, and `postings`. */
 @Injectable()
@@ -24,10 +24,15 @@ export class KyselyTransactionRepository implements TransactionRepository {
         recorded_at: transaction.recordedAt,
       })
       .execute();
+    await this.addRevision(transaction.id, revision);
+  }
+
+  async addRevision(transactionId: Id, revision: Revision): Promise<void> {
+    const db = this.database.get();
     await db
       .insertInto('transaction_revisions')
       .values({
-        transaction_id: transaction.id,
+        transaction_id: transactionId,
         number: revision.number,
         author_member_id: revision.authorMemberId,
         recorded_at: revision.recordedAt,
@@ -48,14 +53,29 @@ export class KyselyTransactionRepository implements TransactionRepository {
       .values(
         revision.postings.map((posting) => ({
           id: posting.id,
-          transaction_id: transaction.id,
+          transaction_id: transactionId,
           revision_number: revision.number,
           ledger_account_id: posting.ledgerAccountId,
           amount: posting.amount,
           is_correction: posting.isCorrection,
+          is_cancelling: posting.isCancelling,
         })),
       )
       .execute();
+  }
+
+  async lockById(id: Id): Promise<RecordedTransaction | undefined> {
+    // This waits for another transaction that holds the row. The queries in `findById` start after
+    // that, so they see what it committed. As on a User, the lock doesn't hold up a new row whose
+    // foreign key names this one.
+    const locked = await this.database
+      .get()
+      .selectFrom('transactions')
+      .where('id', '=', id)
+      .select('id')
+      .forNoKeyUpdate()
+      .executeTakeFirst();
+    return locked === undefined ? undefined : this.findById(id);
   }
 
   async findById(id: Id): Promise<RecordedTransaction | undefined> {
@@ -94,11 +114,13 @@ export class KyselyTransactionRepository implements TransactionRepository {
       .where('postings.transaction_id', '=', id)
       .select([
         'postings.revision_number as revisionNumber',
+        'postings.ledger_account_id as ledgerAccountId',
         sql<Id>`coalesce(books.user_id, books.placeholder_member_id)`.as('ownerId'),
         'ledger_accounts.account_id as accountId',
         'ledger_accounts.category_id as categoryId',
         'postings.amount',
         'postings.is_correction as isCorrection',
+        'postings.is_cancelling as isCancelling',
       ])
       .execute();
     const { kind, groupId, recordedByMemberId, recordedAt, revisedAt, ...revision } = current;
@@ -112,8 +134,12 @@ export class KyselyTransactionRepository implements TransactionRepository {
         ...revision,
         recordedAt: revisedAt,
         postings: postings
-          .filter(({ revisionNumber }) => revisionNumber === revision.number)
-          .map(({ ownerId, accountId, categoryId, amount, isCorrection }) => ({
+          .filter(
+            ({ revisionNumber, isCancelling }) =>
+              revisionNumber === revision.number && !isCancelling,
+          )
+          .map(({ ledgerAccountId, ownerId, accountId, categoryId, amount, isCorrection }) => ({
+            ledgerAccountId,
             ownerId,
             accountId,
             categoryId,

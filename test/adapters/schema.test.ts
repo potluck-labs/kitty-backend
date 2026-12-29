@@ -881,6 +881,31 @@ describe('the schema', () => {
       ).rejects.toMatchObject({ constraint: 'postings_correction_only_on_a_transaction' });
     });
 
+    it('refuses a Posting that cancels another on an opening, and on the first revision', async () => {
+      const book = await openBook(await signUp());
+      const { openingId } = await recordOpeningBalance(book, 15000);
+      const { transactionId } = await recordIncome(book, 250000);
+      const cancelling = {
+        ledger_account_id: book.bankLedgerAccountId,
+        amount: -1,
+        is_cancelling: true,
+      };
+
+      for (const parent of [
+        { account_opening_id: openingId },
+        { transaction_id: transactionId, revision_number: 1 },
+      ]) {
+        await expect(
+          app
+            .insertInto('postings')
+            .values({ id: uuidv7(), ...parent, ...cancelling })
+            .execute(),
+        ).rejects.toMatchObject({
+          constraint: 'postings_cancelling_only_after_the_first_revision',
+        });
+      }
+    });
+
     it("refuses a revision whose Postings in one Book don't sum to zero, at commit", async () => {
       const book = await openBook(await signUp());
 

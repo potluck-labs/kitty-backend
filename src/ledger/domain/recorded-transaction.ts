@@ -10,6 +10,10 @@ import type { Revision, Transaction } from './transaction.js';
  * Accounts the money moved between (ADR 0004).
  */
 export interface RecordedTransaction extends Omit<Transaction, 'revision'> {
+  /**
+   * Its Postings are the ones in force, with their corrections. Those that cancel the revision
+   * before are left out, so nothing here can take one for a new one (local ADR 0014).
+   */
   readonly revision: Omit<Revision, 'postings'> & { readonly postings: readonly RecordedPosting[] };
   /**
    * Who has a Posting on any revision, also an older one: the id of each User, or of a Placeholder
@@ -18,8 +22,9 @@ export interface RecordedTransaction extends Omit<Transaction, 'revision'> {
   readonly partyIds: ReadonlySet<Id>;
 }
 
-/** A Posting, with what its Ledger account holds instead of that Ledger account's id. */
+/** A Posting in force, with what its Ledger account holds. */
 export interface RecordedPosting {
+  readonly ledgerAccountId: Id;
   /** The User or the Placeholder Member whose Book it is in. */
   readonly ownerId: Id;
   /** `null` when its Ledger account isn't an Account's. */
@@ -77,8 +82,6 @@ export interface ReadExpense {
  * Reads an Expense of this Group back from its Postings.
  *
  * Everyone on it is a current Member, because nobody can leave a Group or be removed from one yet.
- * No Posting cancels another, because nobody can edit an Expense yet. The first edit that adds a
- * cancelling Posting needs a way to leave it out here, as a correction is.
  */
 export function readExpense(expense: RecordedTransaction, group: SeenGroup): ReadExpense {
   const { recordedByMemberId, revision } = expense;

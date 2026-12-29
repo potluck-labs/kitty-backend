@@ -21,7 +21,7 @@ import type {
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Posting } from '../../src/ledger/domain/posting.js';
 import type { RecordedTransaction } from '../../src/ledger/domain/recorded-transaction.js';
-import type { Transaction } from '../../src/ledger/domain/transaction.js';
+import type { Revision, Transaction } from '../../src/ledger/domain/transaction.js';
 import type {
   AckBatch,
   ChatMove,
@@ -626,39 +626,82 @@ export class InMemoryTransactions implements TransactionRepository {
   /** @param books Where `findById` looks up whose Book each Posting is in. */
   constructor(private readonly books = new InMemoryBooks()) {}
 
-  private readonly transactions: Transaction[] = [];
+  /** Each Transaction with all its revisions, the first one first. */
+  private readonly transactions: { facts: Omit<Transaction, 'revision'>; revisions: Revision[] }[] =
+    [];
 
-  add(transaction: Transaction): Promise<void> {
-    this.transactions.push(structuredClone(transaction));
+  add({ revision, ...facts }: Transaction): Promise<void> {
+    this.transactions.push(structuredClone({ facts, revisions: [revision] }));
     return Promise.resolve();
   }
 
+  addRevision(transactionId: Id, revision: Revision): Promise<void> {
+    const stored = this.transactions.find(({ facts }) => facts.id === transactionId);
+    if (stored === undefined) return Promise.reject(new Error('No Transaction has this id.'));
+    // What the primary key refuses.
+    if (stored.revisions.some(({ number }) => number === revision.number)) {
+      return Promise.reject(new Error('The Transaction has a revision with this number already.'));
+    }
+    stored.revisions.push(structuredClone(revision));
+    return Promise.resolve();
+  }
+
+  /** Holds nothing, because use-case tests run one request at a time. */
+  lockById(id: Id): Promise<RecordedTransaction | undefined> {
+    return this.findById(id);
+  }
+
   findById(id: Id): Promise<RecordedTransaction | undefined> {
-    const stored = this.transactions.find((transaction) => transaction.id === id);
+    const stored = this.transactions.find(({ facts }) => facts.id === id);
     if (stored === undefined) return Promise.resolve(undefined);
-    const { revision, ...transaction } = structuredClone(stored);
-    const postings = revision.postings.map(({ ledgerAccountId, amount, isCorrection }) => {
-      const { ownerId, kind, heldId } = this.books.describe(ledgerAccountId);
-      return {
-        ownerId,
-        accountId: kind === 'account' ? heldId : null,
-        categoryId: kind === 'category' ? heldId : null,
-        amount,
-        isCorrection,
-      };
-    });
+    const { facts, revisions } = structuredClone(stored);
+    const revision = currentOf(revisions);
+    const postings = revision.postings
+      .filter(({ isCancelling }) => !isCancelling)
+      .map(({ ledgerAccountId, amount, isCorrection }) => {
+        const { ownerId, kind, heldId } = this.books.describe(ledgerAccountId);
+        return {
+          ledgerAccountId,
+          ownerId,
+          accountId: kind === 'account' ? heldId : null,
+          categoryId: kind === 'category' ? heldId : null,
+          amount,
+          isCorrection,
+        };
+      });
     // The adapter promises no order. So this reverses them, and a use case can't count on the
     // corrections coming last, as they were written.
     postings.reverse();
-    // A Transaction here has only its first revision, because no use case adds another one yet.
-    const partyIds = new Set(postings.map(({ ownerId }) => ownerId));
-    return Promise.resolve({ ...transaction, revision: { ...revision, postings }, partyIds });
+    const partyIds = new Set(
+      revisions
+        .flatMap((one) => one.postings)
+        .map(({ ledgerAccountId }) => this.books.describe(ledgerAccountId).ownerId),
+    );
+    return Promise.resolve({ ...facts, revision: { ...revision, postings }, partyIds });
   }
 
-  /** Every Transaction, the oldest first, so a test can check what was written. */
+  /**
+   * Every Transaction at its current revision, the oldest first, so a test can check what was
+   * written.
+   */
   all(): Transaction[] {
-    return [...this.transactions];
+    return this.transactions.map(({ facts, revisions }) => ({
+      ...facts,
+      revision: currentOf(revisions),
+    }));
   }
+
+  /** Every revision of every Transaction, the oldest first. A balance sums the Postings of all. */
+  allRevisions(): Revision[] {
+    return this.transactions.flatMap(({ revisions }) => revisions);
+  }
+}
+
+/** The last of these revisions, which is the current one. */
+function currentOf(revisions: readonly Revision[]): Revision {
+  const current = revisions.at(-1);
+  if (current === undefined) throw new Error('The Transaction has no revision.');
+  return current;
 }
 
 /**
@@ -673,7 +716,7 @@ export class InMemoryAccountBalances implements AccountBalances {
 
   balancesOf(accountIds: readonly Id[]): Promise<Map<Id, AccountSums>> {
     const sums = new Map<Id, AccountSums>();
-    const recorded = this.transactions.all().flatMap(({ revision }) => revision.postings);
+    const recorded = this.transactions.allRevisions().flatMap(({ postings }) => postings);
     const onOpenings = this.books.allOpenings().flatMap(({ postings }) => postings);
     for (const [accountId, ledgerAccountId] of this.books.allLedgerAccounts()) {
       if (!accountIds.includes(accountId)) continue;
@@ -690,7 +733,7 @@ export class InMemoryAccountBalances implements AccountBalances {
 
   hasTransactions(accountId: Id): Promise<boolean> {
     const ledgerAccountId = this.books.allLedgerAccounts().get(accountId);
-    const recorded = this.transactions.all().flatMap(({ revision }) => revision.postings);
+    const recorded = this.transactions.allRevisions().flatMap(({ postings }) => postings);
     return Promise.resolve(recorded.some((posting) => posting.ledgerAccountId === ledgerAccountId));
   }
 }

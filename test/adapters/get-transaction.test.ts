@@ -63,7 +63,7 @@ describe('reading a Transaction from Postgres', () => {
   const read = (userId: Id, transactionId: Id) =>
     backend.get(GetTransaction).execute({ userId, transactionId });
 
-  /** Writes revision 2, on which Ana paid 500 for herself. No operation edits one yet. */
+  /** Writes revision 2, on which Ana paid 500 for herself. No operation edits an Expense yet. */
   async function editToAnasAlone(transactionId: Id, ana: Id, anaInTrip: Id): Promise<void> {
     const ledgerAccounts = await database
       .selectFrom('ledger_accounts')
