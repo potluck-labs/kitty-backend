@@ -6,7 +6,7 @@ import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
 import { newBook } from '../domain/book.js';
 import type { LedgerSide } from '../domain/posting.js';
-import type { SenderAccount } from '../domain/sender.js';
+import type { OwnAccount } from '../domain/sender.js';
 import { checkTransfer, newTransfer, type TransferFields } from '../domain/transfer.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { GetTransaction } from './get-transaction.js';
@@ -54,7 +54,7 @@ export class RecordTransfer {
   }
 
   /** Never Untracked money, so the Account got its Ledger account when it opened. */
-  private async sideOf({ id, openedAt }: SenderAccount): Promise<LedgerSide> {
+  private async sideOf({ id, openedAt }: OwnAccount): Promise<LedgerSide> {
     return { ledgerAccountId: await this.books.ledgerAccountOf(id), openedAt };
   }
 

@@ -4,7 +4,7 @@ import { transactionDate } from '../../shared/transaction-date.js';
 import { correctionPostings } from './correction.js';
 import type { PlacedPosting } from './planned-posting.js';
 import type { LedgerSide, TransactionPosting } from './posting.js';
-import type { GroupMember, Sender, SenderAccount, SenderGroup } from './sender.js';
+import type { GroupMember, OwnAccount, SeenGroup, Sender } from './sender.js';
 import type { Split } from './split.js';
 
 /** The most characters a Note has, counted as code points, as `char_length` does. */
@@ -84,26 +84,26 @@ export function refuseInvalid(errors: readonly FieldError[]): void {
  * The sender's own Account with this id. Throws `NotFound` for any other id: another User's
  * Account, one the sender deleted, or one that never existed.
  */
-export function ownAccount(sender: Sender, id: Id): SenderAccount {
+export function ownAccount(sender: Sender, id: Id): OwnAccount {
   const account = sender.accounts.find((candidate) => candidate.id === id);
   if (account === undefined) throw new NotFound();
   return account;
 }
 
-/** The sender's User id, and the Groups where they are a current Member. */
+/** A User who records or reads a Transaction, and the Groups where they are a current Member. */
 export interface Seen {
   readonly userId: Id;
-  readonly groups: readonly SenderGroup[];
+  readonly groups: readonly SeenGroup[];
 }
 
 /**
- * The sender's Group with this id, and their own Member in it. Throws `NotFound` for any other id:
+ * The User's Group with this id, and their own Member in it. Throws `NotFound` for any other id:
  * a Group where they are not a current Member, or one that never existed.
  */
 export function ownGroup(
   { userId, groups }: Seen,
   id: Id,
-): { group: SenderGroup; ownMember: GroupMember } {
+): { group: SeenGroup; ownMember: GroupMember } {
   const group = groups.find((candidate) => candidate.id === id);
   const ownMember = group?.members.find((member) => member.userId === userId);
   if (group === undefined || ownMember === undefined) throw new NotFound();

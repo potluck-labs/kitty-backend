@@ -13,9 +13,9 @@ import {
 import {
   type GroupMember,
   memberOf,
+  type OwnAccount,
+  type SeenGroup,
   type Sender,
-  type SenderAccount,
-  type SenderGroup,
 } from './sender.js';
 import { computeShares, type Share, type Split, splitErrorCode } from './split.js';
 import {
@@ -47,13 +47,13 @@ export interface ExpenseFields extends TransactionFields {
 
 /** What `checkExpense` found: who records the Expense, and whom and what it names. */
 export interface CheckedExpense {
-  readonly group: SenderGroup;
+  readonly group: SeenGroup;
   readonly category: Category;
   /** The sender's own Member in the Group. */
   readonly recordedBy: GroupMember;
   readonly payer: GroupMember;
   /** The Account the sender paid from, or `null` when another Member paid. */
-  readonly account: SenderAccount | null;
+  readonly account: OwnAccount | null;
 }
 
 /**
@@ -112,7 +112,7 @@ export function sharesOf(
   return computeShares({ amount, split, groupMemberIds: memberIdsOf(group), random });
 }
 
-function memberIdsOf({ members }: SenderGroup): Id[] {
+function memberIdsOf({ members }: SeenGroup): Id[] {
   return members.map(({ id }) => id);
 }
 
@@ -120,7 +120,7 @@ function memberIdsOf({ members }: SenderGroup): Id[] {
  * The Account on the sender's side when they name none: their Default Account, else Untracked
  * money (ADR 0012).
  */
-function unnamedSide(sender: Sender): SenderAccount {
+function unnamedSide(sender: Sender): OwnAccount {
   if (sender.defaultAccountId !== null) return ownAccount(sender, sender.defaultAccountId);
   const untracked = sender.accounts.find(({ isUntracked }) => isUntracked);
   if (untracked === undefined) throw new Error('The sender has no Untracked money.');

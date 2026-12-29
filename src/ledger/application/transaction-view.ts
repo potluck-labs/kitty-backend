@@ -8,7 +8,7 @@ import {
   type ReadExpense,
   type RecordedTransaction,
 } from '../domain/recorded-transaction.js';
-import type { GroupMember, SenderAccount, SenderGroup } from '../domain/sender.js';
+import type { GroupMember, OwnAccount, SeenGroup } from '../domain/sender.js';
 import type { Split } from '../domain/split.js';
 
 /** What one User, the reader, sees of a Transaction, at its current revision. */
@@ -28,7 +28,7 @@ interface CommonFields {
   amount: number;
   note: string | null;
   /** The reader's own side, or `null` when no money of theirs moved. */
-  myAccount: SenderAccount | null;
+  myAccount: OwnAccount | null;
   /** Whether the reader may edit or delete it. */
   canChange: boolean;
   deletedAt: Date | null;
@@ -37,18 +37,18 @@ interface CommonFields {
 export interface IncomeView extends CommonFields {
   kind: 'income';
   /** The Account the money entered, which is also `myAccount`. */
-  account: SenderAccount;
+  account: OwnAccount;
 }
 
 export interface TransferView extends CommonFields {
   kind: 'transfer';
-  fromAccount: SenderAccount;
-  toAccount: SenderAccount;
+  fromAccount: OwnAccount;
+  toAccount: OwnAccount;
 }
 
 export interface ExpenseView extends CommonFields {
   kind: 'expense';
-  group: SenderGroup;
+  group: SeenGroup;
   recordedBy: GroupMember;
   category: Category;
   payer: GroupMember;
@@ -65,7 +65,7 @@ interface Reader {
   /** Their Member in its Group, or `null` when it has no Group. */
   readonly ownMemberId: Id | null;
   /** Open and Closed. No one can delete an Account that has Postings. */
-  readonly accounts: readonly SenderAccount[];
+  readonly accounts: readonly OwnAccount[];
 }
 
 /** The view of an Income, for its owner. */
@@ -102,7 +102,7 @@ export function transferView(transfer: RecordedTransaction, reader: Reader): Tra
 /** The view of an Expense, for a current Member of its Group. */
 export function expenseView(
   expense: RecordedTransaction,
-  { paid, ...read }: ReadExpense & { group: SenderGroup; category: Category },
+  { paid, ...read }: ReadExpense & { group: SeenGroup; category: Category },
   reader: Reader,
 ): ExpenseView {
   const { group, category, recordedBy, payer, split, shares } = read;
@@ -123,7 +123,7 @@ export function expenseView(
 }
 
 /** The reader's Account that this money moved on. */
-function accountOf({ accounts }: Reader, { accountId }: MovedMoney): SenderAccount {
+function accountOf({ accounts }: Reader, { accountId }: MovedMoney): OwnAccount {
   const account = accounts.find(({ id }) => id === accountId);
   if (account === undefined) throw new Error('The reader has no such Account.');
   return account;

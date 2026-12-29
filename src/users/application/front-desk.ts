@@ -15,10 +15,11 @@ export interface Sender {
   /** `null` until the User adds an Account. It is never Untracked money. */
   readonly defaultAccountId: Id | null;
   /** Open and Closed. An Account the User deleted is not in here. */
-  readonly accounts: readonly SenderAccount[];
+  readonly accounts: readonly OwnAccount[];
 }
 
-export interface SenderAccount {
+/** A User's own Account, as other modules see it. Show it to nobody else. */
+export interface OwnAccount {
   readonly id: Id;
   readonly name: string;
   readonly isUntracked: boolean;
@@ -106,7 +107,7 @@ export class UsersFrontDesk {
     return {
       timeZone: user.timeZone,
       defaultAccountId: user.defaultAccountId,
-      accounts: senderAccounts(user),
+      accounts: ownAccounts(user),
     };
   }
 
@@ -115,14 +116,14 @@ export class UsersFrontDesk {
    * holds no one, so a use case can ask it for a User who isn't the sender. Show them to nobody
    * else.
    */
-  async accountsOf(userId: Id): Promise<SenderAccount[]> {
+  async accountsOf(userId: Id): Promise<OwnAccount[]> {
     const user = await this.users.findById(userId);
     if (user === undefined) throw new Error('No User has this id.');
-    return senderAccounts(user);
+    return ownAccounts(user);
   }
 }
 
-function senderAccounts({ accounts, untrackedMoneyId }: User): SenderAccount[] {
+function ownAccounts({ accounts, untrackedMoneyId }: User): OwnAccount[] {
   return accounts.map(({ id, name, openedAt, closedAt }) => ({
     id,
     name,

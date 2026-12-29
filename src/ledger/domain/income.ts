@@ -1,7 +1,7 @@
 import type { Id } from '../../shared/ids.js';
 import { AccountClosed, ValidationFailed } from '../../shared/refusals.js';
 import type { LedgerSide } from './posting.js';
-import type { Sender, SenderAccount } from './sender.js';
+import type { OwnAccount, Sender } from './sender.js';
 import {
   fieldErrors,
   newTransactionWithNoGroup,
@@ -26,7 +26,7 @@ export function checkIncome(
   { accountId, ...fields }: IncomeFields,
   sender: Sender,
   now: Date,
-): SenderAccount {
+): OwnAccount {
   const wanted = accountId ?? sender.defaultAccountId;
   const account = wanted === null ? undefined : ownAccount(sender, wanted);
   const errors = fieldErrors(fields, now);

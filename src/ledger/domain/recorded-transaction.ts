@@ -1,6 +1,6 @@
 import type { Id } from '../../shared/ids.js';
 import { bookOwnerOf } from './book.js';
-import { type GroupMember, memberOf, type SenderGroup } from './sender.js';
+import { type GroupMember, memberOf, type SeenGroup } from './sender.js';
 import { splitMemberIds, type Split } from './split.js';
 import type { Revision, Transaction } from './transaction.js';
 
@@ -78,7 +78,7 @@ export interface ReadExpense {
  *
  * Everyone on it is a current Member, because nobody can leave a Group or be removed from one yet.
  */
-export function readExpense(expense: RecordedTransaction, group: SenderGroup): ReadExpense {
+export function readExpense(expense: RecordedTransaction, group: SeenGroup): ReadExpense {
   const { recordedByMemberId, revision } = expense;
   const { split } = revision;
   const onCategories = withoutCorrections(revision.postings).filter(

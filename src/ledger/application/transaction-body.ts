@@ -1,5 +1,5 @@
 import type { Id } from '../../shared/ids.js';
-import type { SenderAccount } from '../domain/sender.js';
+import type { OwnAccount } from '../domain/sender.js';
 import type { TransactionView } from './transaction-view.js';
 
 export type TransactionBody = ReturnType<typeof transactionBody>;
@@ -65,6 +65,6 @@ function refBody({ id, name }: { id: Id; name: string }) {
 }
 
 /** The contract's `TransactionAccount`. */
-function accountBody({ id, name, isUntracked, isClosed }: SenderAccount) {
+function accountBody({ id, name, isUntracked, isClosed }: OwnAccount) {
   return { id, name, is_untracked: isUntracked, is_closed: isClosed };
 }

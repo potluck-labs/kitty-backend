@@ -1,6 +1,6 @@
 import type { Id } from '../../shared/ids.js';
 import { AccountClosed } from '../../shared/refusals.js';
-import type { Sender, SenderAccount } from './sender.js';
+import type { OwnAccount, Sender } from './sender.js';
 import {
   fieldErrors,
   type LedgerSides,
@@ -21,8 +21,8 @@ export interface TransferFields extends TransactionFields {
 
 /** The two Accounts of a Transfer. */
 export interface TransferAccounts {
-  readonly from: SenderAccount;
-  readonly to: SenderAccount;
+  readonly from: OwnAccount;
+  readonly to: OwnAccount;
 }
 
 /**
