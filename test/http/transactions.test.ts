@@ -111,6 +111,42 @@ describe('reading a Transaction after recording it', () => {
     expect(read).toMatchObject({ payer: { id: ben }, my_account: null, can_change: true });
   });
 
+  it('gives the same body and ETag for a Loan and a Settlement, also from before the opening', async () => {
+    const { actor, bank, trip, me, ben } = await setUp();
+    const loan = {
+      kind: 'loan',
+      amount: 5000,
+      group_id: trip.groupId,
+      lender_member_id: ben,
+      borrower_member_id: me,
+      note: 'for the train',
+    };
+    const settlement = {
+      kind: 'settlement',
+      amount: 5000,
+      group_id: trip.groupId,
+      payer_member_id: me,
+      payee_member_id: trip.dad,
+      balance: 'loan',
+    };
+
+    for (const more of [{}, { happened_at: '2026-11-20T14:00:00Z' }]) {
+      expect(await recordAndRead(actor, { ...loan, ...more })).toMatchObject({
+        amount: 5000,
+        lender: { id: ben },
+        borrower: { id: me },
+        my_account: { id: bank },
+      });
+      expect(await recordAndRead(actor, { ...settlement, ...more })).toMatchObject({
+        amount: 5000,
+        payer: { id: me },
+        payee: { id: trip.dad },
+        balance: 'loan',
+        my_account: { id: bank },
+      });
+    }
+  });
+
   it('gives the same body and ETag for a Transfer, also from before both openings', async () => {
     const { actor, bank, cash } = await setUp();
     const transfer = {

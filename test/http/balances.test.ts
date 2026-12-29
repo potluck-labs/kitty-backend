@@ -16,11 +16,11 @@ interface Line {
 }
 
 /**
- * Both operations that read balances show the Expenses that `POST /v1/transactions` recorded. The
- * statistics module reads the ledger's tables, so this is where a change of the ledger that it
+ * Both operations that read balances show the Expenses, the Loans, and the Settlements that
+ * `POST /v1/transactions` recorded. The statistics module reads the ledger's tables, so this is where a change of the ledger that it
  * doesn't follow shows up (ADR 0007).
  */
-describe('balances after recording Expenses', () => {
+describe('balances after recording Transactions', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: NestExpressApplication;
   let nextKey = 1;
@@ -87,6 +87,15 @@ describe('balances after recording Expenses', () => {
     expect(recorded.status).toBe(201);
   }
 
+  /** Records a Loan or a Settlement in the Group, with these fields. */
+  async function handOver({ group }: Trip, { actor }: Person, fields: object) {
+    const recorded = await callOperation(app, 'createTransaction', {
+      headers: headersFor(actor, `tg:${actor}:${nextKey++}`),
+      body: { group_id: group.id, ...fields },
+    });
+    expect(recorded.status).toBe(201);
+  }
+
   async function groupLinesFor({ actor }: Person, { group }: Trip): Promise<Line[]> {
     const response = await callOperation(app, 'getGroupBalances', {
       params: { group_id: group.id },
@@ -142,5 +151,52 @@ describe('balances after recording Expenses', () => {
     expect(await groupLinesFor(ana, made)).toEqual([]);
     expect(await ownLinesOf(ana)).toEqual([]);
     expect(await ownLinesOf(ben)).toEqual([]);
+  });
+
+  it('show a Loan apart from Expenses, and change by a Settlement only the balance it names', async () => {
+    const made = await trip();
+    const { group, ana, ben } = made;
+    const [benId, anaId] = [ben.member.id, ana.member.id];
+    /** What Ben owes Ana on this balance. */
+    const benOwes = (kind: string, amount: number) => ({
+      kind,
+      debtor: ben.member,
+      creditor: ana.member,
+      amount,
+    });
+    const anaOwes = (kind: string, amount: number) => ({
+      kind,
+      debtor: ana.member,
+      creditor: ben.member,
+      amount,
+    });
+    const expectLines = async (...lines: Line[]) => {
+      for (const person of [ana, ben]) {
+        expect(await groupLinesFor(person, made)).toEqual(lines);
+        expect(await ownLinesOf(person)).toEqual(lines.map((line) => ({ ...line, group })));
+      }
+    };
+
+    await pay(made, ana, 3000, [ana, ben]);
+    await expectLines(benOwes('shared', 1500));
+
+    await handOver(made, ana, {
+      kind: 'loan',
+      amount: 5000,
+      lender_member_id: anaId,
+      borrower_member_id: benId,
+    });
+    await expectLines(benOwes('shared', 1500), benOwes('loan', 5000));
+
+    const benPays = { kind: 'settlement', payer_member_id: benId, payee_member_id: anaId };
+    await handOver(made, ben, { ...benPays, amount: 2000, balance: 'loan' });
+    await expectLines(benOwes('shared', 1500), benOwes('loan', 3000));
+
+    // More than he owes, so the line flips. Ana records this one.
+    await handOver(made, ana, { ...benPays, amount: 2200, balance: 'shared' });
+    await expectLines(anaOwes('shared', 700), benOwes('loan', 3000));
+
+    await handOver(made, ben, { ...benPays, amount: 3000, balance: 'loan' });
+    await expectLines(anaOwes('shared', 700));
   });
 });

@@ -20,7 +20,7 @@ interface Pulled {
  * `GET /v1/notifications` hands out what `POST /v1/transactions` wrote for the other Parties.
  * `callOperation` checks each of them against the YAML.
  */
-describe('Notifications after recording an Expense', () => {
+describe('Notifications after recording a Transaction', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: NestExpressApplication;
   let nextKey = 1;
@@ -61,31 +61,35 @@ describe('Notifications after recording an Expense', () => {
       ben: memberOf(ben.userId),
       cara: memberOf(cara.userId),
     };
-    /** Ana records that Ben paid for all three, with these fields too. */
-    const recordForBen = async (fields: object) => {
+    /** Ana records a Transaction in the Group. */
+    const record = async (body: object) => {
       const recorded = await callOperation(app, 'createTransaction', {
         headers: headersFor(ana.actor, `tg:${ana.actor}:${nextKey++}`),
-        body: {
-          kind: 'expense',
-          amount: 3000,
-          group_id: groupId,
-          category_id: categoryId,
-          payer_member_id: members.ben,
-          split: { kind: 'equal', member_ids: Object.values(members) },
-          ...fields,
-        },
+        body: { group_id: groupId, ...body },
       });
       expect(recorded.status).toBe(201);
       return (recorded.body as { id: Id }).id;
     };
-    return { ana, ben, cara, recordForBen };
+    /** Ana records that Ben paid for all three, with these fields too. */
+    const recordForBen = (fields: object) =>
+      record({
+        kind: 'expense',
+        amount: 3000,
+        category_id: categoryId,
+        payer_member_id: members.ben,
+        split: { kind: 'equal', member_ids: Object.values(members) },
+        ...fields,
+      });
+    return { ana, ben, cara, members, record, recordForBen };
   }
 
-  /** What a pull hands out about this Transaction. */
-  async function pull(transactionId: Id): Promise<Pulled[]> {
+  /** What a pull hands out about these Transactions. */
+  async function pull(...transactionIds: Id[]): Promise<Pulled[]> {
     const pulled = await callOperation(app, 'leaseNotifications');
     expect(pulled.status).toBe(200);
-    return (pulled.body as Pulled[]).filter(({ data }) => data.transaction?.id === transactionId);
+    return (pulled.body as Pulled[]).filter(({ data }) =>
+      transactionIds.includes(data.transaction?.id ?? ''),
+    );
   }
 
   /** The Notification that this actor gets, with the Transaction as they read it themselves. */
@@ -134,6 +138,38 @@ describe('Notifications after recording an Expense', () => {
       await toActor(ben, id, {
         type: 'untracked_money_added',
         data: { amount: 3000, direction: 'paid', my_share: 1000 },
+      }),
+    ]);
+  });
+
+  it('gives Ben one for each Loan and Settlement with Ana, recorded in the linked chat too', async () => {
+    const { ana, ben, members, record } = await tripInChat('-5003');
+
+    const loan = await record({
+      kind: 'loan',
+      amount: 5000,
+      lender_member_id: members.ana,
+      borrower_member_id: members.ben,
+      origin_chat_id: '-5003',
+    });
+    const settlement = await record({
+      kind: 'settlement',
+      amount: 2000,
+      payer_member_id: members.ben,
+      payee_member_id: members.ana,
+      balance: 'loan',
+      origin_chat_id: ana.actor,
+    });
+
+    const leased = await pull(loan, settlement);
+    expect(leased).toEqual([
+      await toActor(ben, loan, {
+        type: 'untracked_money_added',
+        data: { amount: 5000, direction: 'received', my_share: null },
+      }),
+      await toActor(ben, settlement, {
+        type: 'untracked_money_added',
+        data: { amount: 2000, direction: 'paid', my_share: null },
       }),
     ]);
   });
