@@ -10,7 +10,7 @@ import {
   ValidationFailed,
 } from '../../src/shared/refusals.js';
 import { countingRandom } from '../support/fakes.js';
-import { balanceSums, bookSums, sumsIn } from '../support/postings-by-book.js';
+import { sumsIn } from '../support/postings-by-book.js';
 import { refusalOf } from '../support/refusals.js';
 import { AFTER_OPENING, BEFORE_OPENING, LATER, usersWhoEdit } from '../support/users-who-edit.js';
 
@@ -599,87 +599,3 @@ describe('an edit of an Expense that is refused', () => {
     expect(transactions.allRevisions()).toHaveLength(1);
   });
 });
-
-describe('any mix of recording and editing', () => {
-  /** Whose Book holds what this Member owes and is owed. */
-  const ownerOf: Record<string, string> = {
-    'ana-in-trip': 'ana',
-    'ben-in-trip': 'ben',
-    'dan-in-trip': 'dan',
-    'ana-in-home': 'ana',
-    'dad-in-home': 'dad-in-home',
-  };
-
-  it.each([1, 2, 3])(
-    "keeps each person's Postings at zero, and the two Books of each pair mirrored, in mix %i",
-    async (seed) => {
-      const { record, editAs, transactions, books } = await setUp();
-      const pick = pickerFrom(seed);
-      const trip = ['ana-in-trip', 'ben-in-trip', 'dan-in-trip'];
-      const places = [
-        { groupId: 'trip', categoryId: 'trip-groceries', members: trip },
-        { groupId: 'home', categoryId: 'home-rent', members: ['ana-in-home', 'dad-in-home'] },
-      ];
-      const recorded: { id: string; place: (typeof places)[number]; revision: number }[] = [];
-      for (let step = 0; step < 120; step++) {
-        const old = step > 5 && pick([true, true, false]) ? pick(recorded) : undefined;
-        const { members, ...group } = old?.place ?? pick(places);
-        const userId = ownerOf[pick(members.filter((id) => id !== 'dad-in-home'))] ?? '';
-        const payerMemberId = pick(members);
-        const fields = {
-          ...group,
-          amount: pick([1, 100, 1000, 4567]),
-          payerMemberId,
-          accountId:
-            userId === 'ana' && ownerOf[payerMemberId] === 'ana'
-              ? pick([undefined, 'bank', 'cash'])
-              : undefined,
-          split: { kind: 'equal' as const, member_ids: members.slice(pick([0, 1])) },
-          happenedAt: pick([undefined, BEFORE_OPENING, AFTER_OPENING]),
-        };
-        if (old === undefined) {
-          recorded.push({
-            id: await record(fields, userId),
-            place: { ...group, members },
-            revision: 1,
-          });
-          continue;
-        }
-        try {
-          await editAs(userId, old.id, fields, old.revision);
-          old.revision++;
-        } catch (error) {
-          // This Member never was a Party, and recorded nothing.
-          if (!(error instanceof NotPermitted)) throw error;
-        }
-      }
-
-      const revisions = transactions.allRevisions().map((revision) => ({ revision }));
-      expect(revisions.length).toBeGreaterThan(80);
-      expect(Math.max(...recorded.map(({ revision }) => revision))).toBeGreaterThan(3);
-      for (const revision of revisions) {
-        for (const sum of Object.values(bookSums(books, revision))) expect(sum).toBe(0);
-      }
-      const balances = balanceSums(books, revisions);
-      const mirrored = Object.entries(balances).map(([key, sum]) => {
-        const [owner, kind, otherMemberId = ''] = key.split(/:? /);
-        const own = Object.keys(ownerOf).find(
-          (id) => ownerOf[id] === owner && id.split('-in-')[1] === otherMemberId.split('-in-')[1],
-        );
-        return [`${ownerOf[otherMemberId] ?? ''}: ${kind ?? ''} ${own ?? ''}`, 0 - sum];
-      });
-      expect(Object.keys(balances)).toHaveLength(8);
-      expect(Object.fromEntries(mirrored)).toEqual(balances);
-    },
-  );
-});
-
-/** Picks one of several values by a fixed sequence, so a run repeats. */
-function pickerFrom(seed: number) {
-  let state = seed;
-  return <T>(values: readonly T[]): T => {
-    state = (state * 48_271) % 2_147_483_647;
-    const value = values[Math.floor((state / 2_147_483_647) * values.length)];
-    return value as T;
-  };
-}

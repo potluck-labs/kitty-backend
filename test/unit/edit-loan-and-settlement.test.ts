@@ -8,6 +8,7 @@ import {
   AccountClosed,
   NotFound,
   NotPermitted,
+  TransactionDeleted,
   ValidationFailed,
 } from '../../src/shared/refusals.js';
 import { balanceSums, sumsIn } from '../support/postings-by-book.js';
@@ -417,6 +418,23 @@ describe.each([
     }
 
     expect(transactions.allRevisions()).toHaveLength(1);
+  });
+
+  it('is refused once it is deleted, whatever revision the User saw', async () => {
+    const { record, editAs, deleteTransaction, transactions } = await setUp(kindOf);
+    const id = await record();
+    await deleteTransaction.execute({
+      userId: 'ben',
+      transactionId: id,
+      revision: 1,
+      channel: 'telegram',
+    });
+
+    for (const revision of [1, 2, 7]) {
+      await expect(editAs('ana', id, {}, revision)).rejects.toThrow(TransactionDeleted);
+    }
+
+    expect(transactions.allRevisions()).toHaveLength(2);
   });
 
   /** Each edit fixes the first problem of the one before it. */

@@ -1,49 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { DeleteTransaction } from '../../src/ledger/application/delete-transaction.js';
-import { EditTransaction } from '../../src/ledger/application/edit-transaction.js';
 import type { RecordExpenseRequest } from '../../src/ledger/application/record-expense.js';
 import { RecordIncome } from '../../src/ledger/application/record-income.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
-import { cancellingPostings } from '../../src/ledger/domain/edit.js';
 import type { SettlementFields } from '../../src/ledger/domain/loan-and-settlement.js';
 import { NotFound, NotPermitted, TransactionDeleted } from '../../src/shared/refusals.js';
-import { fixedClock } from '../support/fakes.js';
 import { sumsIn } from '../support/postings-by-book.js';
-import { NOW, usersWhoRecord } from '../support/users-who-record.js';
+import { LATER, usersWhoEdit } from '../support/users-who-edit.js';
+import { NOW } from '../support/users-who-record.js';
 
-/** When the edits and deletes are sent, a day after the Transactions were recorded. */
-const LATER = new Date('2026-12-26T09:00:00.000Z');
 /** Before every Account opened, so each side on one but Untracked money has a correction. */
 const BEFORE_ALL = new Date('2026-10-01T09:00:00.000Z');
 
 const [ANA, BEN, DAN] = ['ana-in-trip', 'ben-in-trip', 'dan-in-trip'];
 
-/** The Users of `usersWhoRecord`. Ana records Transactions, most of them in the Group `trip`. */
+/** The Users of `usersWhoEdit`. Ana records Transactions, most of them in the Group `trip`. */
 async function setUp() {
-  const world = await usersWhoRecord();
-  const { users, groups, books, transactions, getTransaction, unitOfWork, clock, random } = world;
-  const { recordExpense, recordLoanOrSettlement, repositories } = world;
+  const world = await usersWhoEdit();
+  const { users, books, transactions, getTransaction, unitOfWork, clock, random } = world;
+  const { recordExpense, recordLoanOrSettlement, editTransaction, deleteTransaction } = world;
   const ownParts = [users, books, transactions, getTransaction, unitOfWork, clock, random] as const;
-  const deleteTransaction = new DeleteTransaction(
-    users,
-    groups,
-    transactions,
-    world.notifyParties,
-    unitOfWork,
-    fixedClock(LATER),
-    random,
-  );
-  const editTransaction = new EditTransaction(
-    users,
-    groups,
-    world.categories,
-    books,
-    transactions,
-    getTransaction,
-    unitOfWork,
-    fixedClock(LATER),
-    random,
-  );
   const recordIncome = async (fields: { happenedAt?: Date | undefined } = {}) => {
     const income = { amount: 240000, accountId: undefined, note: 'salary', happenedAt: undefined };
     const request = { userId: 'ana', ...income, ...fields };
@@ -131,30 +106,23 @@ async function setUp() {
         revision: 1,
         edit: { kind: 'expense', ...expense, ...fields },
       }),
-    /**
-     * Gives this Loan or Settlement, at revision 1, a second one that says what another one does.
-     * No operation edits either yet.
-     */
-    revise: async (transactionId: string, asIn: string) => {
-      const before = await transactions.findById(transactionId);
-      const other = transactions.all().find(({ id }) => id === asIn);
-      if (before === undefined || other === undefined) throw new Error('There is no such one.');
-      let next = 0;
-      const cancelling = cancellingPostings(before.revision, () => `cancelling-${next++}`);
-      await transactions.addRevision(transactionId, {
-        ...other.revision,
-        number: 2,
-        recordedAt: LATER,
-        postings: [...cancelling, ...other.revision.postings],
+    /** Edits a Loan or a Settlement of this file at revision 1, so it is between these two. */
+    editSides: (
+      userId: string,
+      transactionId: string,
+      kind: 'loan' | 'settlement',
+      [from, to]: [string, string],
+    ) => {
+      const fields = { ...inTrip, amount: 700 };
+      return editTransaction.execute({
+        userId,
+        transactionId,
+        revision: 1,
+        edit:
+          kind === 'loan'
+            ? { kind, ...fields, lenderMemberId: from, borrowerMemberId: to }
+            : { kind, ...fields, payerMemberId: from, payeeMemberId: to, balance: 'shared' },
       });
-    },
-    closeSavings: async () => {
-      const ben = await repositories.users.findById('ben');
-      if (ben === undefined) throw new Error('There is no Ben.');
-      const accounts = ben.accounts.map((account) =>
-        account.id === 'savings' ? { ...account, closedAt: NOW } : account,
-      );
-      await repositories.users.save({ ...ben, accounts });
     },
     remove: (transactionId: string, { userId = 'ana', revision = 1 } = {}) =>
       deleteTransaction.execute({ userId, transactionId, revision, channel: 'telegram' }),
@@ -278,9 +246,9 @@ describe('deleting a Transaction', () => {
   });
 
   it("moves another User's Closed Account away from zero", async () => {
-    const { recordInTrip, closeSavings, remove, ledger, read } = await setUp();
+    const { recordInTrip, close, remove, ledger, read } = await setUp();
     const id = await recordInTrip({ userId: 'ben', payerMemberId: BEN });
-    await closeSavings();
+    await close('ben', 'savings');
 
     await remove(id);
 
@@ -357,23 +325,18 @@ describe('who may delete a Transaction', () => {
   });
 
   it.each([
+    { kind: 'loan', record: ({ recordLoan }: World) => recordLoan([ANA, BEN]) },
     {
-      kind: 'a Loan',
-      record: ({ recordLoan }: World, sides: [string, string], userId: string) =>
-        recordLoan(sides, { userId }),
+      kind: 'settlement',
+      record: ({ recordSettlement }: World) => recordSettlement([ANA, BEN]),
     },
-    {
-      kind: 'a Settlement',
-      record: ({ recordSettlement }: World, sides: [string, string], userId: string) =>
-        recordSettlement(sides, { userId }),
-    },
-  ])(
-    'is not who recorded $kind or was on an older revision, once on neither side',
-    async ({ record }) => {
+  ] as const)(
+    'is not who recorded a $kind or was on an older revision, once on neither side',
+    async ({ kind, record }) => {
       await expectRights(
         async (world) => {
-          const id = await record(world, [ANA, BEN], 'ana');
-          await world.revise(id, await record(world, [BEN, DAN], 'ben'));
+          const id = await record(world);
+          await world.editSides('ben', id, kind, [BEN, DAN]);
           return id;
         },
         { yes: ['ben', 'dan'], notPermitted: ['ana'], notFound: ['cleo'] },
