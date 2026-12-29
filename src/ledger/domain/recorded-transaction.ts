@@ -1,4 +1,5 @@
 import type { Id } from '../../shared/ids.js';
+import { RevisionConflict, TransactionDeleted } from '../../shared/refusals.js';
 import { type BalanceKind, bookOwnerOf } from './book.js';
 import { type GroupMember, memberOf, type SeenGroup } from './sender.js';
 import { splitMemberIds, type Split } from './split.js';
@@ -199,4 +200,19 @@ export function mayChange(
     case 'transfer':
       return partyIds.has(userId);
   }
+}
+
+/**
+ * Refuses a change by a User who didn't see the Transaction as it is now (ADR 0007). Throws
+ * `TransactionDeleted` when it is deleted, whatever revision they saw, and `RevisionConflict` when
+ * they saw another revision than the current one.
+ *
+ * @param seenRevision The number of the revision they saw.
+ */
+export function checkIsCurrent(
+  { deletedAt, revision }: RecordedTransaction,
+  seenRevision: number,
+): void {
+  if (deletedAt !== null) throw new TransactionDeleted();
+  if (seenRevision !== revision.number) throw new RevisionConflict(revision.number);
 }

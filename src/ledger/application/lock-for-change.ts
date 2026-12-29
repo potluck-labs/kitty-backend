@@ -1,12 +1,8 @@
 import type { GroupsFrontDesk } from '../../groups/application/front-desk.js';
 import type { Id } from '../../shared/ids.js';
+import { NotFound, NotPermitted } from '../../shared/refusals.js';
 import {
-  NotFound,
-  NotPermitted,
-  RevisionConflict,
-  TransactionDeleted,
-} from '../../shared/refusals.js';
-import {
+  checkIsCurrent,
   mayChange,
   mayReadWithNoGroup,
   type RecordedTransaction,
@@ -41,9 +37,7 @@ export async function lockForChange(
   if (transaction === undefined) throw new NotFound();
   const ownMemberId = await ownMemberIdOn(transaction, userId, groups);
   if (!mayChange(transaction, { userId, ownMemberId })) throw new NotPermitted();
-  if (transaction.deletedAt !== null) throw new TransactionDeleted();
-  const { number } = transaction.revision;
-  if (revision !== number) throw new RevisionConflict(number);
+  checkIsCurrent(transaction, revision);
   return transaction;
 }
 
