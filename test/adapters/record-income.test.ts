@@ -5,6 +5,7 @@ import {
   BOOK_REPOSITORY,
   type BookRepository,
 } from '../../src/ledger/application/book-repository.js';
+import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { LedgerFrontDesk } from '../../src/ledger/application/front-desk.js';
 import { RecordIncome } from '../../src/ledger/application/record-income.js';
 import {
@@ -148,11 +149,13 @@ describe('recording an Income against Postgres', () => {
         attempted.push(transaction.id);
         throw new Error('The step failed after writing its rows.');
       },
+      findById: (id) => transactions.findById(id),
     };
     const recordIncome = new RecordIncome(
       backend.get(UsersFrontDesk),
       backend.get<BookRepository>(BOOK_REPOSITORY),
       failing,
+      backend.get(GetTransaction),
       backend.get<UnitOfWork>(UNIT_OF_WORK),
       clock,
       systemRandom,

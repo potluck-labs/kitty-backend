@@ -19,13 +19,15 @@ async function setUp({
   random: givenRandom,
 }: { timeZone?: string; random?: Random } = {}) {
   const world = await usersWhoRecord({ timeZone, random: givenRandom });
-  const { users, groups, categories, books, transactions, unitOfWork, clock, random } = world;
+  const { users, groups, categories, books, transactions, getTransaction } = world;
+  const { unitOfWork, clock, random } = world;
   const recordExpense = new RecordExpense(
     users,
     groups,
     categories,
     books,
     transactions,
+    getTransaction,
     unitOfWork,
     clock,
     random,
@@ -533,7 +535,9 @@ describe('recording an Expense', () => {
         },
       });
 
-      expect(expense.shares).toMatchObject([{ member: { id: 'ben-in-trip' }, amount: 500 }]);
+      expect(expense).toMatchObject({
+        shares: [{ member: { id: 'ben-in-trip' }, amount: 500 }],
+      });
       expect(postings()).toEqual([
         {
           ana: ['account bank: -500', 'shared ben-in-trip: 500'],

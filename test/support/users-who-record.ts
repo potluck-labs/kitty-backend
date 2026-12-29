@@ -1,5 +1,6 @@
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { newPersonalGroup } from '../../src/groups/domain/group.js';
+import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import { matchKey } from '../../src/shared/match-key.js';
 import type { Random } from '../../src/shared/random.js';
@@ -46,7 +47,7 @@ export async function usersWhoRecord({
 }: { timeZone?: string | undefined; random?: Random | undefined } = {}) {
   const users = new InMemoryUsers();
   const books = new InMemoryBooks();
-  const transactions = new InMemoryTransactions();
+  const transactions = new InMemoryTransactions(books);
   const groups = new InMemoryGroups();
   const categories = new InMemoryCategories();
   const clock = fixedClock(NOW);
@@ -136,12 +137,15 @@ export async function usersWhoRecord({
     ],
   });
   await categories.add([category('home-rent', 'Rent', 'home')]);
+  const usersDesk = new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []);
+  const groupsDesk = new GroupsFrontDesk(groups, clock, random);
   return {
-    users: new UsersFrontDesk(users, new KeepUsername(users, passThroughUnitOfWork), []),
-    groups: new GroupsFrontDesk(groups, clock, random),
+    users: usersDesk,
+    groups: groupsDesk,
     categories,
     books,
     transactions,
+    getTransaction: new GetTransaction(usersDesk, groupsDesk, categories, transactions),
     ledger,
     unitOfWork: passThroughUnitOfWork,
     clock,

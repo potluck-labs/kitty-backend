@@ -5,10 +5,17 @@ import { CASH_OPENED_AT, NOW, OPENED_AT, usersWhoRecord } from '../support/users
 
 /** The Users of `usersWhoRecord`, with `record` for a Transfer of Ana's. */
 async function setUp({ timeZone }: { timeZone?: string } = {}) {
-  const { users, books, transactions, ledger, unitOfWork, clock, random } = await usersWhoRecord({
-    timeZone,
-  });
-  const recordTransfer = new RecordTransfer(users, books, transactions, unitOfWork, clock, random);
+  const world = await usersWhoRecord({ timeZone });
+  const { users, books, transactions, getTransaction, ledger, unitOfWork, clock, random } = world;
+  const recordTransfer = new RecordTransfer(
+    users,
+    books,
+    transactions,
+    getTransaction,
+    unitOfWork,
+    clock,
+    random,
+  );
   return {
     books,
     transactions,

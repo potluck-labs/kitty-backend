@@ -5,10 +5,17 @@ import { NOW, OPENED_AT, usersWhoRecord } from '../support/users-who-record.js';
 
 /** The Users of `usersWhoRecord`, with `record` for an Income of Ana's. */
 async function setUp({ timeZone }: { timeZone?: string } = {}) {
-  const { users, books, transactions, ledger, unitOfWork, clock, random } = await usersWhoRecord({
-    timeZone,
-  });
-  const recordIncome = new RecordIncome(users, books, transactions, unitOfWork, clock, random);
+  const world = await usersWhoRecord({ timeZone });
+  const { users, books, transactions, getTransaction, ledger, unitOfWork, clock, random } = world;
+  const recordIncome = new RecordIncome(
+    users,
+    books,
+    transactions,
+    getTransaction,
+    unitOfWork,
+    clock,
+    random,
+  );
   return {
     books,
     transactions,
@@ -62,7 +69,7 @@ describe('recording an Income', () => {
 
     const income = await record({ accountId: 'cash' });
 
-    expect(income.account).toMatchObject({ id: 'cash', name: 'Cash' });
+    expect(income).toMatchObject({ account: { id: 'cash', name: 'Cash' } });
     const [stored, ...others] = transactions.all();
     expect(others).toEqual([]);
     expect(

@@ -1,22 +1,18 @@
-import { Body, Controller, HttpCode, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ActingUser, NeedsUser } from '../../../http/actor.js';
 import { InvalidRequest } from '../../../http/problems.js';
 import type { Id } from '../../../shared/ids.js';
 import { canBeStoredAsSent } from '../../../shared/stored-text.js';
 import { isTooEarlyForTransactionDate } from '../../../shared/transaction-date.js';
+import { GetTransaction } from '../../application/get-transaction.js';
 import { RecordExpense } from '../../application/record-expense.js';
 import { RecordIncome } from '../../application/record-income.js';
 import { RecordLoan } from '../../application/record-loan.js';
 import { RecordSettlement } from '../../application/record-settlement.js';
 import { RecordTransfer } from '../../application/record-transfer.js';
-import type {
-  ExpenseView,
-  IncomeView,
-  TransactionView,
-  TransferView,
-} from '../../application/transaction-view.js';
-import type { SenderAccount } from '../../domain/sender.js';
+import { transactionBody } from '../../application/transaction-body.js';
+import type { TransactionView } from '../../application/transaction-view.js';
 import type { Split } from '../../domain/split.js';
 import type { TransactionFields } from '../../domain/transaction.js';
 
@@ -79,10 +75,11 @@ interface SettlementRequest extends TransactionFieldsRequest {
 type TransactionRequest =
   ExpenseRequest | IncomeRequest | TransferRequest | LoanRequest | SettlementRequest;
 
-/** `/v1/transactions`: records a Transaction for the acting User. */
+/** `/v1/transactions`: records Transactions for the acting User, and reads one. */
 @Controller('v1/transactions')
 export class TransactionsController {
   constructor(
+    private readonly getTransaction: GetTransaction,
     private readonly recordExpense: RecordExpense,
     private readonly recordIncome: RecordIncome,
     private readonly recordTransfer: RecordTransfer,
@@ -98,44 +95,46 @@ export class TransactionsController {
     @Body() body: TransactionRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const transaction = await this.record(userId, body);
-    response.setHeader('ETag', `"${String(transaction.revision)}"`);
-    return transaction;
+    return sendTransaction(response, await this.record(userId, body));
   }
 
-  /** Records it with the use case of its kind, and gives the contract's `Transaction`. */
-  private async record(userId: Id, body: TransactionRequest) {
+  @Get(':transaction_id')
+  @NeedsUser()
+  async read(
+    @ActingUser() userId: Id,
+    @Param('transaction_id') transactionId: Id,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return sendTransaction(response, await this.getTransaction.execute({ userId, transactionId }));
+  }
+
+  /** Records it with the use case of its kind. */
+  private record(userId: Id, body: TransactionRequest): Promise<TransactionView> {
     switch (body.kind) {
       case 'expense':
-        return expenseBody(
-          await this.recordExpense.execute({
-            userId,
-            ...fieldsOf(body),
-            groupId: body.group_id,
-            categoryId: body.category_id,
-            payerMemberId: body.payer_member_id,
-            accountId: body.account_id,
-            split: splitOf(body.split),
-            merchant: storableText('merchant', body.merchant),
-          }),
-        );
+        return this.recordExpense.execute({
+          userId,
+          ...fieldsOf(body),
+          groupId: body.group_id,
+          categoryId: body.category_id,
+          payerMemberId: body.payer_member_id,
+          accountId: body.account_id,
+          split: splitOf(body.split),
+          merchant: storableText('merchant', body.merchant),
+        });
       case 'income':
-        return incomeBody(
-          await this.recordIncome.execute({
-            userId,
-            ...fieldsOf(body),
-            accountId: body.account_id,
-          }),
-        );
+        return this.recordIncome.execute({
+          userId,
+          ...fieldsOf(body),
+          accountId: body.account_id,
+        });
       case 'transfer':
-        return transferBody(
-          await this.recordTransfer.execute({
-            userId,
-            ...fieldsOf(body),
-            fromAccountId: body.from_account_id,
-            toAccountId: body.to_account_id,
-          }),
-        );
+        return this.recordTransfer.execute({
+          userId,
+          ...fieldsOf(body),
+          fromAccountId: body.from_account_id,
+          toAccountId: body.to_account_id,
+        });
       case 'loan':
         return this.recordLoan.execute({
           userId,
@@ -156,6 +155,12 @@ export class TransactionsController {
         });
     }
   }
+}
+
+/** The body of a response with this Transaction, which gets the `ETag` that names its revision. */
+function sendTransaction(response: Response, transaction: TransactionView) {
+  response.setHeader('ETag', `"${String(transaction.revision)}"`);
+  return transactionBody(transaction);
 }
 
 /** The fields that every kind has, as the use cases take them. */
@@ -213,60 +218,4 @@ function happenedAtOf({ happened_at }: TransactionFieldsRequest): Date | undefin
     throw new InvalidRequest('/happened_at is no moment that a Transaction can have.');
   }
   return happenedAt;
-}
-
-/** The contract's `ExpenseTransaction`. */
-function expenseBody(expense: ExpenseView) {
-  return {
-    kind: expense.kind,
-    ...transactionBody(expense),
-    group: refBody(expense.group),
-    category: refBody(expense.category),
-    payer: refBody(expense.payer),
-    merchant: expense.merchant,
-    split: expense.split,
-    shares: expense.shares.map(({ member, amount }) => ({ member: refBody(member), amount })),
-  };
-}
-
-/** The contract's `IncomeTransaction`. */
-function incomeBody(income: IncomeView) {
-  return { kind: income.kind, ...transactionBody(income), account: accountBody(income.account) };
-}
-
-/** The contract's `TransferTransaction`. */
-function transferBody(transfer: TransferView) {
-  return {
-    kind: transfer.kind,
-    ...transactionBody(transfer),
-    from_account: accountBody(transfer.fromAccount),
-    to_account: accountBody(transfer.toAccount),
-  };
-}
-
-/** The fields that every kind has in the contract's `Transaction`. */
-function transactionBody(transaction: TransactionView) {
-  return {
-    id: transaction.id,
-    revision: transaction.revision,
-    recorded_by: transaction.recordedBy && refBody(transaction.recordedBy),
-    recorded_at: transaction.recordedAt,
-    happened_at: transaction.happenedAt,
-    happened_on: transaction.happenedOn,
-    amount: transaction.amount,
-    note: transaction.note,
-    my_account: transaction.myAccount && accountBody(transaction.myAccount),
-    can_change: transaction.canChange,
-    deleted_at: transaction.deletedAt,
-  };
-}
-
-/** The contract's `GroupRef`, `MemberRef`, or `Category`. All three are an id and a name. */
-function refBody({ id, name }: { id: Id; name: string }) {
-  return { id, name };
-}
-
-/** The contract's `TransactionAccount`. */
-function accountBody({ id, name, isUntracked, isClosed }: SenderAccount) {
-  return { id, name, is_untracked: isUntracked, is_closed: isClosed };
 }

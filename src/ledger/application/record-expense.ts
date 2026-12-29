@@ -16,9 +16,10 @@ import { untrackedMoney } from '../domain/planned-posting.js';
 import type { GroupMember } from '../domain/sender.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
 import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
+import { GetTransaction } from './get-transaction.js';
 import { placePostings } from './place-postings.js';
 import { TRANSACTION_REPOSITORY, type TransactionRepository } from './transaction-repository.js';
-import { type ExpenseView, expenseView } from './transaction-view.js';
+import type { TransactionView } from './transaction-view.js';
 
 export interface RecordExpenseRequest extends ExpenseFields {
   readonly userId: Id;
@@ -35,12 +36,13 @@ export class RecordExpense {
     @Inject(CATEGORY_REPOSITORY) private readonly categories: CategoryRepository,
     @Inject(BOOK_REPOSITORY) private readonly books: BookRepository,
     @Inject(TRANSACTION_REPOSITORY) private readonly transactions: TransactionRepository,
+    private readonly getTransaction: GetTransaction,
     @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWork,
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject(RANDOM) private readonly random: Random,
   ) {}
 
-  execute({ userId, ...fields }: RecordExpenseRequest): Promise<ExpenseView> {
+  execute({ userId, ...fields }: RecordExpenseRequest): Promise<TransactionView> {
     return this.unitOfWork.allOrNothing(async () => {
       const sender = await this.users.lockSender(userId);
       const now = this.clock.now();
@@ -70,7 +72,7 @@ export class RecordExpense {
         this.newId,
       );
       await this.transactions.add(expense);
-      return expenseView(expense, checked, { amount: fields.amount, split: fields.split, shares });
+      return this.getTransaction.execute({ userId, transactionId: expense.id });
     });
   }
 

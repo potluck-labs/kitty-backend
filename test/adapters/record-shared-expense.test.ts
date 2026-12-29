@@ -10,6 +10,7 @@ import {
   CATEGORY_REPOSITORY,
   type CategoryRepository,
 } from '../../src/ledger/application/category-repository.js';
+import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import {
   TRANSACTION_REPOSITORY,
@@ -198,6 +199,7 @@ describe('recording a shared Expense against Postgres', () => {
             backend.get<CategoryRepository>(CATEGORY_REPOSITORY),
             books,
             backend.get<TransactionRepository>(TRANSACTION_REPOSITORY),
+            backend.get(GetTransaction),
             backend.get<UnitOfWork>(UNIT_OF_WORK),
             systemClock,
             systemRandom,

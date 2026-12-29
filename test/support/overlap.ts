@@ -71,6 +71,7 @@ export async function overlapRecording<First, Second>(
         await pause();
         await transactions.add(transaction);
       },
+      findById: (id) => transactions.findById(id),
     });
   return overlapAtPause(backend, firstWith, second);
 }

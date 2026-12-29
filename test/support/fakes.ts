@@ -19,6 +19,7 @@ import type {
 } from '../../src/ledger/domain/book.js';
 import type { Category } from '../../src/ledger/domain/category.js';
 import type { Posting } from '../../src/ledger/domain/posting.js';
+import type { RecordedTransaction } from '../../src/ledger/domain/recorded-transaction.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type {
   AckBatch,
@@ -614,11 +615,34 @@ export class InMemoryBooks implements BookRepository {
 }
 
 export class InMemoryTransactions implements TransactionRepository {
+  /** @param books Where `findById` looks up whose Book each Posting is in. */
+  constructor(private readonly books = new InMemoryBooks()) {}
+
   private readonly transactions: Transaction[] = [];
 
   add(transaction: Transaction): Promise<void> {
     this.transactions.push(structuredClone(transaction));
     return Promise.resolve();
+  }
+
+  findById(id: Id): Promise<RecordedTransaction | undefined> {
+    const stored = this.transactions.find((transaction) => transaction.id === id);
+    if (stored === undefined) return Promise.resolve(undefined);
+    const { revision, ...transaction } = structuredClone(stored);
+    const postings = revision.postings.map(({ ledgerAccountId, amount, isCorrection }) => {
+      const { ownerId, holds } = this.books.describe(ledgerAccountId);
+      const [kind, heldId = null] = holds.split(' ');
+      return {
+        ownerId,
+        accountId: kind === 'account' ? heldId : null,
+        categoryId: kind === 'category' ? heldId : null,
+        amount,
+        isCorrection,
+      };
+    });
+    // A Transaction here has only its first revision, because no use case adds another one yet.
+    const partyIds = new Set(postings.map(({ ownerId }) => ownerId));
+    return Promise.resolve({ ...transaction, revision: { ...revision, postings }, partyIds });
   }
 
   /** Every Transaction, the oldest first, so a test can check what was written. */

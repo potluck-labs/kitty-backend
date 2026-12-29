@@ -211,7 +211,10 @@ describe('logs', () => {
     };
   }
 
-  /** Signs up, makes two Accounts, sets a time zone, and records one Transaction of each kind. */
+  /**
+   * Signs up, makes two Accounts, and sets a time zone. Then it records one Transaction of each
+   * kind, and reads the last one.
+   */
   async function recordEverything() {
     const send = sendAs(OWNER);
 
@@ -251,12 +254,13 @@ describe('logs', () => {
       amount: LISTED_VALUES.incomeAmount,
       account_id: account.id,
     });
-    await send('createTransaction', 201, {
+    const transfer = (await send('createTransaction', 201, {
       kind: 'transfer',
       amount: LISTED_VALUES.transferAmount,
       from_account_id: account.id,
       to_account_id: otherAccount.id,
-    });
+    })) as { id: string };
+    await send('getTransaction', 200, undefined, { transaction_id: transfer.id });
   }
 
   /**
@@ -371,6 +375,7 @@ describe('logs', () => {
       ['POST', '/v1/transactions', 201],
       ['POST', '/v1/transactions', 201],
       ['POST', '/v1/transactions', 201],
+      ['GET', '/v1/transactions/:transaction_id', 200],
       // The Group flow.
       ['POST', '/v1/users', 201],
       ['POST', '/v1/groups', 201],
