@@ -13,14 +13,14 @@ import { appDatabaseUrl, migrate, startPostgres } from '../support/postgres.js';
 
 interface Pulled {
   type: string;
-  data: { transaction?: { id: Id } };
+  data: { transaction?: { id: Id }; current?: { id: Id } };
 }
 
 /**
  * `GET /v1/notifications` hands out what a write under `/v1/transactions` wrote for the others.
  * `callOperation` checks each of them against the YAML.
  */
-describe('Notifications after recording or deleting a Transaction', () => {
+describe('Notifications after recording, editing, or deleting a Transaction', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: NestExpressApplication;
   let nextKey = 1;
@@ -80,7 +80,7 @@ describe('Notifications after recording or deleting a Transaction', () => {
         split: { kind: 'equal', member_ids: Object.values(members) },
         ...fields,
       });
-    return { ana, ben, cara, members, record, recordForBen };
+    return { ana, ben, cara, members, groupId, categoryId, record, recordForBen };
   }
 
   /** What a pull hands out about these Transactions. */
@@ -88,7 +88,7 @@ describe('Notifications after recording or deleting a Transaction', () => {
     const pulled = await callOperation(app, 'leaseNotifications');
     expect(pulled.status).toBe(200);
     return (pulled.body as Pulled[]).filter(({ data }) =>
-      transactionIds.includes(data.transaction?.id ?? ''),
+      transactionIds.includes((data.transaction ?? data.current)?.id ?? ''),
     );
   }
 
@@ -202,5 +202,51 @@ describe('Notifications after recording or deleting a Transaction', () => {
         my_account: null,
       });
     }
+  });
+
+  it('tells Ana that Ben edited an Expense she paid, also from the linked chat', async () => {
+    const { ana, ben, members, groupId, categoryId, record } = await tripInChat('-5005');
+    const paidByAna = {
+      kind: 'expense',
+      category_id: categoryId,
+      payer_member_id: members.ana,
+      split: { kind: 'equal', member_ids: [members.ana, members.ben] },
+      origin_chat_id: '-5005',
+    };
+    const id = await record({ ...paidByAna, amount: 3000 });
+    const readByAna = async () => {
+      const read = await callOperation(app, 'getTransaction', {
+        params: { transaction_id: id },
+        headers: headersFor(ana.actor),
+      });
+      return read.body as unknown;
+    };
+    const previous = await readByAna();
+
+    const edited = await callOperation(app, 'replaceTransaction', {
+      params: { transaction_id: id },
+      headers: { ...headersFor(ben.actor, `tg:${ben.actor}:${nextKey++}`), 'If-Match': '"1"' },
+      body: { ...paidByAna, group_id: groupId, amount: 5000 },
+    });
+
+    expect(edited.status).toBe(200);
+    const pulled = await pull(id);
+    expect(pulled).toEqual([
+      {
+        id: expect.any(String) as string,
+        type: 'transaction_edited',
+        recipient: { kind: 'user', user_id: ana.userId, external_id: ana.actor },
+        created_at: expect.any(String) as string,
+        data: {
+          previous,
+          current: await readByAna(),
+          edited_by: { id: members.ben, name: 'Ben' },
+        },
+      },
+    ]);
+    expect(pulled[0]?.data).toMatchObject({
+      previous: { revision: 1, amount: 3000, my_account: { is_untracked: true } },
+      current: { revision: 2, amount: 5000, my_account: { is_untracked: true } },
+    });
   });
 });

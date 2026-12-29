@@ -1,7 +1,6 @@
 import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
-import { CurrentDatabase } from '../../src/database/transactions.js';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
 import { DeleteTransaction } from '../../src/ledger/application/delete-transaction.js';
 import { EditTransaction } from '../../src/ledger/application/edit-transaction.js';
@@ -24,6 +23,7 @@ import { type Backend, startBackend } from '../support/backend.js';
 import { balancesOfBankAndCash } from '../support/balances.js';
 import { editTransactionWith } from '../support/edit-transaction.js';
 import { groupWithDad } from '../support/groups.js';
+import { notificationTypesTo } from '../support/notifications.js';
 import { overlapRecording } from '../support/overlap.js';
 import { refusalOf } from '../support/refusals.js';
 
@@ -138,6 +138,7 @@ describe('deleting a Transaction against Postgres', () => {
       userId: ana,
       transactionId: transfer,
       revision: 1,
+      channel: 'telegram',
       edit: {
         kind: 'transfer',
         amount: 500,
@@ -156,6 +157,7 @@ describe('deleting a Transaction against Postgres', () => {
         userId: ben,
         transactionId: expense,
         revision: 1,
+        channel: 'telegram',
         edit: {
           kind: 'expense',
           amount: 500,
@@ -194,19 +196,6 @@ describe('deleting a Transaction against Postgres', () => {
         .selectAll()
         .execute(),
     };
-  }
-
-  /** The types of this User's Notifications, as the running unit of work sees them. */
-  async function notificationsTo(userId: Id): Promise<string[]> {
-    const rows = await backend
-      .get(CurrentDatabase)
-      .get()
-      .selectFrom('notifications')
-      .where('recipient_user_id', '=', userId)
-      .orderBy('created_at')
-      .select('type')
-      .execute();
-    return rows.map(({ type }) => type);
   }
 
   it('adds a revision that cancels the last one, and changes only deleted_at', async () => {
@@ -272,7 +261,7 @@ describe('deleting a Transaction against Postgres', () => {
     const { transaction, revisions } = await stored(expense);
     expect(transaction.deleted_at).toBeNull();
     expect(revisions).toHaveLength(2);
-    expect(await notificationsTo(ben)).not.toContain('transaction_deleted');
+    expect(await notificationTypesTo(backend, ben)).not.toContain('transaction_deleted');
     expect(await balancesOfBankAndCash(backend, { bank, cash })).toEqual({
       bank: 4500,
       cash: 5000,
@@ -303,8 +292,11 @@ describe('deleting a Transaction against Postgres', () => {
 
     expect(refusal).toMatchObject({ name: 'TransactionDeleted' });
     expect((await stored(expense)).revisions).toHaveLength(2);
-    expect(await notificationsTo(ben)).toEqual(['transaction_recorded', 'transaction_deleted']);
-    expect(await notificationsTo(ana)).not.toContain('transaction_deleted');
+    expect(await notificationTypesTo(backend, ben)).toEqual([
+      'transaction_recorded',
+      'transaction_deleted',
+    ]);
+    expect(await notificationTypesTo(backend, ana)).not.toContain('transaction_deleted');
   });
 
   it('leaves no Notification and no delete when it fails after writing both', async () => {
@@ -316,7 +308,7 @@ describe('deleting a Transaction against Postgres', () => {
       allOrNothing: (work) =>
         unitOfWork.allOrNothing(async () => {
           await work();
-          written = await notificationsTo(ben);
+          written = await notificationTypesTo(backend, ben);
           throw new Error('The unit of work failed.');
         }),
     };
@@ -326,7 +318,7 @@ describe('deleting a Transaction against Postgres', () => {
     ).rejects.toThrow('The unit of work failed.');
 
     expect(written).toEqual(['transaction_recorded', 'transaction_deleted']);
-    expect(await notificationsTo(ben)).toEqual(['transaction_recorded']);
+    expect(await notificationTypesTo(backend, ben)).toEqual(['transaction_recorded']);
     expect(await stored(expense)).toEqual(before);
   });
 });

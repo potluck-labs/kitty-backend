@@ -5,6 +5,7 @@ import { GetTransaction } from '../../src/ledger/application/get-transaction.js'
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import type { ExpenseFields } from '../../src/ledger/domain/expense.js';
 import type { Id } from '../../src/shared/ids.js';
+import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
 import { GetGroupBalances } from '../../src/statistics/application/get-group-balances.js';
 import { AddAccount } from '../../src/users/application/add-account.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
@@ -13,6 +14,7 @@ import { type Backend, startBackend } from '../support/backend.js';
 import { booksCalling } from '../support/books-calling.js';
 import { editTransactionWith } from '../support/edit-transaction.js';
 import { groupWithDad } from '../support/groups.js';
+import { notificationTypesTo } from '../support/notifications.js';
 import { overlapAtPause, overlapRecording } from '../support/overlap.js';
 import { refusalOf } from '../support/refusals.js';
 
@@ -74,6 +76,7 @@ describe('editing an Expense against Postgres', () => {
       userId,
       transactionId: id,
       revision: 1,
+      channel: 'telegram' as const,
       edit: { kind: 'expense' as const, ...expense, ...fields },
     });
     const bankBalance = async () =>
@@ -88,7 +91,7 @@ describe('editing an Expense against Postgres', () => {
     return { ana, ben, members, id, expense, record, into, bankBalance, debts };
   }
 
-  it('lets one of two Members who edit it at once win, and the other one conflict', async () => {
+  it('lets one of two Members who edit it at once win, and tells only about that edit', async () => {
     const { ana, ben, id, into, bankBalance } = await withExpense('ana', 'ben');
 
     const [won, refusal] = await overlapRecording(
@@ -104,6 +107,38 @@ describe('editing an Expense against Postgres', () => {
       await backend.get(GetTransaction).execute({ userId: ben, transactionId: id }),
     ).toMatchObject({ revision: 2, amount: 500 });
     expect(await bankBalance()).toBe(14500);
+    // The edit that conflicts leaves no Notification for Ana.
+    expect(await notificationTypesTo(backend, ana)).toEqual(['member_joined']);
+    expect(await notificationTypesTo(backend, ben)).toEqual([
+      'transaction_recorded',
+      'transaction_edited',
+    ]);
+  });
+
+  it('leaves no Notification and no revision when it fails after writing both', async () => {
+    const { ana, ben, id, into, bankBalance } = await withExpense('ana', 'ben');
+    const unitOfWork = backend.get<UnitOfWork>(UNIT_OF_WORK);
+    let written: string[] = [];
+    /** Fails once all the work is done. */
+    const failing: UnitOfWork = {
+      allOrNothing: (work) =>
+        unitOfWork.allOrNothing(async () => {
+          await work();
+          written = await notificationTypesTo(backend, ben);
+          throw new Error('The unit of work failed.');
+        }),
+    };
+
+    await expect(
+      editTransactionWith(backend, { unitOfWork: failing }).execute(into(ana, { amount: 500 })),
+    ).rejects.toThrow('The unit of work failed.');
+
+    expect(written).toEqual(['transaction_recorded', 'transaction_edited']);
+    expect(await notificationTypesTo(backend, ben)).toEqual(['transaction_recorded']);
+    expect(
+      await backend.get(GetTransaction).execute({ userId: ben, transactionId: id }),
+    ).toMatchObject({ revision: 1, amount: 900 });
+    expect(await bankBalance()).toBe(14100);
   });
 
   // Ana's edit adds or finds 3 Books and then 7 Ledger accounts, because Bank is there already. It
