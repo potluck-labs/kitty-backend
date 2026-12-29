@@ -1,4 +1,6 @@
 import type { Id } from '../../shared/ids.js';
+import { currentPartyIds, type RecordedTransaction } from './recorded-transaction.js';
+import type { SeenGroup } from './sender.js';
 
 /** Money that went to someone's Untracked money, because they have to pick an Account for it. */
 export interface UntrackedMovement {
@@ -30,4 +32,20 @@ export function hearsOfNew(
   { isInLinkedChat }: { isInLinkedChat: boolean },
 ): boolean {
   return onUntrackedMoney !== null || !isInLinkedChat;
+}
+
+/**
+ * The Users who are concerned by a change to this Transaction, each once: the Member who recorded
+ * revision 1, and the Parties of its current revision. A Placeholder Member has no User, so it is
+ * never one of them. The sender can be.
+ *
+ * @param group The Transaction's own.
+ */
+export function usersConcernedBy(transaction: RecordedTransaction, { members }: SeenGroup): Id[] {
+  const partyIds = currentPartyIds(transaction);
+  return members.flatMap(({ id, userId }) =>
+    userId !== null && (id === transaction.recordedByMemberId || partyIds.has(userId))
+      ? [userId]
+      : [],
+  );
 }

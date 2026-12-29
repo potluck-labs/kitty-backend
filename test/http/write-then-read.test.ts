@@ -1049,4 +1049,69 @@ describe('write then read', () => {
       expect(anas.body).toEqual([newUntrackedMoney]);
     });
   });
+
+  it('Ana deletes the Expense and the Loan she shares with Ben, and every balance both of them read is back', async () => {
+    const { ana, ben, groupId, anaId, benId } = await groupOfAnaAndBen('Flat 3B');
+    await callOperation(app, 'createAccount', {
+      headers: headersFor(ana, `tg:${ana}:bank`),
+      body: { name: 'Bank', opening_balance: 15000 },
+    });
+    const directory = await callOperation(app, 'getDirectory', { headers: headersFor(ana) });
+    const { groups } = directory.body as {
+      groups: { id: string; categories: { id: string }[] }[];
+    };
+    const loan = {
+      kind: 'loan',
+      group_id: groupId,
+      amount: 1000,
+      lender_member_id: anaId,
+      borrower_member_id: benId,
+    };
+    const expense = {
+      kind: 'expense',
+      amount: 3690,
+      group_id: groupId,
+      category_id: groups.find(({ id }) => id === groupId)?.categories[0]?.id,
+      payer_member_id: anaId,
+      split: { kind: 'equal', member_ids: [anaId, benId] },
+    };
+    const record = async (body: object, key: string) => {
+      const recorded = await callOperation(app, 'createTransaction', {
+        headers: headersFor(ana, `tg:${ana}:${key}`),
+        body,
+      });
+      expect(recorded.status).toBe(201);
+      return (recorded.body as { id: string }).id;
+    };
+    /** Everything that a balance shows in, as each of the two reads it. */
+    const balances = async () => {
+      const read = [];
+      for (const actor of [ana, ben]) {
+        const headers = headersFor(actor);
+        const ofGroup = { params: { group_id: groupId }, headers };
+        read.push(
+          (await callOperation(app, 'listAccounts', { headers })).body as unknown,
+          (await callOperation(app, 'getGroupBalances', ofGroup)).body as unknown,
+          (await callOperation(app, 'getMyBalances', { headers })).body as unknown,
+        );
+      }
+      return read;
+    };
+    // This one stays, so the balances aren't zero before.
+    await record({ ...loan, amount: 200 }, 'first-loan');
+    const before = await balances();
+
+    const ids = [await record(expense, 'expense'), await record(loan, 'loan')];
+    const recorded = await balances();
+    for (const id of ids) {
+      const deleted = await callOperation(app, 'deleteTransaction', {
+        params: { transaction_id: id },
+        headers: { ...headersFor(ana, `tg:${ana}:delete:${id}`), 'If-Match': '"1"' },
+      });
+      expect(deleted.status).toBe(204);
+    }
+
+    expect(await balances()).toEqual(before);
+    for (const [index, read] of recorded.entries()) expect(read).not.toEqual(before[index]);
+  });
 });

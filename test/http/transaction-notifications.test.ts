@@ -17,10 +17,10 @@ interface Pulled {
 }
 
 /**
- * `GET /v1/notifications` hands out what `POST /v1/transactions` wrote for the other Parties.
+ * `GET /v1/notifications` hands out what a write under `/v1/transactions` wrote for the others.
  * `callOperation` checks each of them against the YAML.
  */
-describe('Notifications after recording a Transaction', () => {
+describe('Notifications after recording or deleting a Transaction', () => {
   let postgres: StartedPostgreSqlContainer;
   let app: NestExpressApplication;
   let nextKey = 1;
@@ -172,5 +172,35 @@ describe('Notifications after recording a Transaction', () => {
         data: { amount: 2000, direction: 'paid', my_share: null },
       }),
     ]);
+  });
+
+  it('tells Ana and Cara that Ben deleted an Expense from the linked chat', async () => {
+    const { ana, ben, cara, members, recordForBen } = await tripInChat('-5004');
+    // Ana recorded it and is no Party.
+    const split = { kind: 'equal', member_ids: [members.ben, members.cara] };
+    const id = await recordForBen({ origin_chat_id: '-5004', split });
+    expect(await pull(id)).toHaveLength(1);
+
+    const deleted = await callOperation(app, 'deleteTransaction', {
+      params: { transaction_id: id },
+      headers: { ...headersFor(ben.actor, `tg:${ben.actor}:${nextKey++}`), 'If-Match': '"1"' },
+    });
+
+    expect(deleted.status).toBe(204);
+    const pulled = await pull(id);
+    const told = {
+      type: 'transaction_deleted',
+      data: { deleted_by: { id: members.ben, name: 'Ben' } },
+    };
+    expect(pulled).toHaveLength(2);
+    expect(pulled).toEqual(
+      expect.arrayContaining([await toActor(ana, id, told), await toActor(cara, id, told)]),
+    );
+    for (const { data } of pulled) {
+      expect(data.transaction).toMatchObject({
+        deleted_at: expect.any(String) as string,
+        my_account: null,
+      });
+    }
   });
 });

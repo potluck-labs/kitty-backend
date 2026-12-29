@@ -232,4 +232,37 @@ describe('reading a Transaction after a write', () => {
 
     expect(read).toMatchObject({ revision: 2, note: 'salary', account: { id: cash } });
   });
+
+  it('shows a deleted Transaction at its last revision, and refuses every edit of it', async () => {
+    const { actor, bank, cash } = await setUp();
+    const income = { kind: 'income', amount: 240000 };
+    const edited = { ...income, amount: 500, account_id: cash, note: 'salary' };
+    const last = (await editAndRead(actor, income, edited)) as { id: Id };
+    const params = { transaction_id: last.id };
+    const ifMatch = (revision: number) => ({
+      ...headersFor(actor, `tg:${actor}:${nextKey++}`),
+      'If-Match': `"${revision}"`,
+    });
+
+    const deleted = await callOperation(app, 'deleteTransaction', { params, headers: ifMatch(2) });
+
+    expect(deleted.status).toBe(204);
+    const read = () => callOperation(app, 'getTransaction', { params, headers: headersFor(actor) });
+    const afterDelete = await read();
+    expect(afterDelete.status).toBe(200);
+    expect(afterDelete.headers.etag).toBe('"2"');
+    expect(afterDelete.body).toEqual({ ...last, deleted_at: expect.any(String) as string });
+    expect(last).toMatchObject({ revision: 2, amount: 500, can_change: true, deleted_at: null });
+    for (const revision of [2, 1, 3]) {
+      const edit = await callOperation(app, 'replaceTransaction', {
+        params,
+        headers: ifMatch(revision),
+        body: { ...income, account_id: bank },
+      });
+
+      expect(edit.status).toBe(409);
+      expect(edit.body).toMatchObject({ status: 409, code: 'transaction_deleted' });
+    }
+    expect((await read()).text).toBe(afterDelete.text);
+  });
 });

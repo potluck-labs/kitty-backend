@@ -1,7 +1,7 @@
 import { isBalanceKind } from '../../src/ledger/domain/book.js';
 import type { Transaction } from '../../src/ledger/domain/transaction.js';
 import type { Id } from '../../src/shared/ids.js';
-import type { DescribedLedgerAccount, InMemoryBooks } from './fakes.js';
+import type { DescribedLedgerAccount, InMemoryBooks, InMemoryTransactions } from './fakes.js';
 
 /**
  * The Postings of a Transaction by whose Book they are in, each as what its Ledger account holds
@@ -59,4 +59,23 @@ function sums<T extends { readonly amount: number }>(
   const totals: Record<string, number> = {};
   for (const item of amounts) totals[keyOf(item)] = (totals[keyOf(item)] ?? 0) + item.amount;
   return totals;
+}
+
+/**
+ * Every sum of the Postings on one Ledger account that isn't zero, over all revisions of all
+ * Transactions, such as `ben: shared ana-in-flat`.
+ */
+export function sumsIn({
+  books,
+  transactions,
+}: {
+  books: InMemoryBooks;
+  transactions: InMemoryTransactions;
+}): Record<string, number> {
+  const postings = transactions
+    .allRevisions()
+    .flatMap((revision) => revision.postings)
+    .map(({ ledgerAccountId, amount }) => ({ ...books.describe(ledgerAccountId), amount }));
+  const all = sums(postings, (posting) => `${posting.ownerId}: ${textOf(posting)}`);
+  return Object.fromEntries(Object.entries(all).filter(([, sum]) => sum !== 0));
 }

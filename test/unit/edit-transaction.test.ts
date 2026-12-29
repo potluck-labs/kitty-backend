@@ -17,6 +17,7 @@ import {
 } from '../../src/shared/refusals.js';
 import type { User } from '../../src/users/domain/user.js';
 import { fixedClock } from '../support/fakes.js';
+import { sumsIn } from '../support/postings-by-book.js';
 import { refusalOf } from '../support/refusals.js';
 import { CASH_OPENED_AT, NOW, OPENED_AT, usersWhoRecord } from '../support/users-who-record.js';
 
@@ -103,19 +104,6 @@ async function setUp() {
 }
 
 type World = Awaited<ReturnType<typeof setUp>>;
-
-/** Every sum of the Postings on one Ledger account that isn't zero. */
-function sumsIn({ transactions, books }: World): Record<string, number> {
-  const sums: Record<string, number> = {};
-  for (const { ledgerAccountId, amount } of transactions
-    .allRevisions()
-    .flatMap(({ postings }) => postings)) {
-    const { ownerId, kind, heldId } = books.describe(ledgerAccountId);
-    const name = [ownerId, kind, heldId].join(' ');
-    sums[name] = (sums[name] ?? 0) + amount;
-  }
-  return Object.fromEntries(Object.entries(sums).filter(([, sum]) => sum !== 0));
-}
 
 function expectZeroSums({ transactions }: World): void {
   for (const { postings } of transactions.allRevisions()) {
