@@ -1,13 +1,7 @@
 import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
-import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
-import {
-  BOOK_REPOSITORY,
-  type BookRepository,
-} from '../../src/ledger/application/book-repository.js';
 import { EditTransaction } from '../../src/ledger/application/edit-transaction.js';
-import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
 import {
   TRANSACTION_REPOSITORY,
@@ -15,13 +9,12 @@ import {
 } from '../../src/ledger/application/transaction-repository.js';
 import type { Clock } from '../../src/shared/clock.js';
 import type { Id } from '../../src/shared/ids.js';
-import { systemRandom } from '../../src/shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
 import { AddAccount } from '../../src/users/application/add-account.js';
-import { UsersFrontDesk } from '../../src/users/application/front-desk.js';
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { balancesOfBankAndCash } from '../support/balances.js';
+import { editTransactionWith } from '../support/edit-transaction.js';
 import { overlapAtPause, overlapRecording } from '../support/overlap.js';
 import { refusalOf } from '../support/refusals.js';
 
@@ -93,20 +86,6 @@ describe('editing a Transaction against Postgres', () => {
         happenedAt: NOW,
       },
     };
-  }
-
-  /** The backend's `EditTransaction` on this repository. */
-  function editTransactionOn(transactions: TransactionRepository): EditTransaction {
-    return new EditTransaction(
-      backend.get(UsersFrontDesk),
-      backend.get(GroupsFrontDesk),
-      backend.get<BookRepository>(BOOK_REPOSITORY),
-      transactions,
-      backend.get(GetTransaction),
-      backend.get<UnitOfWork>(UNIT_OF_WORK),
-      clock,
-      systemRandom,
-    );
   }
 
   /** Every Posting of the Transaction, by revision and then by id. */
@@ -206,9 +185,9 @@ describe('editing a Transaction against Postgres', () => {
       lockById: (id) => transactions.lockById(id),
     };
 
-    await expect(editTransactionOn(failing).execute(into(500))).rejects.toThrow(
-      'The step failed after writing its rows.',
-    );
+    await expect(
+      editTransactionWith(backend, { transactions: failing }).execute(into(500)),
+    ).rejects.toThrow('The step failed after writing its rows.');
 
     expect({ revisions: await storedRevisions(), postings: await storedPostings() }).toEqual(
       before,
@@ -218,7 +197,7 @@ describe('editing a Transaction against Postgres', () => {
   it('lets one of two edits at once win, and the other one conflict', async () => {
     const [won, refusal] = await overlapRecording(
       backend,
-      (pausing) => editTransactionOn(pausing).execute(into(500)),
+      (pausing) => editTransactionWith(backend, { transactions: pausing }).execute(into(500)),
       () => refusalOf(backend.get(EditTransaction).execute(into(700))),
     );
 

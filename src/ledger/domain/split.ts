@@ -86,6 +86,31 @@ export function splitMemberIds(split: Split): readonly Id[] {
 }
 
 /**
+ * Whether both divide an amount in the same way: the same kind, the same Members, and the same
+ * number for each, in any order. Both are valid, so neither lists a Member twice.
+ */
+export function isSameSplit(one: Split, other: Split): boolean {
+  const [ones, others] = [numbersOf(one), numbersOf(other)];
+  return (
+    one.kind === other.kind &&
+    ones.size === others.size &&
+    [...ones].every(([memberId, number]) => others.get(memberId) === number)
+  );
+}
+
+/** The number of each Member: an amount, a percentage, or `null` in an equal Split. */
+function numbersOf(split: Split): Map<Id, number | null> {
+  switch (split.kind) {
+    case 'equal':
+      return new Map(split.member_ids.map((id) => [id, null]));
+    case 'exact':
+      return new Map(split.shares.map(({ member_id, amount }) => [member_id, amount]));
+    case 'percent':
+      return new Map(split.shares.map(({ member_id, percent }) => [member_id, percent]));
+  }
+}
+
+/**
  * A Share below zero counts as not adding up, even when the sum is right: the contract has no code
  * for it, and it would give another Member a Share above the whole amount.
  */

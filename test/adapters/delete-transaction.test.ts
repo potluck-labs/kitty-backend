@@ -3,13 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
 import { CurrentDatabase } from '../../src/database/transactions.js';
 import { GroupsFrontDesk } from '../../src/groups/application/front-desk.js';
-import {
-  BOOK_REPOSITORY,
-  type BookRepository,
-} from '../../src/ledger/application/book-repository.js';
 import { DeleteTransaction } from '../../src/ledger/application/delete-transaction.js';
 import { EditTransaction } from '../../src/ledger/application/edit-transaction.js';
-import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { NotifyParties } from '../../src/ledger/application/notify-parties.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
@@ -27,6 +22,7 @@ import { SignUp } from '../../src/users/application/sign-up.js';
 import { newActor } from '../support/actors.js';
 import { type Backend, startBackend } from '../support/backend.js';
 import { balancesOfBankAndCash } from '../support/balances.js';
+import { editTransactionWith } from '../support/edit-transaction.js';
 import { groupWithDad } from '../support/groups.js';
 import { overlapRecording } from '../support/overlap.js';
 import { refusalOf } from '../support/refusals.js';
@@ -43,7 +39,10 @@ describe('deleting a Transaction against Postgres', () => {
   let database: Kysely<Database>;
   let ana: Id;
   let ben: Id;
+  let anaInTrip: Id;
   let benInTrip: Id;
+  let groupId: Id;
+  let categoryId: Id;
   let bank: Id;
   let cash: Id;
   /** Ana moved 4000 from Bank to Cash, before both opened, so each side has a correction. */
@@ -82,7 +81,8 @@ describe('deleting a Transaction against Postgres', () => {
       (token) => backend.get(token),
       [ana, { userId: ben, firstName: 'Ben' }],
     );
-    benInTrip = trip.memberOf(ben);
+    ({ groupId, categoryId } = trip);
+    [anaInTrip, benInTrip] = [trip.memberOf(ana), trip.memberOf(ben)];
     now = NOW;
     ({ id: transfer } = await backend.get(RecordTransfer).execute({
       userId: ana,
@@ -95,11 +95,11 @@ describe('deleting a Transaction against Postgres', () => {
     ({ id: expense } = await backend.get(RecordExpense).execute({
       userId: ana,
       amount: 900,
-      groupId: trip.groupId,
-      categoryId: trip.categoryId,
-      payerMemberId: trip.memberOf(ana),
+      groupId,
+      categoryId,
+      payerMemberId: anaInTrip,
       accountId: undefined,
-      split: { kind: 'equal', member_ids: [trip.memberOf(ana), benInTrip] },
+      split: { kind: 'equal', member_ids: [anaInTrip, benInTrip] },
       merchant: null,
       note: null,
       happenedAt: undefined,
@@ -133,17 +133,8 @@ describe('deleting a Transaction against Postgres', () => {
   }
 
   /** Ana edits the Transfer, at revision 1, to 500 from Bank to Cash, after both opened. */
-  function editTransfer(transactions = backend.get<TransactionRepository>(TRANSACTION_REPOSITORY)) {
-    return new EditTransaction(
-      backend.get(UsersFrontDesk),
-      backend.get(GroupsFrontDesk),
-      backend.get<BookRepository>(BOOK_REPOSITORY),
-      transactions,
-      backend.get(GetTransaction),
-      backend.get<UnitOfWork>(UNIT_OF_WORK),
-      clock,
-      systemRandom,
-    ).execute({
+  function editTransfer() {
+    return backend.get(EditTransaction).execute({
       userId: ana,
       transactionId: transfer,
       revision: 1,
@@ -156,6 +147,29 @@ describe('deleting a Transaction against Postgres', () => {
         happenedAt: NOW,
       },
     });
+  }
+
+  /** Ben edits the Expense, at revision 1, to 500 for himself alone, which Ana still paid. */
+  function editExpense(transactions?: TransactionRepository) {
+    return editTransactionWith(backend, transactions === undefined ? {} : { transactions }).execute(
+      {
+        userId: ben,
+        transactionId: expense,
+        revision: 1,
+        edit: {
+          kind: 'expense',
+          amount: 500,
+          groupId,
+          categoryId,
+          payerMemberId: anaInTrip,
+          accountId: undefined,
+          split: { kind: 'equal', member_ids: [benInTrip] },
+          merchant: null,
+          note: null,
+          happenedAt: undefined,
+        },
+      },
+    );
   }
 
   /** What is stored about a Transaction, with its Postings by revision and then by id. */
@@ -245,40 +259,41 @@ describe('deleting a Transaction against Postgres', () => {
     });
   });
 
+  // In the next three, two Users send them, so only the lock on the Transaction makes one wait.
   it('lets an edit win over a delete at once, which then conflicts', async () => {
     const [edited, refusal] = await overlapRecording(
       backend,
-      (pausing) => editTransfer(pausing),
-      () => refusalOf(backend.get(DeleteTransaction).execute(by(ana, transfer))),
+      (pausing) => editExpense(pausing),
+      () => refusalOf(backend.get(DeleteTransaction).execute(by(ana, expense))),
     );
 
     expect(edited).toMatchObject({ revision: 2, amount: 500 });
     expect(refusal).toMatchObject({ name: 'RevisionConflict', currentRevision: 2 });
-    const { transaction, revisions } = await stored(transfer);
+    const { transaction, revisions } = await stored(expense);
     expect(transaction.deleted_at).toBeNull();
     expect(revisions).toHaveLength(2);
+    expect(await notificationsTo(ben)).not.toContain('transaction_deleted');
     expect(await balancesOfBankAndCash(backend, { bank, cash })).toEqual({
-      bank: 3600,
-      cash: 5500,
+      bank: 4500,
+      cash: 5000,
     });
   });
 
   it('lets a delete win over an edit at once, which then finds it deleted', async () => {
     const [, refusal] = await overlapRecording(
       backend,
-      (pausing) => deleteTransactionWith({ transactions: pausing }).execute(by(ana, transfer)),
-      () => refusalOf(editTransfer()),
+      (pausing) => deleteTransactionWith({ transactions: pausing }).execute(by(ana, expense)),
+      () => refusalOf(editExpense()),
     );
 
     expect(refusal).toMatchObject({ name: 'TransactionDeleted' });
-    expect((await stored(transfer)).revisions).toHaveLength(2);
+    expect((await stored(expense)).revisions).toHaveLength(2);
     expect(await balancesOfBankAndCash(backend, { bank, cash })).toEqual({
-      bank: 4100,
+      bank: 5000,
       cash: 5000,
     });
   });
 
-  // Two Users, so only the lock on the Transaction makes the second one wait.
   it('lets one of two Members who delete at once win, and tells each Party once', async () => {
     const [, refusal] = await overlapRecording(
       backend,

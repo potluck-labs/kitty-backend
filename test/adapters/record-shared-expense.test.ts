@@ -15,6 +15,7 @@ import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js'
 import { SignUp } from '../../src/users/application/sign-up.js';
 import { newActor } from '../support/actors.js';
 import { type Backend, startBackend } from '../support/backend.js';
+import { booksCalling } from '../support/books-calling.js';
 import { groupWithDad } from '../support/groups.js';
 import { overlapAtPause } from '../support/overlap.js';
 import { transactionPostingsOf } from '../support/postings.js';
@@ -182,7 +183,7 @@ describe('recording a shared Expense against Postgres', () => {
       const recorded = await overlapAtPause(
         backend,
         (pause) => {
-          const books = booksCalling(async () => {
+          const books = booksCalling(backend, async () => {
             steps++;
             if (steps === step) await pause();
           });
@@ -257,28 +258,5 @@ describe('recording a shared Expense against Postgres', () => {
           .addIfMissing(newBook(owner, () => newId(systemClock, systemRandom)));
       }
     });
-  }
-
-  /** The real Books, which call this after each Book and each Ledger account they add. */
-  function booksCalling(afterAdding: () => Promise<void>): BookRepository {
-    const books = backend.get<BookRepository>(BOOK_REPOSITORY);
-    const then = async <T>(adding: Promise<T>): Promise<T> => {
-      const added = await adding;
-      await afterAdding();
-      return added;
-    };
-    return {
-      addIfMissing: (book) => then(books.addIfMissing(book)),
-      addOpening: (opening) => books.addOpening(opening),
-      openingOf: (accountId) => books.openingOf(accountId),
-      addPostings: (openingId, postings) => books.addPostings(openingId, postings),
-      ledgerAccountOf: (accountId) => books.ledgerAccountOf(accountId),
-      addUntrackedMoneyLedgerAccountIfMissing: (added) =>
-        then(books.addUntrackedMoneyLedgerAccountIfMissing(added)),
-      addCategoryTotalLedgerAccountIfMissing: (added) =>
-        then(books.addCategoryTotalLedgerAccountIfMissing(added)),
-      addBalanceLedgerAccountIfMissing: (added) =>
-        then(books.addBalanceLedgerAccountIfMissing(added)),
-    };
   }
 });

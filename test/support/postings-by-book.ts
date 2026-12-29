@@ -26,7 +26,10 @@ function textOf({ kind, heldId }: DescribedLedgerAccount): string {
 }
 
 /** What the Postings of a Transaction sum to in each person's Book. */
-export function bookSums(books: InMemoryBooks, transaction: Transaction): Record<Id, number> {
+export function bookSums(
+  books: InMemoryBooks,
+  transaction: Pick<Transaction, 'revision'>,
+): Record<Id, number> {
   return sums(described(books, transaction), ({ ownerId }) => ownerId);
 }
 
@@ -36,7 +39,7 @@ export function bookSums(books: InMemoryBooks, transaction: Transaction): Record
  */
 export function balanceSums(
   books: InMemoryBooks,
-  transactions: readonly Transaction[],
+  transactions: readonly Pick<Transaction, 'revision'>[],
 ): Record<string, number> {
   const owed = transactions
     .flatMap((transaction) => described(books, transaction))
@@ -44,7 +47,26 @@ export function balanceSums(
   return sums(owed, (posting) => `${posting.ownerId}: ${textOf(posting)}`);
 }
 
-function described(books: InMemoryBooks, { revision }: Transaction) {
+/**
+ * The sum on every Ledger account, over every revision of every Transaction, such as
+ * `ana: account bank`. A Ledger account at zero is left out. So an edited world has the same sums as
+ * one where only the last version was recorded.
+ */
+export function sumsIn({
+  books,
+  transactions,
+}: {
+  readonly books: InMemoryBooks;
+  readonly transactions: InMemoryTransactions;
+}): Record<string, number> {
+  const postings = transactions
+    .allRevisions()
+    .flatMap((revision) => described(books, { revision }));
+  const all = sums(postings, (posting) => `${posting.ownerId}: ${textOf(posting)}`);
+  return Object.fromEntries(Object.entries(all).filter(([, sum]) => sum !== 0));
+}
+
+function described(books: InMemoryBooks, { revision }: Pick<Transaction, 'revision'>) {
   return revision.postings.map(({ ledgerAccountId, amount }) => ({
     ...books.describe(ledgerAccountId),
     amount,
@@ -59,23 +81,4 @@ function sums<T extends { readonly amount: number }>(
   const totals: Record<string, number> = {};
   for (const item of amounts) totals[keyOf(item)] = (totals[keyOf(item)] ?? 0) + item.amount;
   return totals;
-}
-
-/**
- * Every sum of the Postings on one Ledger account that isn't zero, over all revisions of all
- * Transactions, such as `ben: shared ana-in-flat`.
- */
-export function sumsIn({
-  books,
-  transactions,
-}: {
-  books: InMemoryBooks;
-  transactions: InMemoryTransactions;
-}): Record<string, number> {
-  const postings = transactions
-    .allRevisions()
-    .flatMap((revision) => revision.postings)
-    .map(({ ledgerAccountId, amount }) => ({ ...books.describe(ledgerAccountId), amount }));
-  const all = sums(postings, (posting) => `${posting.ownerId}: ${textOf(posting)}`);
-  return Object.fromEntries(Object.entries(all).filter(([, sum]) => sum !== 0));
 }

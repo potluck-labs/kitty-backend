@@ -16,6 +16,7 @@ import { RecordLoanOrSettlement } from '../../application/record-loan-or-settlem
 import { RecordTransfer } from '../../application/record-transfer.js';
 import { transactionBody } from '../../application/transaction-body.js';
 import type { TransactionView } from '../../application/transaction-view.js';
+import type { ExpenseFields } from '../../domain/expense.js';
 import type { IncomeFields } from '../../domain/income.js';
 import type { Split } from '../../domain/split.js';
 import type { TransactionFields } from '../../domain/transaction.js';
@@ -155,13 +156,7 @@ export class TransactionsController {
       case 'expense':
         return this.recordExpense.execute({
           userId,
-          ...fieldsOf(body),
-          groupId: body.group_id,
-          categoryId: body.category_id,
-          payerMemberId: body.payer_member_id,
-          accountId: body.account_id,
-          split: splitOf(body.split),
-          merchant: storableText('merchant', body.merchant),
+          ...expenseFieldsOf(body),
           channel,
           originChatId: body.origin_chat_id,
         });
@@ -212,10 +207,23 @@ function editOf(body: TransactionRequest): TransactionEdit {
     case 'transfer':
       return { kind: body.kind, ...transferFieldsOf(body) };
     case 'expense':
+      return { kind: body.kind, ...expenseFieldsOf(body) };
     case 'loan':
     case 'settlement':
       return { kind: body.kind };
   }
+}
+
+function expenseFieldsOf(body: ExpenseRequest): ExpenseFields {
+  return {
+    ...fieldsOf(body),
+    groupId: body.group_id,
+    categoryId: body.category_id,
+    payerMemberId: body.payer_member_id,
+    accountId: body.account_id,
+    split: splitOf(body.split),
+    merchant: storableText('merchant', body.merchant),
+  };
 }
 
 function incomeFieldsOf(body: IncomeRequest): IncomeFields {

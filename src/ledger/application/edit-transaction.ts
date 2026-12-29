@@ -6,14 +6,22 @@ import { NotBuilt } from '../../shared/not-built.js';
 import { RANDOM, type Random } from '../../shared/random.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../shared/unit-of-work.js';
 import { UsersFrontDesk } from '../../users/application/front-desk.js';
-import { checkKindStays, nextRevision } from '../domain/edit.js';
+import { checkGroupStays, checkKindStays, nextRevision } from '../domain/edit.js';
+import {
+  checkExpense,
+  type ExpenseFields,
+  expensePostings,
+  sharesAfterEdit,
+} from '../domain/expense.js';
 import { checkIncome, type IncomeFields, incomePostings } from '../domain/income.js';
 import type { PlannedPosting } from '../domain/planned-posting.js';
-import { moneyIn, type RecordedTransaction } from '../domain/recorded-transaction.js';
+import { moneyIn, moneyOut, type RecordedTransaction } from '../domain/recorded-transaction.js';
 import type { Sender } from '../domain/sender.js';
 import type { Revision, TransactionFields } from '../domain/transaction.js';
 import { checkTransfer, type TransferFields, transferPostings } from '../domain/transfer.js';
+import { accountOnSide } from './account-on-side.js';
 import { BOOK_REPOSITORY, type BookRepository } from './book-repository.js';
+import { CATEGORY_REPOSITORY, type CategoryRepository } from './category-repository.js';
 import { GetTransaction } from './get-transaction.js';
 import { type ChangeRequest, lockForChange } from './lock-for-change.js';
 import { placePostings } from './place-postings.js';
@@ -24,8 +32,9 @@ import type { TransactionView } from './transaction-view.js';
 export type TransactionEdit =
   | ({ readonly kind: 'income' } & IncomeFields)
   | ({ readonly kind: 'transfer' } & TransferFields)
+  | ({ readonly kind: 'expense' } & ExpenseFields)
   // They have no fields here until an edit of them is built.
-  | { readonly kind: 'expense' | 'loan' | 'settlement' };
+  | { readonly kind: 'loan' | 'settlement' };
 
 export interface EditTransactionRequest extends ChangeRequest {
   readonly edit: TransactionEdit;
@@ -43,6 +52,7 @@ export class EditTransaction {
   constructor(
     private readonly users: UsersFrontDesk,
     private readonly groups: GroupsFrontDesk,
+    @Inject(CATEGORY_REPOSITORY) private readonly categories: CategoryRepository,
     @Inject(BOOK_REPOSITORY) private readonly books: BookRepository,
     @Inject(TRANSACTION_REPOSITORY) private readonly transactions: TransactionRepository,
     private readonly getTransaction: GetTransaction,
@@ -86,10 +96,43 @@ export class EditTransaction {
         return this.withNoGroup(transaction, edit, planned, sender);
       }
       case 'expense':
+        return this.expense(transaction, edit, sender);
       case 'loan':
       case 'settlement':
         throw new NotBuilt();
     }
+  }
+
+  /** The next revision of an Expense. */
+  private async expense(
+    transaction: RecordedTransaction,
+    fields: ExpenseFields,
+    sender: EditSender,
+  ): Promise<Revision> {
+    checkGroupStays(transaction, fields.groupId);
+    const { userId, timeZone, now } = sender;
+    const seen = {
+      userId,
+      groups: await this.groups.currentGroupsOf(userId),
+      category: await this.categories.findById(fields.categoryId),
+    };
+    const checked = checkExpense(fields, sender, seen, now, moneyOut(transaction));
+    const shares = sharesAfterEdit(transaction, fields, checked, this.random);
+    const paidFrom = await accountOnSide(this.users, checked.payer, checked.paidFrom);
+    const planned = expensePostings(fields, checked, shares, paidFrom);
+    const postings = await placePostings(this.books, planned, this.newId);
+    return nextRevision(
+      transaction,
+      {
+        authorMemberId: checked.ownMember.id,
+        categoryId: checked.category.id,
+        merchant: fields.merchant,
+        split: fields.split,
+      },
+      fields,
+      { postings, timeZone, now },
+      this.newId,
+    );
   }
 
   /** The next revision of a Transfer or an Income. */

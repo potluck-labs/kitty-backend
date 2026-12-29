@@ -36,6 +36,7 @@ async function setUp() {
   const editTransaction = new EditTransaction(
     users,
     groups,
+    world.categories,
     books,
     transactions,
     getTransaction,
@@ -64,18 +65,16 @@ async function setUp() {
     channel: 'telegram',
     originChatId: undefined,
   } as const;
+  const expense = {
+    ...inTrip,
+    categoryId: 'trip-groceries',
+    payerMemberId: ANA,
+    split: { kind: 'equal', member_ids: [ANA, BEN, DAN] },
+    merchant: 'Lidl',
+  } satisfies RecordExpenseRequest;
   /** Ana pays 900 from Bank for the three of them, unless the test says otherwise. */
   const recordInTrip = async (fields: Partial<RecordExpenseRequest> = {}) =>
-    (
-      await recordExpense.execute({
-        ...inTrip,
-        categoryId: 'trip-groceries',
-        payerMemberId: ANA,
-        split: { kind: 'equal', member_ids: [ANA, BEN, DAN] },
-        merchant: 'Lidl',
-        ...fields,
-      })
-    ).id;
+    (await recordExpense.execute({ ...expense, ...fields })).id;
   const recordLoan = async (
     [lenderMemberId, borrowerMemberId]: [string, string],
     fields: { userId?: string; happenedAt?: Date | undefined } = {},
@@ -124,9 +123,17 @@ async function setUp() {
           happenedAt,
         },
       }),
+    /** Edits an Expense of `recordInTrip` at revision 1. */
+    editInTrip: (userId: string, transactionId: string, fields: Partial<RecordExpenseRequest>) =>
+      editTransaction.execute({
+        userId,
+        transactionId,
+        revision: 1,
+        edit: { kind: 'expense', ...expense, ...fields },
+      }),
     /**
-     * Gives this Transaction, at revision 1, a second one that says what another of the same kind
-     * does. Ana writes it.
+     * Gives this Loan or Settlement, at revision 1, a second one that says what another one does.
+     * No operation edits either yet.
      */
     revise: async (transactionId: string, asIn: string) => {
       const before = await transactions.findById(transactionId);
@@ -236,7 +243,27 @@ describe('deleting a Transaction', () => {
     expect(deletion?.postings.every(({ isCancelling }) => isCancelling)).toBe(true);
   });
 
-  it('gives every balance back after an edit, corrections included', async () => {
+  it('gives every balance back after an edit of an Expense moved it to other Members', async () => {
+    const world = await setUp();
+    await recordSome(world);
+    const before = sumsIn(world);
+    const id = await world.recordInTrip({ happenedAt: BEFORE_ALL });
+    const edited = await world.editInTrip('ben', id, {
+      amount: 700,
+      payerMemberId: BEN,
+      accountId: 'savings',
+      split: { kind: 'equal', member_ids: [ANA, DAN] },
+      happenedAt: BEFORE_ALL,
+    });
+
+    await world.remove(id, { userId: 'dan', revision: 2 });
+
+    expect(sumsIn(world)).toEqual(before);
+    expect(edited).toMatchObject({ revision: 2, myAccount: { id: 'savings' } });
+    expect(await world.read('ben', id)).toEqual({ ...edited, deletedAt: LATER });
+  });
+
+  it('gives every balance back after an edit of a Transfer, corrections included', async () => {
     const world = await setUp();
     await recordSome(world);
     const before = sumsIn(world);
@@ -308,9 +335,9 @@ describe('who may delete a Transaction', () => {
 
   it('is a Party of an older revision of an Expense too', async () => {
     await expectRights(
-      async ({ recordInTrip, revise }) => {
+      async ({ recordInTrip, editInTrip }) => {
         const id = await recordInTrip({ split: { kind: 'equal', member_ids: [ANA, DAN] } });
-        await revise(id, await recordInTrip({ split: { kind: 'equal', member_ids: [ANA] } }));
+        await editInTrip('ana', id, { split: { kind: 'equal', member_ids: [ANA] } });
         return id;
       },
       { yes: ['ana', 'dan'], notPermitted: ['ben'], notFound: ['cleo'] },

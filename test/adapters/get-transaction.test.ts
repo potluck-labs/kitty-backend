@@ -1,6 +1,7 @@
 import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DATABASE, type Database } from '../../src/database/database.js';
+import { EditTransaction } from '../../src/ledger/application/edit-transaction.js';
 import { GetTransaction } from '../../src/ledger/application/get-transaction.js';
 import { RecordExpense } from '../../src/ledger/application/record-expense.js';
 import { RecordLoanOrSettlement } from '../../src/ledger/application/record-loan-or-settlement.js';
@@ -9,6 +10,7 @@ import {
   type TransactionRepository,
 } from '../../src/ledger/application/transaction-repository.js';
 import { nextRevision } from '../../src/ledger/domain/edit.js';
+import type { ExpenseFields } from '../../src/ledger/domain/expense.js';
 import type { Id } from '../../src/shared/ids.js';
 import { NotFound } from '../../src/shared/refusals.js';
 import { UNIT_OF_WORK, type UnitOfWork } from '../../src/shared/unit-of-work.js';
@@ -69,66 +71,25 @@ describe('reading a Transaction from Postgres', () => {
   const read = (userId: Id, transactionId: Id) =>
     backend.get(GetTransaction).execute({ userId, transactionId });
 
-  /** Writes revision 2, on which Ana paid 500 for herself. No operation edits an Expense yet. */
-  async function editToAnasAlone(transactionId: Id, ana: Id, anaInTrip: Id): Promise<void> {
-    const ledgerAccounts = await database
-      .selectFrom('ledger_accounts')
-      .innerJoin('books', 'books.id', 'ledger_accounts.book_id')
-      .where('books.user_id', '=', ana)
-      .where('ledger_accounts.kind', 'in', ['account', 'category'])
-      .select(['ledger_accounts.id', 'ledger_accounts.kind'])
-      .execute();
-    await database.transaction().execute(async (db) => {
-      await db
-        .insertInto('transaction_revisions')
-        .columns([
-          'transaction_id',
-          'number',
-          'author_member_id',
-          'recorded_at',
-          'happened_at',
-          'happened_on',
-          'category_id',
-          'note',
-          'split',
-        ])
-        .expression((from) =>
-          from
-            .selectFrom('transaction_revisions')
-            .where('transaction_id', '=', transactionId)
-            .select((select) => [
-              'transaction_id',
-              select.val(2).as('number'),
-              'author_member_id',
-              'recorded_at',
-              'happened_at',
-              'happened_on',
-              'category_id',
-              select.val('only mine').as('note'),
-              select.val(JSON.stringify({ kind: 'equal', member_ids: [anaInTrip] })).as('split'),
-            ]),
-        )
-        .execute();
-      await db
-        .insertInto('postings')
-        .values(
-          ledgerAccounts.map(({ id, kind }) => ({
-            id: uuidv7(),
-            transaction_id: transactionId,
-            revision_number: 2,
-            ledger_account_id: id,
-            amount: kind === 'category' ? 500 : -500,
-          })),
-        )
-        .execute();
-    });
+  /** The sender of this Expense edits its first revision, with these fields in place of its own. */
+  function editExpense(
+    transactionId: Id,
+    { userId, ...expense }: Awaited<ReturnType<typeof trip>>['expense'],
+    fields: Partial<ExpenseFields>,
+  ) {
+    const edit = { kind: 'expense' as const, ...expense, ...fields };
+    return backend.get(EditTransaction).execute({ userId, transactionId, revision: 1, edit });
   }
 
   it('shows the current revision, and lets a Party of an older one change it', async () => {
     const { ana, ben, cem, anaInTrip, expense } = await trip();
     const { id } = await backend.get(RecordExpense).execute(expense);
 
-    await editToAnasAlone(id, ana, anaInTrip);
+    await editExpense(id, expense, {
+      amount: 500,
+      note: 'only mine',
+      split: { kind: 'equal', member_ids: [anaInTrip] },
+    });
 
     const current = {
       revision: 2,
@@ -143,8 +104,8 @@ describe('reading a Transaction from Postgres', () => {
   });
 
   /**
-   * Writes the revision that an edit of any kind would, with every amount times this factor. No
-   * operation edits an Expense or a Settlement yet.
+   * Writes the revision that an edit of a Settlement would, with every amount times this factor. No
+   * operation edits one yet.
    */
   async function editAmounts(transactionId: Id, factor: number): Promise<void> {
     const transactions = backend.get<TransactionRepository>(TRANSACTION_REPOSITORY);
@@ -169,9 +130,6 @@ describe('reading a Transaction from Postgres', () => {
         uuidv7,
       );
       await transactions.addRevision(transactionId, revision);
-      // The view below can't promise this, because it takes the first Posting it finds.
-      const read = await transactions.findById(transactionId);
-      expect(read?.revision.postings).toHaveLength(postings.length);
     });
   }
 
@@ -193,9 +151,17 @@ describe('reading a Transaction from Postgres', () => {
       originChatId: undefined,
     });
 
-    await editAmounts(expenseId, 2);
+    await editExpense(expenseId, expense, { amount: 1800 });
     // Below zero, so the money goes the other way.
     await editAmounts(settlementId, -2);
+
+    // The views below can't promise this, because each takes the first Posting it finds.
+    const transactions = backend.get<TransactionRepository>(TRANSACTION_REPOSITORY);
+    const inForce = async (id: Id) => (await transactions.findById(id))?.revision.postings;
+    // The Payer's Account, two Shares, and the balance between the two in each Book.
+    expect(await inForce(expenseId)).toHaveLength(5);
+    // The Account of each, and the balance between the two in each Book.
+    expect(await inForce(settlementId)).toHaveLength(4);
 
     expect(await read(ana, expenseId)).toMatchObject({
       revision: 2,

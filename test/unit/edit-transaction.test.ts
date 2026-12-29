@@ -6,15 +6,11 @@ import {
 } from '../../src/ledger/application/edit-transaction.js';
 import { RecordIncome } from '../../src/ledger/application/record-income.js';
 import { RecordTransfer } from '../../src/ledger/application/record-transfer.js';
+import type { ExpenseFields } from '../../src/ledger/domain/expense.js';
 import type { IncomeFields } from '../../src/ledger/domain/income.js';
 import type { TransferFields } from '../../src/ledger/domain/transfer.js';
 import { NotBuilt } from '../../src/shared/not-built.js';
-import {
-  AccountClosed,
-  NotFound,
-  NotPermitted,
-  ValidationFailed,
-} from '../../src/shared/refusals.js';
+import { AccountClosed, NotFound, ValidationFailed } from '../../src/shared/refusals.js';
 import type { User } from '../../src/users/domain/user.js';
 import { fixedClock } from '../support/fakes.js';
 import { sumsIn } from '../support/postings-by-book.js';
@@ -46,14 +42,38 @@ const TRANSFER: TransferFields = {
   happenedAt: AFTER_BOTH,
 };
 
+/** Ana paid 900 alone, in the Group she shares with Ben and Dan. */
+const EXPENSE: ExpenseFields = {
+  amount: 900,
+  groupId: 'trip',
+  categoryId: 'trip-groceries',
+  payerMemberId: 'ana-in-trip',
+  accountId: undefined,
+  split: { kind: 'equal', member_ids: ['ana-in-trip'] },
+  merchant: null,
+  note: null,
+  happenedAt: undefined,
+};
+
 /** The Users of `usersWhoRecord`, where Ana records an Income or a Transfer and edits it. */
 async function setUp() {
   const world = await usersWhoRecord();
-  const { users, groups, books, transactions, getTransaction, unitOfWork, clock, random } = world;
+  const {
+    users,
+    groups,
+    categories,
+    books,
+    transactions,
+    getTransaction,
+    unitOfWork,
+    clock,
+    random,
+  } = world;
   const ownParts = [users, books, transactions, getTransaction, unitOfWork, clock, random] as const;
   const editTransaction = new EditTransaction(
     users,
     groups,
+    categories,
     books,
     transactions,
     getTransaction,
@@ -456,8 +476,13 @@ describe('an edit that is refused', () => {
     await expect(
       edit(transfer, { kind: 'income', ...INCOME, accountId: 'old' }),
     ).rejects.toMatchObject({ name: 'ValidationFailed', errors });
-    for (const kind of ['expense', 'loan', 'settlement'] as const) {
-      await expect(edit(income, { kind })).rejects.toMatchObject({
+    const others = [
+      { kind: 'expense', ...EXPENSE, groupId: 'no-group' },
+      { kind: 'loan' },
+      { kind: 'settlement' },
+    ] as const;
+    for (const other of others) {
+      await expect(edit(income, other)).rejects.toMatchObject({
         name: 'ValidationFailed',
         errors,
       });
@@ -529,35 +554,7 @@ describe('an edit that is refused', () => {
 });
 
 // The backend never acts as if this worked.
-describe('editing an Expense, a Loan, or a Settlement, which is not built yet', () => {
-  /** An Expense that Ana paid alone, in the Group she shares with Ben and Dan. */
-  async function withExpense() {
-    const world = await setUp();
-    const { id } = await world.recordExpense.execute({
-      userId: 'ana',
-      amount: 900,
-      groupId: 'trip',
-      categoryId: 'trip-groceries',
-      payerMemberId: 'ana-in-trip',
-      accountId: undefined,
-      split: { kind: 'equal', member_ids: ['ana-in-trip'] },
-      merchant: null,
-      note: null,
-      happenedAt: undefined,
-      channel: 'telegram',
-      originChatId: undefined,
-    });
-    return { ...world, id };
-  }
-
-  it('fails and changes nothing', async () => {
-    const { id, edit, transactions } = await withExpense();
-
-    await expect(edit(id, { kind: 'expense' })).rejects.toThrow(NotBuilt);
-
-    expect(transactions.allRevisions()).toHaveLength(1);
-  });
-
+describe('editing a Loan or a Settlement, which is not built yet', () => {
   it.each([
     { kind: 'loan', lenderMemberId: 'ana-in-flat', borrowerMemberId: 'ben-in-flat' },
     {
@@ -566,7 +563,7 @@ describe('editing an Expense, a Loan, or a Settlement, which is not built yet', 
       payerMemberId: 'ana-in-flat',
       payeeMemberId: 'ben-in-flat',
     },
-  ] as const)('fails for a $kind too, and changes nothing', async (fields) => {
+  ] as const)('fails for a $kind, and changes nothing', async (fields) => {
     const { recordLoanOrSettlement, edit, transactions } = await setUp();
     const { id } = await recordLoanOrSettlement.execute({
       ...fields,
@@ -583,19 +580,6 @@ describe('editing an Expense, a Loan, or a Settlement, which is not built yet', 
     await expect(edit(id, { kind: fields.kind })).rejects.toThrow(NotBuilt);
 
     expect(transactions.allRevisions()).toHaveLength(1);
-  });
-
-  it('is first refused as for every kind', async () => {
-    const { id, edit } = await withExpense();
-    const stale = { revision: 7 };
-
-    const from = (userId: string) => edit(id, { kind: 'expense' }, { userId, ...stale });
-    await expect(from('cleo')).rejects.toThrow(NotFound);
-    await expect(from('ben')).rejects.toThrow(NotPermitted);
-    await expect(from('ana')).rejects.toMatchObject({ name: 'RevisionConflict' });
-    await expect(edit(id, { kind: 'income', ...INCOME })).rejects.toMatchObject({
-      errors: [{ field: 'kind', code: 'kind_changed' }],
-    });
   });
 });
 

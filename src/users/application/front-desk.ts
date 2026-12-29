@@ -108,9 +108,9 @@ export class UsersFrontDesk {
   }
 
   /**
-   * A User's Accounts, Open and Closed, to show them on a Transaction that this User reads. It
-   * holds no one, so a use case can ask it for a User who isn't the sender. Show them to nobody
-   * else.
+   * A User's Accounts, Open and Closed, to show them on a Transaction that this User reads, or to
+   * post again on the one their side is on. It holds no one, so a use case can ask it for a User
+   * who isn't the sender. Show them to nobody else.
    */
   async accountsOf(userId: Id): Promise<OwnAccount[]> {
     return ownAccounts(await this.userWith(userId));
