@@ -19,8 +19,6 @@ export const UNBUILT_OPERATIONS: readonly string[] = [
   'getTransaction',
   'replaceTransaction',
   'deleteTransaction',
-  'getGroupBalances',
-  'getMyBalances',
   'getGroupCategoryTotals',
   'getMyCategoryTotals',
   'getGroupMemberSpending',
